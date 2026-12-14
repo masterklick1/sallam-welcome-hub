@@ -1,3 +1,5 @@
+import { createDatabase } from "./lib/database";
+
 export interface Env {
   APP_ENV: string;
   ALLOWED_ORIGINS: string;
@@ -30,7 +32,7 @@ function corsHeaders(request: Request, env: Env): Headers {
     "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     "access-control-allow-headers": "authorization, content-type, idempotency-key, x-request-id",
     "access-control-max-age": "86400",
-    "vary": "Origin",
+    vary: "Origin",
   });
   if (origin && allowed.has(origin)) headers.set("access-control-allow-origin", origin);
   return headers;
@@ -65,24 +67,52 @@ export default {
     }
 
     if (url.pathname === "/ready" && request.method === "GET") {
-      return json(
-        {
-          success: false,
-          data: {
-            service: "sallam-api",
-            status: "not_ready",
-            environment: env.APP_ENV || "unknown",
-            timestamp: new Date().toISOString(),
+      if (!env.DATABASE_URL) {
+        return json(
+          {
+            success: false,
+            data: { service: "sallam-api", status: "not_ready", environment: env.APP_ENV || "unknown" },
+            error: { code: "DATABASE_URL_MISSING", message: "Database connection is not configured." },
+            requestId: id,
           },
-          error: {
-            code: "DATABASE_ADAPTER_NOT_CONNECTED",
-            message: "The database adapter has not been configured yet.",
+          503,
+          cors,
+        );
+      }
+
+      const prisma = createDatabase(env);
+      try {
+        await prisma.$queryRaw`SELECT 1`;
+        return json(
+          {
+            success: true,
+            data: {
+              service: "sallam-api",
+              status: "ok",
+              environment: env.APP_ENV || "unknown",
+              database: "connected",
+              timestamp: new Date().toISOString(),
+            },
+            error: null,
+            requestId: id,
           },
-          requestId: id,
-        },
-        503,
-        cors,
-      );
+          200,
+          cors,
+        );
+      } catch {
+        return json(
+          {
+            success: false,
+            data: { service: "sallam-api", status: "not_ready", environment: env.APP_ENV || "unknown" },
+            error: { code: "DATABASE_UNAVAILABLE", message: "Database connectivity check failed." },
+            requestId: id,
+          },
+          503,
+          cors,
+        );
+      } finally {
+        await prisma.$disconnect();
+      }
     }
 
     if (url.pathname.startsWith("/api/v1/")) {
