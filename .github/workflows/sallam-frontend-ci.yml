@@ -20,9 +20,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
       - run: npm install --no-audit --no-fund --legacy-peer-deps
+        working-directory: sallam
       - name: TypeScript check
-        run: npx tsc --noEmit -p sallam/tsconfig.json
+        working-directory: sallam
+        run: npx tsc --noEmit
       - name: Production build
-        run: npx vite build sallam --config sallam/vite.config.ts
+        working-directory: sallam
+        run: npx vite build --config vite.config.ts
