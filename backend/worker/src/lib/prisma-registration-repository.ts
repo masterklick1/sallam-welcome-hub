@@ -143,14 +143,51 @@ export class PrismaRegistrationRepository implements RegistrationRepository {
 
       const registration = await tx.registrationAttempt.findUnique({
         where: { id: input.registrationId },
-        select: { emailVerifiedAt: true, phoneVerifiedAt: true },
+        select: { username: true, displayName: true, email: true, phone: true, passwordHash: true, emailVerifiedAt: true, phoneVerifiedAt: true },
       });
       if (!registration) return { result: "NOT_FOUND" as const };
 
+      const emailVerified = registration.emailVerifiedAt !== null;
+      const phoneVerified = registration.phoneVerifiedAt !== null;
+      let accountCreated = false;
+      let userId: string | undefined;
+
+      if (emailVerified && phoneVerified) {
+        const completed = await tx.registrationAttempt.updateMany({
+          where: {
+            id: input.registrationId,
+            completedAt: null,
+            expiresAt: { gt: input.now },
+            emailVerifiedAt: { not: null },
+            phoneVerifiedAt: { not: null },
+          },
+          data: { completedAt: input.now },
+        });
+
+        if (completed.count === 1) {
+          const user = await tx.user.create({
+            data: {
+              username: registration.username,
+              displayName: registration.displayName,
+              email: registration.email,
+              phone: registration.phone,
+              passwordHash: registration.passwordHash,
+              emailVerifiedAt: registration.emailVerifiedAt,
+              phoneVerifiedAt: registration.phoneVerifiedAt,
+            },
+            select: { id: true },
+          });
+          accountCreated = true;
+          userId = user.id;
+        }
+      }
+
       return {
         result: "VERIFIED" as const,
-        emailVerified: registration.emailVerifiedAt !== null,
-        phoneVerified: registration.phoneVerifiedAt !== null,
+        emailVerified,
+        phoneVerified,
+        accountCreated,
+        ...(userId ? { userId } : {}),
       };
     });
   }
