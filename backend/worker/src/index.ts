@@ -4,6 +4,7 @@ import { AuthService } from "./lib/auth-service";
 import { PrismaRegistrationRepository } from "./lib/prisma-registration-repository";
 import { RegistrationService } from "./lib/registration-service";
 import { UnconfiguredVerificationProvider } from "./lib/verification-delivery";
+import { ResendEmailVerificationProvider } from "./lib/resend-email-provider";
 
 export interface Env {
   APP_ENV: string;
@@ -11,6 +12,8 @@ export interface Env {
   DATABASE_URL?: string;
   SALLAM_VERIFICATION_SECRET?: string;
   SALLAM_ACCESS_TOKEN_SECRET?: string;
+  RESEND_API_KEY?: string;
+  RESEND_FROM_EMAIL?: string;
 }
 
 type HealthPayload = {
@@ -59,7 +62,9 @@ function registrationService(env: Env, prisma: ReturnType<typeof createDatabase>
   return new RegistrationService(
     new PrismaRegistrationRepository(prisma),
     [
-      new UnconfiguredVerificationProvider("EMAIL"),
+      env.RESEND_API_KEY
+        ? new ResendEmailVerificationProvider(env.RESEND_API_KEY, env.RESEND_FROM_EMAIL || "SALLAM <auth@sallam.masterklick.co>")
+        : new UnconfiguredVerificationProvider("EMAIL"),
     ],
     env.SALLAM_VERIFICATION_SECRET,
   );
