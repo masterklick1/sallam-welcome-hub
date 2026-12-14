@@ -70,7 +70,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   sendRegistrationEmail: async (login, password, email, phone, displayName) => {
     set({ isLoading: true, error: null })
     try {
-      const normalizedPhone = phone.trim().replace(/[\\s()-]/g, '') || undefined
+    const normalizedPhone = phone.trim().replace(/[\s()-]/g, '')
       const result = await startRegistration({
         username: login.trim().toLowerCase(),
         displayName: displayName.trim() || login.trim(),
