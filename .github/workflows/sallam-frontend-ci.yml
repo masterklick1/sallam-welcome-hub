@@ -1,0 +1,28 @@
+name: SALLAM Frontend CI
+
+on:
+  pull_request:
+    paths:
+      - "sallam/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/sallam-frontend-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm install --no-audit --no-fund --legacy-peer-deps
+      - name: TypeScript check
+        run: npx tsc --noEmit -p sallam/tsconfig.json
+      - name: Production build
+        run: npx vite build sallam --config sallam/vite.config.ts
