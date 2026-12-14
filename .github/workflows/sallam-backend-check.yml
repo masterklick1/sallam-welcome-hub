@@ -33,6 +33,15 @@ jobs:
           cache: npm
           cache-dependency-path: backend/worker/package.json
       - run: npm install --no-audit --no-fund --legacy-peer-deps
+      - run: npm run prisma:generate
       - run: npm run typecheck
       - run: npm test
       - run: npm run prisma:validate
+      - name: Generate initial database migration SQL
+        run: npx prisma migrate diff --from-empty --to-schema ../../prisma/schema.prisma --script > /tmp/sallam-initial-schema.sql
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sallam-initial-schema-sql
+          path: /tmp/sallam-initial-schema.sql
+          if-no-files-found: error
+          retention-days: 7

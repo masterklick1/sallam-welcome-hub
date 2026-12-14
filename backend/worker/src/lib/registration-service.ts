@@ -19,6 +19,7 @@ export type RegistrationChallengeRecord = {
   registrationId: string;
   target: string;
   channel: VerificationChannel;
+  purpose: "REGISTRATION";
   codeMac: string;
   expiresAt: Date;
 };
@@ -116,6 +117,7 @@ export class RegistrationService {
           registrationId,
           target: registration.email,
           channel: "EMAIL",
+          purpose: "REGISTRATION",
           codeMac: emailMac,
           expiresAt: challengeExpiresAt,
         },
@@ -124,6 +126,7 @@ export class RegistrationService {
           registrationId,
           target: registration.phone,
           channel: "SMS",
+          purpose: "REGISTRATION",
           codeMac: phoneMac,
           expiresAt: challengeExpiresAt,
         },
