@@ -1,9 +1,14 @@
 import { createDatabase } from "./lib/database";
+import { ApiError, errorResponse, readJsonBody } from "./lib/api-error";
+import { PrismaRegistrationRepository } from "./lib/prisma-registration-repository";
+import { RegistrationService } from "./lib/registration-service";
+import { UnconfiguredVerificationProvider } from "./lib/verification-delivery";
 
 export interface Env {
   APP_ENV: string;
   ALLOWED_ORIGINS: string;
   DATABASE_URL?: string;
+  SALLAM_VERIFICATION_SECRET?: string;
 }
 
 type HealthPayload = {
@@ -45,6 +50,69 @@ function requestId(request: Request): string {
     : crypto.randomUUID();
 }
 
+function registrationService(env: Env, prisma: ReturnType<typeof createDatabase>): RegistrationService {
+  if (!env.SALLAM_VERIFICATION_SECRET || env.SALLAM_VERIFICATION_SECRET.length < 32) {
+    throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Registration verification is not configured.");
+  }
+  return new RegistrationService(
+    new PrismaRegistrationRepository(prisma),
+    [
+      new UnconfiguredVerificationProvider("EMAIL"),
+      new UnconfiguredVerificationProvider("SMS"),
+    ],
+    env.SALLAM_VERIFICATION_SECRET,
+  );
+}
+
+async function handleRegistration(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "POST") {
+    throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
+  }
+  if (!env.DATABASE_URL) {
+    throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Registration service is not available.");
+  }
+
+  const body = await readJsonBody(request);
+  const prisma = createDatabase(env);
+  try {
+    const service = registrationService(env, prisma);
+    const url = new URL(request.url);
+    if (url.pathname === "/api/v1/auth/register/start") {
+      const result = await service.start(body);
+      return json({
+        success: true,
+        data: result,
+        error: null,
+      }, 202);
+    }
+
+    if (url.pathname === "/api/v1/auth/register/verify") {
+      if (typeof body !== "object" || body === null || Array.isArray(body)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Verification details are invalid.");
+      }
+      const input = body as Record<string, unknown>;
+      if (
+        typeof input.registrationId !== "string" ||
+        typeof input.challengeId !== "string" ||
+        typeof input.code !== "string" ||
+        (input.channel !== "EMAIL" && input.channel !== "SMS")
+      ) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Verification details are invalid.");
+      }
+      const result = await service.verify({
+        registrationId: input.registrationId,
+        challengeId: input.challengeId,
+        code: input.code,
+        channel: input.channel,
+      });
+      return json({ success: true, data: result, error: null });
+    }
+    throw new ApiError(404, "NOT_FOUND", "Route not found.");
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -56,35 +124,31 @@ export default {
       return new Response(null, { status: 204, headers: cors });
     }
 
-    if (url.pathname === "/health" && request.method === "GET") {
-      const body: HealthPayload = {
-        service: "sallam-api",
-        status: "ok",
-        environment: env.APP_ENV || "unknown",
-        timestamp: new Date().toISOString(),
-      };
-      return json({ success: true, data: body, error: null, requestId: id }, 200, cors);
-    }
+    try {
+      if (url.pathname === "/health" && request.method === "GET") {
+        const body: HealthPayload = {
+          service: "sallam-api",
+          status: "ok",
+          environment: env.APP_ENV || "unknown",
+          timestamp: new Date().toISOString(),
+        };
+        return json({ success: true, data: body, error: null, requestId: id }, 200, cors);
+      }
 
-    if (url.pathname === "/ready" && request.method === "GET") {
-      if (!env.DATABASE_URL) {
-        return json(
-          {
+      if (url.pathname === "/ready" && request.method === "GET") {
+        if (!env.DATABASE_URL) {
+          return json({
             success: false,
             data: { service: "sallam-api", status: "not_ready", environment: env.APP_ENV || "unknown" },
             error: { code: "DATABASE_URL_MISSING", message: "Database connection is not configured." },
             requestId: id,
-          },
-          503,
-          cors,
-        );
-      }
+          }, 503, cors);
+        }
 
-      const prisma = createDatabase(env);
-      try {
-        await prisma.$queryRaw`SELECT 1`;
-        return json(
-          {
+        const prisma = createDatabase(env);
+        try {
+          await prisma.$queryRaw`SELECT 1`;
+          return json({
             success: true,
             data: {
               service: "sallam-api",
@@ -95,48 +159,45 @@ export default {
             },
             error: null,
             requestId: id,
-          },
-          200,
-          cors,
-        );
-      } catch {
-        return json(
-          {
+          }, 200, cors);
+        } catch {
+          return json({
             success: false,
             data: { service: "sallam-api", status: "not_ready", environment: env.APP_ENV || "unknown" },
             error: { code: "DATABASE_UNAVAILABLE", message: "Database connectivity check failed." },
             requestId: id,
-          },
-          503,
-          cors,
-        );
-      } finally {
-        await prisma.$disconnect();
+          }, 503, cors);
+        } finally {
+          await prisma.$disconnect();
+        }
       }
-    }
 
-    if (url.pathname.startsWith("/api/v1/")) {
-      return json(
-        {
+      if (url.pathname === "/api/v1/auth/register/start" || url.pathname === "/api/v1/auth/register/verify") {
+        const response = await handleRegistration(request, env);
+        const responseHeaders = new Headers(response.headers);
+        cors.forEach((value, key) => responseHeaders.set(key, value));
+        responseHeaders.set("x-request-id", id);
+        return new Response(response.body, { status: response.status, headers: responseHeaders });
+      }
+
+      if (url.pathname.startsWith("/api/v1/")) {
+        return json({
           success: false,
           data: null,
           error: { code: "NOT_IMPLEMENTED", message: "This API endpoint is not implemented yet." },
           requestId: id,
-        },
-        501,
-        cors,
-      );
-    }
+        }, 501, cors);
+      }
 
-    return json(
-      {
+      return json({
         success: false,
         data: null,
         error: { code: "NOT_FOUND", message: "Route not found." },
         requestId: id,
-      },
-      404,
-      cors,
-    );
+      }, 404, cors);
+    } catch (error) {
+      const response = errorResponse(error, id, cors);
+      return response;
+    }
   },
 };
