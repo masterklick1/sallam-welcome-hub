@@ -1,0 +1,33 @@
+name: Deploy SALLAM Worker
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend/worker
+    env:
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/sallam_ci?schema=public
+      CLOUDFLARE_ACCOUNT_ID: 69ec552386ff36a2aec3f2cdc03c1b87
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.18"
+          cache: npm
+          cache-dependency-path: backend/worker/package-lock.json
+      - run: npm ci --no-audit --no-fund --legacy-peer-deps
+      - run: npm run prisma:generate
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run prisma:validate
+      - name: Deploy only SALLAM Worker
+        run: npx wrangler deploy --config wrangler.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
