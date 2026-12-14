@@ -22,7 +22,18 @@ export class ChatService {
   async listContacts(queryValue?: string) {
     const query = cleanString(queryValue, 80).toLowerCase();
     const contacts = await this.db.contact.findMany({
-      where: { ownerId: this.userId, target: { isActive: true } },
+      where: {
+        ownerId: this.userId,
+        target: {
+          isActive: true,
+          NOT: {
+            OR: [
+              { blocksReceived: { some: { actorId: this.userId } } },
+              { blocksMade: { some: { targetUserId: this.userId } } },
+            ],
+          },
+        },
+      },
       orderBy: { createdAt: "desc" },
       take: 200,
       select: {
@@ -50,7 +61,12 @@ export class ChatService {
           { username: { contains: query, mode: "insensitive" } },
           { displayName: { contains: query, mode: "insensitive" } },
         ],
-        NOT: { blocksReceived: { some: { actorId: this.userId } } },
+        NOT: {
+          OR: [
+            { blocksReceived: { some: { actorId: this.userId } } },
+            { blocksMade: { some: { targetUserId: this.userId } } },
+          ],
+        },
       },
       take: 30,
       orderBy: { username: "asc" },
@@ -162,6 +178,30 @@ export class ChatService {
     }
     if (!/^[a-zA-Z0-9._:-]{8,128}$/.test(clientMessageId)) throw new ApiError(422, "VALIDATION_FAILED", "Client message ID is invalid.");
     await this.requireMembership(conversationId);
+
+    const directConversation = await this.db.conversation.findFirst({
+      where: { id: conversationId, type: "DIRECT" },
+      select: {
+        members: {
+          where: { leftAt: null, userId: { not: this.userId } },
+          select: { userId: true },
+        },
+      },
+    });
+    const peerIds = directConversation?.members.map((member) => member.userId) ?? [];
+    if (peerIds.length) {
+      const block = await this.db.userBlock.findFirst({
+        where: {
+          OR: peerIds.flatMap((peerId) => [
+            { actorId: this.userId, targetUserId: peerId },
+            { actorId: peerId, targetUserId: this.userId },
+          ]),
+        },
+        select: { id: true },
+      });
+      if (block) throw new ApiError(403, "UNAUTHORIZED", "This conversation is unavailable.");
+    }
+
     const existing = await this.db.message.findUnique({
       where: { senderId_clientMessageId: { senderId: this.userId, clientMessageId } },
       select: { id: true },
