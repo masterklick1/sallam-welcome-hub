@@ -1,0 +1,29 @@
+{
+  "name": "@sallam/backend-worker",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "prisma:validate": "prisma validate --schema ../../prisma/schema.prisma",
+    "prisma:generate": "prisma generate --schema ../../prisma/schema.prisma",
+    "prisma:migrate:dev": "prisma migrate dev --schema ../../prisma/schema.prisma",
+    "prisma:migrate:deploy": "prisma migrate deploy --schema ../../prisma/schema.prisma",
+    "test": "vitest run --config ./vitest.config.ts --configLoader native"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "^7.0.0",
+    "@prisma/client": "^7.0.0",
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261210.1",
+    "@types/pg": "^8.15.5",
+    "prisma": "^7.0.0",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.52.0",
+    "vitest": "^4.1.12"
+  }
+}

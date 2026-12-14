@@ -1,0 +1,281 @@
+generator client {
+  provider = "prisma-client"
+  runtime  = "cloudflare"
+  output   = "../backend/worker/src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum DevicePlatform {
+  WEB
+  ANDROID
+  WINDOWS
+}
+
+enum VerificationChannel {
+  EMAIL
+  SMS
+}
+
+enum VerificationPurpose {
+  REGISTRATION
+  PASSWORD_RESET
+  CHANGE_EMAIL
+  CHANGE_PHONE
+}
+
+enum ConversationType {
+  DIRECT
+  GROUP
+}
+
+enum MemberRole {
+  MEMBER
+  ADMIN
+  OWNER
+}
+
+enum MessageKind {
+  TEXT
+  IMAGE
+  VIDEO
+  AUDIO
+  VOICE
+  FILE
+  SYSTEM
+}
+
+enum ReceiptStatus {
+  SENT
+  DELIVERED
+  READ
+}
+
+model User {
+  id                String   @id @default(uuid()) @db.Uuid
+  username          String   @unique @db.VarChar(32)
+  displayName       String   @db.VarChar(80)
+  email             String?  @unique @db.VarChar(254)
+  phone             String?  @unique @db.VarChar(20)
+  passwordHash      String
+  emailVerifiedAt   DateTime?
+  phoneVerifiedAt   DateTime?
+  avatarKey         String?
+  bio               String?  @db.VarChar(500)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  devices           Device[]
+  sessions          Session[]
+  contacts          Contact[]             @relation("ContactOwner")
+  savedBy           Contact[]             @relation("ContactTarget")
+  blocksMade        UserBlock[]           @relation("BlockActor")
+  blocksReceived    UserBlock[]           @relation("BlockTarget")
+  memberships       ConversationMember[]
+  sentMessages      Message[]             @relation("MessageSender")
+  receipts          MessageReceipt[]
+
+  @@index([createdAt])
+}
+
+model RegistrationAttempt {
+  id                String   @id @default(uuid()) @db.Uuid
+  username          String   @db.VarChar(32)
+  displayName       String   @db.VarChar(80)
+  email             String   @db.VarChar(254)
+  phone             String   @db.VarChar(20)
+  passwordHash      String
+  emailVerifiedAt   DateTime?
+  phoneVerifiedAt   DateTime?
+  expiresAt         DateTime
+  completedAt       DateTime?
+  createdAt         DateTime @default(now())
+
+  challenges        VerificationChallenge[]
+
+  @@index([email, expiresAt])
+  @@index([phone, expiresAt])
+  @@index([expiresAt])
+}
+
+model VerificationChallenge {
+  id                String             @id @default(uuid()) @db.Uuid
+  registrationId    String?            @db.Uuid
+  target            String
+  channel           VerificationChannel
+  purpose           VerificationPurpose
+  codeMac           String
+  expiresAt         DateTime
+  consumedAt        DateTime?
+  attempts          Int                @default(0)
+  maxAttempts       Int                @default(5)
+  lastSentAt        DateTime           @default(now())
+  createdAt         DateTime           @default(now())
+
+  registration      RegistrationAttempt? @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+
+  @@index([target, purpose, expiresAt])
+  @@index([registrationId, channel, consumedAt])
+}
+
+model Device {
+  id                String         @id @default(uuid()) @db.Uuid
+  userId            String         @db.Uuid
+  installationId   String         @db.VarChar(128)
+  platform          DevicePlatform
+  name              String?        @db.VarChar(120)
+  appVersion        String?        @db.VarChar(40)
+  pushProvider      String?        @db.VarChar(20)
+  pushToken         String?
+  lastActiveAt      DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessions          Session[]
+
+  @@unique([userId, installationId])
+  @@unique([userId, id])
+  @@index([userId, lastActiveAt])
+}
+
+model Session {
+  id                String    @id @default(uuid()) @db.Uuid
+  userId            String    @db.Uuid
+  deviceId          String    @db.Uuid
+  refreshTokenHash  String    @unique
+  familyId          String    @db.Uuid
+  expiresAt         DateTime
+  revokedAt         DateTime?
+  rotatedAt         DateTime?
+  createdAt         DateTime  @default(now())
+  lastUsedAt        DateTime?
+
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device            Device    @relation(fields: [userId, deviceId], references: [userId, id], onDelete: Cascade)
+
+  @@index([userId, revokedAt, expiresAt])
+  @@index([familyId])
+}
+
+model Contact {
+  id                String   @id @default(uuid()) @db.Uuid
+  ownerId           String   @db.Uuid
+  targetUserId      String   @db.Uuid
+  alias             String?  @db.VarChar(80)
+  createdAt         DateTime @default(now())
+
+  owner             User     @relation("ContactOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  target            User     @relation("ContactTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, targetUserId])
+  @@index([targetUserId])
+}
+
+model UserBlock {
+  id                String   @id @default(uuid()) @db.Uuid
+  actorId           String   @db.Uuid
+  targetUserId      String   @db.Uuid
+  createdAt         DateTime @default(now())
+
+  actor             User     @relation("BlockActor", fields: [actorId], references: [id], onDelete: Cascade)
+  target            User     @relation("BlockTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+
+  @@unique([actorId, targetUserId])
+  @@index([targetUserId])
+}
+
+model Conversation {
+  id                String             @id @default(uuid()) @db.Uuid
+  type              ConversationType
+  title             String?            @db.VarChar(120)
+  avatarKey         String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  lastMessageAt     DateTime?
+
+  members           ConversationMember[]
+  messages          Message[]
+
+  @@index([lastMessageAt])
+}
+
+model ConversationMember {
+  id                String       @id @default(uuid()) @db.Uuid
+  conversationId    String       @db.Uuid
+  userId            String       @db.Uuid
+  role              MemberRole   @default(MEMBER)
+  joinedAt          DateTime     @default(now())
+  leftAt            DateTime?
+  lastReadAt        DateTime?
+  isMuted           Boolean      @default(false)
+
+  conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user              User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([userId, leftAt])
+}
+
+model Message {
+  id                String       @id @default(uuid()) @db.Uuid
+  conversationId    String       @db.Uuid
+  senderId          String       @db.Uuid
+  clientMessageId   String       @db.VarChar(128)
+  replyToId         String?      @db.Uuid
+  kind              MessageKind  @default(TEXT)
+  text              String?
+  ciphertext        Bytes?
+  encryptionVersion Int?
+  editedAt          DateTime?
+  deletedAt         DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender            User         @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  replyTo           Message?     @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies           Message[]    @relation("MessageReplies")
+  attachments       Attachment[]
+  receipts          MessageReceipt[]
+
+  @@unique([senderId, clientMessageId])
+  @@index([conversationId, createdAt, id])
+  @@index([senderId, createdAt])
+}
+
+model Attachment {
+  id                String   @id @default(uuid()) @db.Uuid
+  messageId         String   @db.Uuid
+  storageKey        String   @unique
+  fileName          String   @db.VarChar(255)
+  mimeType          String   @db.VarChar(127)
+  sizeBytes         BigInt
+  width             Int?
+  height            Int?
+  durationMs        Int?
+  createdAt         DateTime @default(now())
+
+  message           Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+}
+
+model MessageReceipt {
+  id                String        @id @default(uuid()) @db.Uuid
+  messageId         String        @db.Uuid
+  userId            String        @db.Uuid
+  status            ReceiptStatus @default(SENT)
+  deliveredAt       DateTime?
+  readAt            DateTime?
+  updatedAt         DateTime      @updatedAt
+
+  message           Message       @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId, status, updatedAt])
+}
