@@ -7,6 +7,8 @@ import {
   hashPassword,
   verifyPassword,
   verifyVerificationCodeMac,
+  signAccessToken,
+  verifyAccessToken,
 } from "./auth-crypto";
 
 describe("SALLAM authentication cryptography", () => {
@@ -40,4 +42,23 @@ describe("SALLAM authentication cryptography", () => {
     await expect(verifyPassword("wrong password", first)).resolves.toBe(false);
     await expect(verifyPassword("correct horse battery staple", "invalid")).resolves.toBe(false);
   });
+  it("signs and validates short-lived access tokens", async () => {
+    const secret = "test-access-secret-with-at-least-32-characters";
+    const now = 1_800_000_000;
+    const token = await signAccessToken(secret, {
+      sub: "00000000-0000-4000-8000-000000000001",
+      sid: "00000000-0000-4000-8000-000000000002",
+      iat: now,
+      exp: now + 900,
+      iss: "sallam-api",
+      aud: "sallam-clients",
+    });
+    await expect(verifyAccessToken(secret, token, now + 1)).resolves.toMatchObject({
+      sub: "00000000-0000-4000-8000-000000000001",
+      sid: "00000000-0000-4000-8000-000000000002",
+    });
+    await expect(verifyAccessToken(secret, token, now + 901)).resolves.toBeNull();
+    await expect(verifyAccessToken("different-access-secret-with-at-least-32", token, now + 1)).resolves.toBeNull();
+  });
+
 });
