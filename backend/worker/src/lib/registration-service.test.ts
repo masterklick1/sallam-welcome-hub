@@ -27,7 +27,7 @@ describe("RegistrationService email-first flow", () => {
     expect(email.send).toHaveBeenCalledOnce();
     const saved = vi.mocked(repo.createPendingRegistration).mock.calls[0]?.[0];
     expect(saved?.challenges).toHaveLength(1);
-    expect(saved?.challenges[0].channel).toBe("EMAIL");
+    expect(saved?.challenges[0]?.channel).toBe("EMAIL");
     expect(saved?.registration.phone).toBeUndefined();
     expect(saved?.passwordHash).not.toBe(validInput.password);
   });
