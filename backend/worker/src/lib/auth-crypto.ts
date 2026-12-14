@@ -147,3 +147,59 @@ export async function verifyPassword(password: string, encodedHash: string): Pro
     return false;
   }
 }
+
+
+export type AccessTokenClaims = {
+  sub: string;
+  sid: string;
+  iat: number;
+  exp: number;
+  iss: "sallam-api";
+  aud: "sallam-clients";
+};
+
+/** Signs a short-lived JWT access token using an HMAC-SHA-256 secret. */
+export async function signAccessToken(secret: string, claims: AccessTokenClaims): Promise<string> {
+  const header = toBase64Url(encoder.encode(JSON.stringify({ alg: "HS256", typ: "JWT" })));
+  const payload = toBase64Url(encoder.encode(JSON.stringify(claims)));
+  const unsigned = `${header}.${payload}`;
+  const key = await importHmacKey(secret);
+  const signature = await crypto.subtle.sign("HMAC", key, encoder.encode(unsigned));
+  return `${unsigned}.${toBase64Url(new Uint8Array(signature))}`;
+}
+
+/** Validates signature, issuer, audience and time bounds before returning claims. */
+export async function verifyAccessToken(
+  secret: string,
+  token: string,
+  nowSeconds = Math.floor(Date.now() / 1000),
+): Promise<AccessTokenClaims | null> {
+  try {
+    if (token.length > 4096) return null;
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    const [headerPart, payloadPart, signaturePart] = parts;
+    if (!headerPart || !payloadPart || !signaturePart) return null;
+    const header = JSON.parse(new TextDecoder().decode(fromBase64Url(headerPart))) as Record<string, unknown>;
+    if (header.alg !== "HS256" || header.typ !== "JWT") return null;
+    const key = await importHmacKey(secret);
+    const valid = await crypto.subtle.verify(
+      "HMAC",
+      key,
+      toArrayBuffer(fromBase64Url(signaturePart)),
+      encoder.encode(`${headerPart}.${payloadPart}`),
+    );
+    if (!valid) return null;
+    const claims = JSON.parse(new TextDecoder().decode(fromBase64Url(payloadPart))) as Partial<AccessTokenClaims>;
+    if (
+      typeof claims.sub !== "string" || !/^[0-9a-f-]{36}$/i.test(claims.sub) ||
+      typeof claims.sid !== "string" || !/^[0-9a-f-]{36}$/i.test(claims.sid) ||
+      !Number.isSafeInteger(claims.iat) || !Number.isSafeInteger(claims.exp) ||
+      (claims.iat as number) > nowSeconds + 60 || (claims.exp as number) <= nowSeconds ||
+      claims.iss !== "sallam-api" || claims.aud !== "sallam-clients"
+    ) return null;
+    return claims as AccessTokenClaims;
+  } catch {
+    return null;
+  }
+}
