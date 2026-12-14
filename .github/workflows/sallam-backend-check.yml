@@ -1,0 +1,38 @@
+name: SALLAM backend checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/worker/**"
+      - "prisma/**"
+      - ".github/workflows/sallam-backend-check.yml"
+  push:
+    branches: [backend/foundation]
+    paths:
+      - "backend/worker/**"
+      - "prisma/**"
+      - ".github/workflows/sallam-backend-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend/worker
+    env:
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/sallam_ci?schema=public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.18"
+          cache: npm
+          cache-dependency-path: backend/worker/package.json
+      - run: npm install --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run prisma:validate
