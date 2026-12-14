@@ -1,5 +1,6 @@
 import { createDatabase } from "./lib/database";
 import { ApiError, errorResponse, readJsonBody } from "./lib/api-error";
+import { AuthService } from "./lib/auth-service";
 import { PrismaRegistrationRepository } from "./lib/prisma-registration-repository";
 import { RegistrationService } from "./lib/registration-service";
 import { UnconfiguredVerificationProvider } from "./lib/verification-delivery";
@@ -9,6 +10,7 @@ export interface Env {
   ALLOWED_ORIGINS: string;
   DATABASE_URL?: string;
   SALLAM_VERIFICATION_SECRET?: string;
+  SALLAM_ACCESS_TOKEN_SECRET?: string;
 }
 
 type HealthPayload = {
@@ -64,6 +66,25 @@ function registrationService(env: Env, prisma: ReturnType<typeof createDatabase>
   );
 }
 
+async function handleAuth(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "POST") throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
+  if (!env.DATABASE_URL || !env.SALLAM_ACCESS_TOKEN_SECRET || env.SALLAM_ACCESS_TOKEN_SECRET.length < 32) {
+    throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Authentication service is not configured.");
+  }
+  const body = await readJsonBody(request);
+  const prisma = createDatabase(env);
+  try {
+    const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
+    const path = new URL(request.url).pathname;
+    if (path === "/api/v1/auth/login") return json({ success: true, data: await auth.login(body), error: null });
+    if (path === "/api/v1/auth/refresh") return json({ success: true, data: await auth.refresh(body), error: null });
+    if (path === "/api/v1/auth/logout") {
+      const session = await auth.authenticate(request.headers.get("authorization"));
+      return json({ success: true, data: await auth.logout(session.sessionId, session.userId), error: null });
+    }
+    throw new ApiError(404, "NOT_FOUND", "Route not found.");
+  } finally { await prisma.$disconnect(); }
+}
 async function handleRegistration(request: Request, env: Env): Promise<Response> {
   if (request.method !== "POST") {
     throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
@@ -174,6 +195,13 @@ export default {
 
       if (url.pathname === "/api/v1/auth/register/start" || url.pathname === "/api/v1/auth/register/verify") {
         const response = await handleRegistration(request, env);
+        const responseHeaders = new Headers(response.headers);
+        cors.forEach((value, key) => responseHeaders.set(key, value));
+        responseHeaders.set("x-request-id", id);
+        return new Response(response.body, { status: response.status, headers: responseHeaders });
+      }
+      if (["/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout"].includes(url.pathname)) {
+        const response = await handleAuth(request, env);
         const responseHeaders = new Headers(response.headers);
         cors.forEach((value, key) => responseHeaders.set(key, value));
         responseHeaders.set("x-request-id", id);
