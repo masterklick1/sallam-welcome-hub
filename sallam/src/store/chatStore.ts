@@ -981,7 +981,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     const messages = await listSallamMessages(conversationId)
     const mappedMessages = messages
-      .map(mapSallamMessageToMessage)
+      .map((message) => mapSallamMessageToMessage(message, session.userId))
       .sort((a, b) => a.ts.getTime() - b.ts.getTime())
 
     set((state) => ({
