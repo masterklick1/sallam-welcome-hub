@@ -1,0 +1,56 @@
+import type { Chat, Message } from '@/types'
+import type { SallamConversation, SallamMessage } from './sallam-api'
+
+function messageKindLabel(kind: SallamMessage['kind']): string {
+  switch (kind) {
+    case 'IMAGE': return 'Фото'
+    case 'VIDEO': return 'Видео'
+    case 'AUDIO':
+    case 'VOICE': return 'Голосовое сообщение'
+    case 'FILE': return 'Файл'
+    default: return 'Сообщение'
+  }
+}
+
+export function mapSallamConversationToChat(
+  conversation: SallamConversation,
+  currentUserId: string,
+): Chat {
+  const peer = conversation.type === 'DIRECT'
+    ? conversation.members.find((member) => member.id !== currentUserId)
+    : undefined
+  const lastMessage = conversation.lastMessage
+  const preview = lastMessage
+    ? (lastMessage.text?.trim() || messageKindLabel(lastMessage.kind))
+    : undefined
+
+  return {
+    id: conversation.id,
+    name: conversation.type === 'GROUP'
+      ? (conversation.title?.trim() || 'Группа')
+      : (peer?.displayName || peer?.username || 'Пользователь'),
+    login: peer?.username,
+    description: peer?.bio || undefined,
+    isGroup: conversation.type === 'GROUP',
+    membersCount: conversation.type === 'GROUP' ? conversation.members.length : undefined,
+    lastMessage: preview,
+    lastMessageTs: lastMessage?.createdAt
+      ? new Date(lastMessage.createdAt)
+      : (conversation.lastMessageAt ? new Date(conversation.lastMessageAt) : undefined),
+    pinned: false,
+    muted: false,
+  }
+}
+
+export function mapSallamMessageToMessage(message: SallamMessage, currentUserId: string): Message {
+  const isOwnMessage = message.senderId === currentUserId
+  return {
+    id: message.id,
+    chatId: message.conversationId,
+    senderId: isOwnMessage ? 'usr_me' : message.senderId,
+    senderName: isOwnMessage ? 'Вы' : (message.sender?.displayName || message.sender?.username || 'Пользователь'),
+    text: message.text?.trim() || (message.kind === 'TEXT' ? '' : messageKindLabel(message.kind)),
+    ts: new Date(message.createdAt),
+    read: message.receipts?.some((receipt) => receipt.status === 'READ') ?? false,
+  }
+}
