@@ -5,6 +5,7 @@ import { PrismaRegistrationRepository } from "./lib/prisma-registration-reposito
 import { RegistrationService } from "./lib/registration-service";
 import { UnconfiguredVerificationProvider } from "./lib/verification-delivery";
 import { ResendEmailVerificationProvider } from "./lib/resend-email-provider";
+import { ChatService } from "./lib/chat-service";
 
 export interface Env {
   APP_ENV: string;
@@ -89,6 +90,46 @@ async function handleAuth(request: Request, env: Env): Promise<Response> {
     throw new ApiError(404, "NOT_FOUND", "Route not found.");
   } finally { await prisma.$disconnect(); }
 }
+async function handleChat(request: Request, env: Env): Promise<Response> {
+  if (!env.DATABASE_URL || !env.SALLAM_ACCESS_TOKEN_SECRET || env.SALLAM_ACCESS_TOKEN_SECRET.length < 32) {
+    throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Chat service is not configured.");
+  }
+  const prisma = createDatabase(env);
+  try {
+    const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
+    const session = await auth.authenticate(request.headers.get("authorization"));
+    const service = new ChatService(prisma, session.userId);
+    const url = new URL(request.url);
+    const path = url.pathname;
+    let data: unknown;
+    if (path === "/api/v1/users/search" && request.method === "GET") {
+      data = await service.searchUsers(url.searchParams.get("q"));
+    } else if (path === "/api/v1/contacts" && request.method === "GET") {
+      data = await service.listContacts(url.searchParams.get("q") ?? undefined);
+    } else if (path === "/api/v1/contacts" && request.method === "POST") {
+      data = await service.addContact(await readJsonBody(request));
+    } else if (path === "/api/v1/conversations" && request.method === "GET") {
+      data = await service.listConversations();
+    } else if (path === "/api/v1/conversations" && request.method === "POST") {
+      data = await service.createDirectConversation(await readJsonBody(request));
+    } else if (path === "/api/v1/messages" && request.method === "POST") {
+      data = await service.sendMessage(await readJsonBody(request));
+    } else if (path === "/api/v1/receipts/read" && request.method === "POST") {
+      data = await service.markRead(await readJsonBody(request));
+    } else {
+      const messagesMatch = path.match(/^\/api\/v1\/conversations\/([0-9a-f-]{36})\/messages$/i);
+      if (messagesMatch && request.method === "GET") {
+        data = await service.listMessages(messagesMatch[1], url.searchParams.get("before") ?? undefined);
+      } else {
+        throw new ApiError(404, "NOT_FOUND", "Route not found.");
+      }
+    }
+    return json({ success: true, data, error: null });
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
 async function handleRegistration(request: Request, env: Env): Promise<Response> {
   if (request.method !== "POST") {
     throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
@@ -195,6 +236,21 @@ export default {
         } finally {
           await prisma.$disconnect();
         }
+      }
+
+      if (
+        url.pathname === "/api/v1/users/search" ||
+        url.pathname === "/api/v1/contacts" ||
+        url.pathname === "/api/v1/conversations" ||
+        url.pathname === "/api/v1/messages" ||
+        url.pathname === "/api/v1/receipts/read" ||
+        /^\/api\/v1\/conversations\/[0-9a-f-]{36}\/messages$/i.test(url.pathname)
+      ) {
+        const response = await handleChat(request, env);
+        const responseHeaders = new Headers(response.headers);
+        cors.forEach((value, key) => responseHeaders.set(key, value));
+        responseHeaders.set("x-request-id", id);
+        return new Response(response.body, { status: response.status, headers: responseHeaders });
       }
 
       if (url.pathname === "/api/v1/auth/register/start" || url.pathname === "/api/v1/auth/register/verify") {

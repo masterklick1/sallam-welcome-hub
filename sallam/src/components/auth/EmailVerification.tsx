@@ -45,7 +45,7 @@ export default function EmailVerification({
 
   const handleChange = (index: number, value: string) => {
     // Разрешаем только цифры и буквы
-    if (value && !/^[a-zA-Z0-9]$/.test(value)) return
+    if (value && !/^[0-9]$/.test(value)) return
 
     const newCode = [...code]
     newCode[index] = value.toUpperCase()
@@ -72,7 +72,7 @@ export default function EmailVerification({
 
   const handlePaste = (e: React.ClipboardEvent) => {
     e.preventDefault()
-    const pastedData = e.clipboardData.getData('text').replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase()
+    const pastedData = e.clipboardData.getData('text').replace(/[^0-9]/g, '').slice(0, 6).toUpperCase()
     
     if (pastedData.length === 6) {
       const newCode = pastedData.split('')

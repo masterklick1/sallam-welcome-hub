@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useAuthStore } from '@/store/auth'
 import RegisterForm from './RegisterForm'
+import EmailVerification from './EmailVerification'
 import { Eye, EyeOff, Shield, Server, Code } from 'lucide-react'
 
 type AuthMode = 'login' | 'register'
@@ -15,7 +16,7 @@ const inputClass =
   'w-full h-12 px-4 rounded-xl bg-gray-50/80 dark:bg-[#242f3d]/60 border border-gray-200/50 dark:border-white/5 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 outline-none focus:border-brand/60 focus:ring-2 focus:ring-brand/10 focus:bg-white dark:focus:bg-[#2a3547] transition-all duration-200 text-[15px]'
 
 export default function LoginScreen() {
-  const { login, isLoading, error } = useAuthStore()
+  const { login, isLoading, error, verificationStep, emailForVerification, verifyRegistrationEmail } = useAuthStore()
   const [mode, setMode] = useState<AuthMode>('login')
   const [showPassword, setShowPassword] = useState(false)
   const [username, setUsername] = useState('')
@@ -96,7 +97,17 @@ export default function LoginScreen() {
             <span className="text-gray-900 dark:text-white text-xl font-bold">Ласточка</span>
           </div>
 
-          {mode === 'login' ? (
+          {verificationStep === 'email-sent' && emailForVerification ? (
+            <EmailVerification
+              email={emailForVerification}
+              onComplete={(code) => { void verifyRegistrationEmail(code) }}
+              onBack={() => useAuthStore.setState({ verificationStep: 'none', error: null })}
+              isLoading={isLoading}
+              error={error}
+              title="Подтвердите email SALLAM"
+              description="Мы отправили шестизначный код на ваш адрес"
+            />
+          ) : mode === 'login' ? (
             <>
               {/* Заголовок */}
               <div className="mb-8">

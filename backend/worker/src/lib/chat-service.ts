@@ -1,0 +1,208 @@
+import type { PrismaClient } from "../generated/prisma/client";
+import { ApiError } from "./api-error";
+
+type Db = PrismaClient;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const cleanString = (value: unknown, max: number) =>
+  typeof value === "string" ? value.trim().slice(0, max) : "";
+
+export class ChatService {
+  constructor(private readonly db: Db, private readonly userId: string) {}
+
+  private async requireMembership(conversationId: string) {
+    const member = await this.db.conversationMember.findFirst({
+      where: { conversationId, userId: this.userId, leftAt: null },
+      select: { id: true, role: true },
+    });
+    if (!member) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
+    return member;
+  }
+
+  async listContacts(queryValue?: string) {
+    const query = cleanString(queryValue, 80).toLowerCase();
+    const contacts = await this.db.contact.findMany({
+      where: { ownerId: this.userId, target: { isActive: true } },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+      select: {
+        id: true, alias: true, createdAt: true,
+        target: { select: { id: true, username: true, displayName: true, avatarKey: true, bio: true } },
+      },
+    });
+    return contacts
+      .filter((item) => !query || [item.alias, item.target.username, item.target.displayName]
+        .some((value) => value?.toLowerCase().includes(query)))
+      .map((item) => ({
+        id: item.id, userId: item.target.id, username: item.target.username,
+        displayName: item.alias || item.target.displayName,
+        avatarKey: item.target.avatarKey, bio: item.target.bio, createdAt: item.createdAt,
+      }));
+  }
+
+  async searchUsers(queryValue: unknown) {
+    const query = cleanString(queryValue, 80).replace(/^@/, "").toLowerCase();
+    if (query.length < 2) throw new ApiError(422, "VALIDATION_FAILED", "Search query must contain at least 2 characters.");
+    return this.db.user.findMany({
+      where: {
+        id: { not: this.userId }, isActive: true,
+        OR: [
+          { username: { contains: query, mode: "insensitive" } },
+          { displayName: { contains: query, mode: "insensitive" } },
+        ],
+        NOT: { blocksReceived: { some: { actorId: this.userId } } },
+      },
+      take: 30,
+      orderBy: { username: "asc" },
+      select: { id: true, username: true, displayName: true, avatarKey: true, bio: true },
+    });
+  }
+
+  async addContact(value: unknown) {
+    if (!isRecord(value)) throw new ApiError(422, "VALIDATION_FAILED", "Contact details are invalid.");
+    const targetUserId = cleanString(value.userId, 64);
+    const alias = cleanString(value.alias, 80);
+    if (!targetUserId || targetUserId === this.userId) throw new ApiError(422, "VALIDATION_FAILED", "Select a valid user.");
+    const target = await this.db.user.findFirst({
+      where: { id: targetUserId, isActive: true },
+      select: { id: true },
+    });
+    if (!target) throw new ApiError(404, "NOT_FOUND", "User not found.");
+    const blocked = await this.db.userBlock.findFirst({
+      where: { OR: [{ actorId: this.userId, targetUserId }, { actorId: targetUserId, targetUserId: this.userId }] },
+      select: { id: true },
+    });
+    if (blocked) throw new ApiError(403, "UNAUTHORIZED", "This contact cannot be added.");
+    const item = await this.db.contact.upsert({
+      where: { ownerId_targetUserId: { ownerId: this.userId, targetUserId } },
+      create: { ownerId: this.userId, targetUserId, ...(alias ? { alias } : {}) },
+      update: { alias: alias || null },
+      select: { id: true, alias: true, createdAt: true, target: { select: { id: true, username: true, displayName: true, avatarKey: true, bio: true } } },
+    });
+    return { id: item.id, userId: item.target.id, username: item.target.username, displayName: item.alias || item.target.displayName, avatarKey: item.target.avatarKey, bio: item.target.bio, createdAt: item.createdAt };
+  }
+
+  async listConversations() {
+    const rows = await this.db.conversationMember.findMany({
+      where: { userId: this.userId, leftAt: null },
+      orderBy: { conversation: { lastMessageAt: "desc" } },
+      take: 100,
+      select: {
+        conversation: {
+          select: {
+            id: true, type: true, title: true, avatarKey: true, createdAt: true, lastMessageAt: true,
+            members: { where: { leftAt: null }, select: { user: { select: { id: true, username: true, displayName: true, avatarKey: true } } } },
+            messages: { orderBy: { createdAt: "desc" }, take: 1, select: { id: true, senderId: true, kind: true, text: true, createdAt: true } },
+          },
+        },
+      },
+    });
+    return rows.map(({ conversation }) => ({
+      ...conversation,
+      members: conversation.members.map((m) => m.user),
+      lastMessage: conversation.messages[0] ?? null,
+      messages: undefined,
+    }));
+  }
+
+  async createDirectConversation(value: unknown) {
+    if (!isRecord(value)) throw new ApiError(422, "VALIDATION_FAILED", "Conversation details are invalid.");
+    const targetUserId = cleanString(value.userId, 64);
+    if (!targetUserId || targetUserId === this.userId) throw new ApiError(422, "VALIDATION_FAILED", "Select a valid user.");
+    const target = await this.db.user.findFirst({ where: { id: targetUserId, isActive: true }, select: { id: true } });
+    if (!target) throw new ApiError(404, "NOT_FOUND", "User not found.");
+    const blocked = await this.db.userBlock.findFirst({
+      where: { OR: [{ actorId: this.userId, targetUserId }, { actorId: targetUserId, targetUserId: this.userId }] },
+      select: { id: true },
+    });
+    if (blocked) throw new ApiError(403, "UNAUTHORIZED", "Conversation cannot be created.");
+    const existing = await this.db.conversation.findFirst({
+      where: { type: "DIRECT", AND: [
+        { members: { some: { userId: this.userId, leftAt: null } } },
+        { members: { some: { userId: targetUserId, leftAt: null } } },
+      ] },
+      select: { id: true },
+    });
+    if (existing) return { id: existing.id, created: false };
+    const conversation = await this.db.conversation.create({
+      data: { type: "DIRECT", members: { create: [
+        { userId: this.userId, role: "OWNER" }, { userId: targetUserId, role: "MEMBER" },
+      ] } },
+      select: { id: true },
+    });
+    return { id: conversation.id, created: true };
+  }
+
+  async listMessages(conversationIdValue: unknown, beforeValue?: unknown) {
+    const conversationId = cleanString(conversationIdValue, 64);
+    if (!conversationId) throw new ApiError(422, "VALIDATION_FAILED", "Conversation ID is required.");
+    await this.requireMembership(conversationId);
+    const before = typeof beforeValue === "string" ? new Date(beforeValue) : null;
+    const rows = await this.db.message.findMany({
+      where: { conversationId, ...(before && !Number.isNaN(before.getTime()) ? { createdAt: { lt: before } } : {}) },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 50,
+      include: {
+        sender: { select: { id: true, username: true, displayName: true, avatarKey: true } },
+        attachments: { select: { id: true, storageKey: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
+        receipts: { where: { userId: this.userId }, select: { status: true, deliveredAt: true, readAt: true } },
+      },
+    });
+    return rows.reverse();
+  }
+
+  async sendMessage(value: unknown) {
+    if (!isRecord(value)) throw new ApiError(422, "VALIDATION_FAILED", "Message details are invalid.");
+    const conversationId = cleanString(value.conversationId, 64);
+    const clientMessageId = cleanString(value.clientMessageId, 128);
+    const text = typeof value.text === "string" ? value.text.trim() : "";
+    const replyToId = cleanString(value.replyToId, 64);
+    if (!conversationId || !clientMessageId || (!text && value.kind !== "IMAGE" && value.kind !== "FILE")) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Message details are invalid.");
+    }
+    if (!/^[a-zA-Z0-9._:-]{8,128}$/.test(clientMessageId)) throw new ApiError(422, "VALIDATION_FAILED", "Client message ID is invalid.");
+    await this.requireMembership(conversationId);
+    const existing = await this.db.message.findUnique({
+      where: { senderId_clientMessageId: { senderId: this.userId, clientMessageId } },
+      select: { id: true },
+    });
+    if (existing) return { id: existing.id, duplicate: true };
+    if (replyToId) {
+      const reply = await this.db.message.findFirst({ where: { id: replyToId, conversationId }, select: { id: true } });
+      if (!reply) throw new ApiError(422, "VALIDATION_FAILED", "Reply target is invalid.");
+    }
+    const kind = ["TEXT", "IMAGE", "VIDEO", "AUDIO", "VOICE", "FILE"].includes(String(value.kind)) ? value.kind as "TEXT" | "IMAGE" | "VIDEO" | "AUDIO" | "VOICE" | "FILE" : "TEXT";
+    const created = await this.db.$transaction(async (tx) => {
+      const message = await tx.message.create({
+        data: { conversationId, senderId: this.userId, clientMessageId, kind, ...(text ? { text } : {}), ...(replyToId ? { replyToId } : {}) },
+        select: { id: true, conversationId: true, senderId: true, kind: true, text: true, createdAt: true },
+      });
+      const members = await tx.conversationMember.findMany({
+        where: { conversationId, leftAt: null, userId: { not: this.userId } }, select: { userId: true },
+      });
+      if (members.length) await tx.messageReceipt.createMany({
+        data: members.map((member) => ({ messageId: message.id, userId: member.userId, status: "SENT" })),
+        skipDuplicates: true,
+      });
+      await tx.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: message.createdAt } });
+      return message;
+    });
+    return { ...created, duplicate: false };
+  }
+
+  async markRead(value: unknown) {
+    if (!isRecord(value)) throw new ApiError(422, "VALIDATION_FAILED", "Read receipt details are invalid.");
+    const conversationId = cleanString(value.conversationId, 64);
+    if (!conversationId) throw new ApiError(422, "VALIDATION_FAILED", "Conversation ID is required.");
+    await this.requireMembership(conversationId);
+    const now = new Date();
+    await this.db.$transaction([
+      this.db.conversationMember.updateMany({ where: { conversationId, userId: this.userId, leftAt: null }, data: { lastReadAt: now } }),
+      this.db.messageReceipt.updateMany({
+        where: { userId: this.userId, status: { not: "READ" }, message: { conversationId, senderId: { not: this.userId } } },
+        data: { status: "READ", readAt: now, deliveredAt: now },
+      }),
+    ]);
+    return { conversationId, readAt: now };
+  }
+}
