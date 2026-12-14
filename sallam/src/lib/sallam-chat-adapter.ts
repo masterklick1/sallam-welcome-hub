@@ -43,8 +43,6 @@ export function mapSallamConversationToChat(
     lastMessageTs: lastMessage?.createdAt
       ? new Date(lastMessage.createdAt)
       : (conversation.lastMessageAt ? new Date(conversation.lastMessageAt) : undefined),
-    unread: 0,
-    online: false,
     pinned: false,
     muted: false,
   }
