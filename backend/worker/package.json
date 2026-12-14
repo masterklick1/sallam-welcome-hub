@@ -11,7 +11,7 @@
     "prisma:generate": "prisma generate --schema ../../prisma/schema.prisma",
     "prisma:migrate:dev": "prisma migrate dev --schema ../../prisma/schema.prisma",
     "prisma:migrate:deploy": "prisma migrate deploy --schema ../../prisma/schema.prisma",
-    "test": "vitest run"
+    "test": "vitest run --config ./vitest.config.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.0.0",
