@@ -35,7 +35,7 @@ function authenticated(userId: string, displayName: string | null) {
   useAuthStore.setState({
     isAuthenticated: true, userId, displayName, isLoading: false, error: null,
     emailForVerification: null, loginForVerification: null, passwordForVerification: null,
-    registrationId: null, challengeId: null, verificationStep: 'verified',
+    registrationId: null, challengeId: null, displayNameForVerification: null, verificationStep: 'verified',
   })
 }
 
