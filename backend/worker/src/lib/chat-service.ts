@@ -204,9 +204,9 @@ export class ChatService {
 
     const existing = await this.db.message.findUnique({
       where: { senderId_clientMessageId: { senderId: this.userId, clientMessageId } },
-      select: { id: true },
+      select: { id: true, conversationId: true, senderId: true, kind: true, text: true, createdAt: true },
     });
-    if (existing) return { id: existing.id, duplicate: true };
+    if (existing) return { ...existing, duplicate: true };
     if (replyToId) {
       const reply = await this.db.message.findFirst({ where: { id: replyToId, conversationId }, select: { id: true } });
       if (!reply) throw new ApiError(422, "VALIDATION_FAILED", "Reply target is invalid.");
