@@ -124,8 +124,8 @@ export class AuthService {
       },
       update: {
         platform: deviceInput.platform,
-        name: deviceInput.name,
-        appVersion: deviceInput.appVersion,
+        ...(deviceInput.name ? { name: deviceInput.name } : {}),
+        ...(deviceInput.appVersion ? { appVersion: deviceInput.appVersion } : {}),
         lastActiveAt: this.now(),
       },
       select: { id: true },
