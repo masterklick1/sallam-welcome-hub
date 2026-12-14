@@ -1,0 +1,103 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body, #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  body {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-size: 15px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    background: linear-gradient(135deg, #f5f7fa 0%, #e8ecf1 100%);
+  }
+
+  .dark body {
+    background: linear-gradient(135deg, #0a0f18 0%, #0e1621 100%);
+  }
+
+  /* Mobile-optimized thin scrollbar */
+  ::-webkit-scrollbar {
+    width: 3px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(0, 0, 0, 0.12);
+    border-radius: 10px;
+  }
+  .dark ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.1);
+  }
+}
+
+@layer utilities {
+  .safe-top {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  /* Glass morphism */
+  .glass {
+    @apply bg-white/75 backdrop-blur-xl border border-white/20;
+  }
+  .glass-dark {
+    @apply bg-black/40 backdrop-blur-xl border border-white/10;
+  }
+  .glass-strong {
+    @apply bg-white/90 backdrop-blur-2xl;
+  }
+  .glass-strong-dark {
+    @apply bg-surface-dark/95 backdrop-blur-2xl;
+  }
+
+  /* Gradient text */
+  .gradient-text {
+    @apply bg-gradient-to-r from-brand to-purple-500 bg-clip-text text-transparent;
+  }
+
+  /* Touch-friendly tap target */
+  .tap-target {
+    @apply min-w-[44px] min-h-[44px];
+  }
+
+  /* No select */
+  .no-select {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* Rich text editor (contentEditable) */
+  .rich-editor strong, .rich-editor b { font-weight: 600; }
+  .rich-editor em, .rich-editor i { font-style: italic; }
+  .rich-editor del, .rich-editor s { text-decoration: line-through; }
+  .rich-editor code {
+    background: rgba(0,0,0,0.08);
+    border-radius: 3px;
+    padding: 0 4px;
+    font-family: ui-monospace, monospace;
+    font-size: 13px;
+  }
+  .rich-editor a {
+    color: #6366f1;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .dark .rich-editor code { background: rgba(255,255,255,0.12); }
+  .dark .rich-editor a { color: #818cf8; }
+}

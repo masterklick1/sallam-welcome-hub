@@ -1,0 +1,100 @@
+[
+  {
+    "capability": "code",
+    "source": "archive",
+    "outcome": "preserve source tree in sallam; minimal host adapter",
+    "status": "verified",
+    "next_action": "none"
+  },
+  {
+    "capability": "schema",
+    "source": "README",
+    "outcome": "not requested; future Prisma Postgres",
+    "status": "accepted",
+    "next_action": "none"
+  },
+  {
+    "capability": "records",
+    "source": "README",
+    "outcome": "no existing records to migrate",
+    "status": "accepted",
+    "next_action": "none"
+  },
+  {
+    "capability": "auth identities",
+    "source": "README",
+    "outcome": "no users to migrate; backend not wired",
+    "status": "accepted",
+    "next_action": "none"
+  },
+  {
+    "capability": "authorization",
+    "source": "source",
+    "outcome": "preserve screens; disable legacy network",
+    "status": "verified",
+    "next_action": "none"
+  },
+  {
+    "capability": "uploaded file bytes",
+    "source": "public",
+    "outcome": "preserve original images",
+    "status": "verified",
+    "next_action": "none"
+  },
+  {
+    "capability": "external providers",
+    "source": "Tinode and bot gateway",
+    "outcome": "disable; never connect old service",
+    "status": "verified",
+    "next_action": "none"
+  },
+  {
+    "capability": "public endpoints",
+    "source": "source",
+    "outcome": "no server handlers supplied",
+    "status": "accepted",
+    "next_action": "none"
+  },
+  {
+    "capability": "callbacks",
+    "source": "source",
+    "outcome": "legacy SDK callbacks retained inactive",
+    "status": "accepted",
+    "next_action": "none"
+  },
+  {
+    "capability": "webhooks",
+    "source": "bot-api.ts",
+    "outcome": "UI only; new API not requested",
+    "status": "accepted",
+    "next_action": "none"
+  },
+  {
+    "capability": "schedules",
+    "source": "source",
+    "outcome": "none supplied",
+    "status": "accepted",
+    "next_action": "none"
+  },
+  {
+    "capability": "secrets",
+    "source": "README",
+    "outcome": "do not import credentials",
+    "status": "accepted",
+    "next_action": "none"
+  },
+  {
+    "capability": "cutover",
+    "source": "request",
+    "outcome": "no publish or deploy",
+    "status": "accepted",
+    "next_action": "none"
+  },
+  {
+    "capability": "verification",
+    "source": "request",
+    "outcome": "typecheck, build, browser",
+    "status": "verified",
+    "next_action": "none"
+  }
+]

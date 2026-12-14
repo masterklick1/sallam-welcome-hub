@@ -28,3 +28,11 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## SALLAM imported client
+- Keep the supplied source tree under `sallam/` intact, including original entry points and configuration, to preserve the imported client without replacing the platform runtime.
+- Mount `sallam/src/App.tsx` only through a lazy browser-only boundary because its stores and SDK use browser globals.
+- `scripts/sallam-adapter.ts` resolves original source aliases and disables legacy Tinode, bot and availability requests at compilation; keep these safeguards until a new SALLAM service is explicitly authorized.
+- Compile the original Tailwind v3 styles separately with the aliased legacy compiler; never convert the original design to Tailwind v4.
+- Use the platform's pinned TanStack runtime; original Vite configuration is retained as source documentation, not as the active host configuration.
+- Check original client types with `tsconfig.sallam.json`; original unused imports are tolerated, but strict type checking remains enabled.
