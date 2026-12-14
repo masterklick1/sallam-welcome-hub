@@ -956,6 +956,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
 
     const conversations = await listSallamConversations()
+    // Do not repopulate chats if the user signed out or changed accounts while loading.
+    if (readSallamSession()?.accessToken !== session.accessToken) return
+
     const mappedChats = conversations.map((conversation) =>
       mapSallamConversationToChat(conversation, session.userId),
     )
@@ -980,6 +983,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
 
     const messages = await listSallamMessages(conversationId)
+    // Ignore a late response from a session that has already been cleared or replaced.
+    if (readSallamSession()?.accessToken !== session.accessToken) return
+
     const mappedMessages = messages
       .map((message) => mapSallamMessageToMessage(message, session.userId))
       .sort((a, b) => a.ts.getTime() - b.ts.getTime())
@@ -1211,8 +1217,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   sendMessage: async (text, imageFile, stickerId, draftyContent) => {
-    const { activeChatId } = get()
-    if (!activeChatId) return
+    const { activeChatId, sallamConversationIds } = get()
+    if (!activeChatId || sallamConversationIds.includes(activeChatId)) return
 
     const nowTs = new Date()
     const safeText = text.trim()

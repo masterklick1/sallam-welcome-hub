@@ -13,7 +13,8 @@ interface ChatScreenProps {
 
 export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   const { 
-    activeChatId, 
+    activeChatId,
+    sallamConversationIds,
     goBack, 
     messages, 
     addReaction, 
@@ -26,6 +27,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   } = useChatStore()
   const scrollRef = useRef<HTMLDivElement>(null)
   const chat = useChatStore((s) => s.chats.find((c) => c.id === activeChatId))
+  const isSallamChat = !!activeChatId && sallamConversationIds.includes(activeChatId)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [contextMenu, setContextMenu] = useState<{ messageId: string; x: number; y: number } | null>(null)
@@ -123,27 +125,31 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
         >
           <Search size={20} className="text-gray-700 dark:text-gray-300" />
         </button>
-        <button
-          onClick={() => {
-            if (window.confirm(`Удалить чат "${chat.name}"?`)) {
-              void deleteChat(chat.id)
-            }
-          }}
-          className="w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 hover:bg-white dark:hover:bg-surface-dark transition-all duration-200 tap-target shadow-sm"
-          title="Удалить чат"
-        >
-          <Trash2 size={20} className="text-red-500" />
-        </button>
-        <button
-          onClick={() => {
-            if (chat.isGroup) {
-              openGroupSettingsModal(chat.id)
-            }
-          }}
-          className="w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 hover:bg-white dark:hover:bg-surface-dark transition-all duration-200 tap-target shadow-sm"
-        >
-          <MoreVertical size={20} className="text-gray-700 dark:text-gray-300" />
-        </button>
+        {!isSallamChat && (
+          <button
+            onClick={() => {
+              if (window.confirm(`Удалить чат "${chat.name}"?`)) {
+                void deleteChat(chat.id)
+              }
+            }}
+            className="w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 hover:bg-white dark:hover:bg-surface-dark transition-all duration-200 tap-target shadow-sm"
+            title="Удалить чат"
+          >
+            <Trash2 size={20} className="text-red-500" />
+          </button>
+        )}
+        {!isSallamChat && (
+          <button
+            onClick={() => {
+              if (chat.isGroup) {
+                openGroupSettingsModal(chat.id)
+              }
+            }}
+            className="w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 hover:bg-white dark:hover:bg-surface-dark transition-all duration-200 tap-target shadow-sm"
+          >
+            <MoreVertical size={20} className="text-gray-700 dark:text-gray-300" />
+          </button>
+        )}
       </header>
 
       {searchOpen && (
@@ -206,10 +212,12 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
                 isOwn={isOwn}
                 showTail={showTail}
                 onLongPress={() => {
+                  if (isSallamChat) return
                   // Show context menu at message position
                   setContextMenu({ messageId: msg.id, x: 0, y: 0 })
                 }}
                 onReactionSelect={(emoji) => {
+                  if (isSallamChat) return
                   const exists = msg.reactions?.some(
                     (r) => r.emoji === emoji && r.userId === CURRENT_USER_ID
                   )
@@ -222,7 +230,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
               />
 
               {/* Reactions */}
-              {msg.reactions && msg.reactions.length > 0 && (
+              {!isSallamChat && msg.reactions && msg.reactions.length > 0 && (
                 <div className={isOwn ? 'flex justify-end' : 'flex justify-start'}>
                   <ReactionsBar
                     reactions={msg.reactions}
@@ -246,7 +254,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
       </div>
 
       {/* Context menu for messages */}
-      {contextMenu && (
+      {!isSallamChat && contextMenu && (
         <div
           className="fixed inset-0 z-50"
           onClick={() => setContextMenu(null)}
@@ -297,9 +305,17 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
         </div>
       )}
 
-      {/* Message Input */}
-      <MessageInput />
-      <GroupSettingsModal />
+      {/* SALLAM is intentionally read-only until its send path is separately verified. */}
+      {isSallamChat ? (
+        <div className="px-4 py-3 text-center text-xs text-gray-500 dark:text-gray-400 border-t border-gray-200/60 dark:border-gray-700/40 bg-white/50 dark:bg-surface-dark/50">
+          Этот чат пока доступен только для чтения.
+        </div>
+      ) : (
+        <>
+          <MessageInput />
+          <GroupSettingsModal />
+        </>
+      )}
     </div>
   )
 }
