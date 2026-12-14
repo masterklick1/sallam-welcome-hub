@@ -10,7 +10,8 @@
     "prisma:validate": "prisma validate --schema ../../prisma/schema.prisma",
     "prisma:generate": "prisma generate --schema ../../prisma/schema.prisma",
     "prisma:migrate:dev": "prisma migrate dev --schema ../../prisma/schema.prisma",
-    "prisma:migrate:deploy": "prisma migrate deploy --schema ../../prisma/schema.prisma"
+    "prisma:migrate:deploy": "prisma migrate deploy --schema ../../prisma/schema.prisma",
+    "test": "vitest run"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.0.0",
@@ -22,6 +23,7 @@
     "@types/pg": "^8.15.5",
     "prisma": "^7.0.0",
     "typescript": "^5.9.3",
-    "wrangler": "^4.52.0"
+    "wrangler": "^4.52.0",
+    "vitest": "^4.1.12"
   }
 }
