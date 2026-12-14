@@ -217,6 +217,8 @@ export class RegistrationService {
     return {
       emailVerified: result.emailVerified === true,
       phoneVerified: result.phoneVerified === true,
+      accountCreated: result.accountCreated === true,
+      ...(result.userId ? { userId: result.userId } : {}),
     };
   }
 }
