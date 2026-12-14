@@ -123,7 +123,7 @@ describe("RegistrationService", () => {
       channel: "EMAIL",
     });
 
-    expect(state).toEqual({ emailVerified: true, phoneVerified: false });
+    expect(state).toEqual({ emailVerified: true, phoneVerified: false, accountCreated: false });
     expect(repo.verifyChallenge).toHaveBeenCalledWith(expect.objectContaining({
       registrationId: "00000000-0000-4000-8000-000000000001",
       challengeId: "00000000-0000-4000-8000-000000000002",
