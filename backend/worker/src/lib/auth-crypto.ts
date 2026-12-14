@@ -11,7 +11,13 @@ const OTP_SPACE = 1_000_000;
 function toBase64Url(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+  return btoa(binary).split("=").join("").split("+").join("-").split("/").join("_");
+}
+
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(bytes.length);
+  copy.set(bytes);
+  return copy.buffer;
 }
 
 function fromBase64Url(value: string): Uint8Array {
@@ -132,7 +138,7 @@ export async function verifyPassword(password: string, encodedHash: string): Pro
     if (salt.length !== PASSWORD_SALT_BYTES || expected.length !== PASSWORD_HASH_BITS / 8) return false;
     const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
     const derived = await crypto.subtle.deriveBits(
-      { name: "PBKDF2", hash: "SHA-256", salt, iterations },
+      { name: "PBKDF2", hash: "SHA-256", salt: toArrayBuffer(salt), iterations },
       key,
       PASSWORD_HASH_BITS,
     );
