@@ -1217,8 +1217,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   sendMessage: async (text, imageFile, stickerId, draftyContent) => {
-    const { activeChatId } = get()
-    if (!activeChatId) return
+    const { activeChatId, sallamConversationIds } = get()
+    if (!activeChatId || sallamConversationIds.includes(activeChatId)) return
 
     const nowTs = new Date()
     const safeText = text.trim()
