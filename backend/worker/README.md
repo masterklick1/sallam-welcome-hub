@@ -22,6 +22,20 @@ Copy `.dev.vars.example` to `.dev.vars` only after a real local PostgreSQL conne
 - `GET /ready`: deliberately returns 503 until a real database adapter and connectivity check are implemented.
 - `/api/v1/*`: deliberately returns 501 until individual routes are implemented.
 
+## Email verification (Resend)
+
+The registration endpoint uses the Resend provider when the Worker secret `RESEND_API_KEY` is configured. The default sender is `SALLAM <auth@sallam.masterklick.co>`; it can be overridden with the non-secret `RESEND_FROM_EMAIL` variable.
+
+For local development, copy `.dev.vars.example` to `.dev.vars` and set a Resend test key there. Never commit `.dev.vars`.
+
+For a deployed Worker, add the API key as a Cloudflare Worker secret (never as a GitHub variable or committed file):
+
+```bash
+npx wrangler secret put RESEND_API_KEY
+```
+
+Then set the optional sender using Worker vars if needed. The key is not required to run health checks, but registration remains fail-closed until it is configured.
+
 ## Deployment boundary
 
 No Worker has been deployed. No Cloudflare resource, database, domain, secret, or paid service has been created. Configure real secrets only through Cloudflare's secret store after the account and database are explicitly connected.
