@@ -1,6 +1,12 @@
 name: Deploy SALLAM Worker
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/worker/**"
+      - ".github/workflows/deploy-sallam-worker.yml"
   workflow_dispatch:
 
 permissions:
