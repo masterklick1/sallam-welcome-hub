@@ -5,6 +5,46 @@ type ApiEnvelope<T> = { success: boolean; data: T | null; error: { code?: string
 export type RegistrationStart = { registrationId: string; emailChallengeId: string; expiresAt: string };
 export type AuthTokens = { userId: string; accessToken: string; refreshToken: string; tokenType: 'Bearer'; expiresIn: number };
 
+export type SallamUser = {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarKey?: string | null;
+  bio?: string | null;
+};
+
+export type SallamContact = SallamUser & {
+  userId: string;
+  alias?: string | null;
+  createdAt: string;
+};
+
+export type SallamMessage = {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  kind: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE' | 'FILE';
+  text?: string | null;
+  createdAt: string;
+  sender: SallamUser;
+  attachments?: Array<{
+    id: string; storageKey: string; fileName: string; mimeType: string;
+    sizeBytes: number; width?: number | null; height?: number | null; durationMs?: number | null;
+  }>;
+  receipts?: Array<{ status: 'SENT' | 'DELIVERED' | 'READ'; deliveredAt?: string | null; readAt?: string | null }>;
+};
+
+export type SallamConversation = {
+  id: string;
+  type: 'DIRECT' | 'GROUP';
+  title?: string | null;
+  avatarKey?: string | null;
+  createdAt: string;
+  lastMessageAt?: string | null;
+  members: SallamUser[];
+  lastMessage: Pick<SallamMessage, 'id' | 'senderId' | 'kind' | 'text' | 'createdAt'> | null;
+};
+
 function installationId(): string {
   const key = 'sallam-installation-id';
   let value = localStorage.getItem(key);
@@ -34,6 +74,29 @@ async function request<T>(path: string, body: unknown, accessToken?: string): Pr
     throw new Error(payload?.error?.message || `Ошибка сервера SALLAM (${response.status})`);
   }
   return payload.data;
+}
+
+async function get<T>(path: string, accessToken: string): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method: 'GET',
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+  } catch {
+    throw new Error('Не удалось связаться с сервером SALLAM. Проверьте подключение к интернету.');
+  }
+  const payload = await response.json().catch(() => null) as ApiEnvelope<T> | null;
+  if (!response.ok || !payload?.success || payload.data === null) {
+    throw new Error(payload?.error?.message || `Ошибка сервера SALLAM (${response.status})`);
+  }
+  return payload.data;
+}
+
+function requireAccessToken(): string {
+  const session = readSallamSession();
+  if (!session?.accessToken) throw new Error('Сессия SALLAM не найдена. Войдите в аккаунт повторно.');
+  return session.accessToken;
 }
 
 export function startRegistration(input: {
@@ -86,4 +149,46 @@ export function readSallamSession(): { userId: string; accessToken: string; refr
 
 export function clearSallamSession(): void {
   localStorage.removeItem('sallam-session');
+}
+
+// Authenticated SALLAM messenger API. Tinode remains untouched until the UI migration is verified.
+export function searchSallamUsers(query: string): Promise<SallamUser[]> {
+  return get(`/api/v1/users/search?q=${encodeURIComponent(query)}`, requireAccessToken());
+}
+
+export function listSallamContacts(query?: string): Promise<SallamContact[]> {
+  const suffix = query?.trim() ? `?q=${encodeURIComponent(query.trim())}` : '';
+  return get(`/api/v1/contacts${suffix}`, requireAccessToken());
+}
+
+export function addSallamContact(userId: string, alias?: string): Promise<SallamContact> {
+  return request('/api/v1/contacts', { userId, alias }, requireAccessToken());
+}
+
+export function listSallamConversations(): Promise<SallamConversation[]> {
+  return get('/api/v1/conversations', requireAccessToken());
+}
+
+export function createSallamDirectConversation(userId: string): Promise<{ id: string; created: boolean }> {
+  return request('/api/v1/conversations', { userId }, requireAccessToken());
+}
+
+export function listSallamMessages(conversationId: string, before?: string): Promise<SallamMessage[]> {
+  const suffix = before ? `?before=${encodeURIComponent(before)}` : '';
+  return get(`/api/v1/conversations/${encodeURIComponent(conversationId)}/messages${suffix}`, requireAccessToken());
+}
+
+export function sendSallamMessage(input: {
+  conversationId: string; text: string; kind?: SallamMessage['kind']; replyToId?: string;
+  clientMessageId?: string;
+}): Promise<{ id: string; conversationId: string; senderId: string; kind: SallamMessage['kind']; text?: string; createdAt: string; duplicate: boolean }> {
+  return request('/api/v1/messages', {
+    ...input,
+    clientMessageId: input.clientMessageId || crypto.randomUUID(),
+    kind: input.kind || 'TEXT',
+  }, requireAccessToken());
+}
+
+export function markSallamConversationRead(conversationId: string): Promise<{ conversationId: string; readAt: string }> {
+  return request('/api/v1/receipts/read', { conversationId }, requireAccessToken());
 }
