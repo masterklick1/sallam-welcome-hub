@@ -23,18 +23,22 @@ function isRecord(value: unknown): value is Record<string, unknown> { return typ
 
 export function validateRegistrationInput(input: unknown): ValidationResult<RegistrationInput> {
   if (!isRecord(input)) return { success: false, issues: [issue("body", "INVALID_OBJECT", "Request body must be a JSON object.")] };
-  const username = typeof input.username === "string" ? input.username.trim().toLowerCase() : "";
-  const displayName = typeof input.displayName === "string" ? input.displayName.trim() : "";
+  const suppliedUsername = typeof input.username === "string" ? input.username.trim().toLowerCase() : "";
+  const suppliedDisplayName = typeof input.displayName === "string" ? input.displayName.trim() : "";
   const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
   const phone = typeof input.phone === "string" ? input.phone.trim() : "";
   const password = typeof input.password === "string" ? input.password : "";
   const issues: ValidationIssue[] = [];
-  if (!USERNAME_PATTERN.test(username)) issues.push(issue("username", "INVALID_USERNAME", "Username must be 3–32 characters: lowercase letters, numbers or underscore."));
-  if (displayName.length < 1 || displayName.length > 80) issues.push(issue("displayName", "INVALID_DISPLAY_NAME", "Display name must contain 1–80 characters."));
+  if (suppliedUsername && !USERNAME_PATTERN.test(suppliedUsername)) issues.push(issue("username", "INVALID_USERNAME", "Username must be 3–32 characters: lowercase letters, numbers or underscore."));
+  if (suppliedDisplayName.length > 80) issues.push(issue("displayName", "INVALID_DISPLAY_NAME", "Display name must not exceed 80 characters."));
   if (email.length > 254 || !EMAIL_PATTERN.test(email)) issues.push(issue("email", "INVALID_EMAIL", "Enter a valid email address."));
   if (phone && !E164_PATTERN.test(phone)) issues.push(issue("phone", "INVALID_PHONE", "Phone number must use international E.164 format."));
   if (password.length < 8 || password.length > 128) issues.push(issue("password", "INVALID_PASSWORD", "Password must contain 8–128 characters."));
-  return issues.length ? { success: false, issues } : { success: true, value: { username, displayName, email, ...(phone ? { phone } : {}), password } };
+  if (issues.length) return { success: false, issues };
+  // Profile fields are optional at signup; keep the legacy required DB columns populated internally.
+  const username = suppliedUsername || `user_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
+  const displayName = suppliedDisplayName || "Новый пользователь";
+  return { success: true, value: { username, displayName, email, ...(phone ? { phone } : {}), password } };
 }
 
 export function validateDeviceInput(input: unknown): ValidationResult<DeviceInput> {
