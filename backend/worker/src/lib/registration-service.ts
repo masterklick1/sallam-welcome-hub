@@ -56,7 +56,7 @@ export interface RegistrationRepository {
     channel: VerificationChannel;
     candidateMac: string;
     now: Date;
-  }): Promise<{ result: ChallengeVerificationResult; emailVerified?: boolean; phoneVerified?: boolean }>;
+  }): Promise<{ result: ChallengeVerificationResult; emailVerified?: boolean; phoneVerified?: boolean; accountCreated?: boolean; userId?: string }>;
 
   /** Invalidates the attempt and all unused challenges after a delivery failure. */
   invalidateRegistration(registrationId: string, invalidatedAt: Date): Promise<void>;
@@ -177,7 +177,7 @@ export class RegistrationService {
     challengeId: string;
     code: string;
     channel: VerificationChannel;
-  }): Promise<{ emailVerified: boolean; phoneVerified: boolean }> {
+  }): Promise<{ emailVerified: boolean; phoneVerified: boolean; accountCreated: boolean; userId?: string }> {
     if (
       !isUuid(input.registrationId) ||
       !isUuid(input.challengeId) ||
