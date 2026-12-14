@@ -118,8 +118,8 @@ export class AuthService {
         userId: user.id,
         installationId: deviceInput.installationId,
         platform: deviceInput.platform,
-        name: deviceInput.name,
-        appVersion: deviceInput.appVersion,
+        ...(deviceInput.name ? { name: deviceInput.name } : {}),
+        ...(deviceInput.appVersion ? { appVersion: deviceInput.appVersion } : {}),
         lastActiveAt: this.now(),
       },
       update: {
@@ -204,7 +204,7 @@ export class AuthService {
         userId: claims.sub,
         revokedAt: null,
         expiresAt: { gt: this.now() },
-        user: { isActive: true },
+        user: { is: { isActive: true } },
       },
       select: { id: true, userId: true },
     });
