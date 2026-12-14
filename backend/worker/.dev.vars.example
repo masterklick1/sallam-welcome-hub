@@ -1,3 +1,5 @@
 APP_ENV=development
 ALLOWED_ORIGINS=http://localhost:5173
 DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DATABASE?sslmode=require
+RESEND_API_KEY=re_your_local_test_key
+RESEND_FROM_EMAIL=SALLAM <auth@sallam.masterklick.co>

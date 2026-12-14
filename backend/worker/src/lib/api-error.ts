@@ -10,6 +10,7 @@ export type ApiErrorCode =
   | "INVALID_REFRESH_TOKEN"
   | "UNAUTHORIZED"
   | "SERVICE_NOT_CONFIGURED"
+  | "EMAIL_DELIVERY_FAILED"
   | "INTERNAL_ERROR";
 
 export class ApiError extends Error {
