@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { cleanPhoneNumber, normalizeEmail } from '@/lib/phone-utils'
+import { normalizeEmail } from '@/lib/phone-utils'
 import {
   clearSallamSession, loginWithSallam, logoutSallam, readSallamSession,
   refreshSallamSession, saveSallamSession, startRegistration, verifyRegistration,
@@ -16,6 +16,7 @@ interface AuthState {
   emailForVerification: string | null
   loginForVerification: string | null
   passwordForVerification: string | null
+  displayNameForVerification: string | null
   registrationId: string | null
   challengeId: string | null
   verificationStep: 'none' | 'email-sent' | 'verified'
@@ -48,6 +49,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   emailForVerification: null,
   loginForVerification: null,
   passwordForVerification: null,
+  displayNameForVerification: null,
   registrationId: null,
   challengeId: null,
   verificationStep: 'none',
@@ -63,13 +65,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  checkLogin: async () => true,
+  checkLogin: async (login) => /^[a-z0-9_]{3,32}$/.test(login.trim().toLowerCase()),
 
   sendRegistrationEmail: async (login, password, email, phone, displayName) => {
     set({ isLoading: true, error: null })
     try {
-      const digits = cleanPhoneNumber(phone)
-      const normalizedPhone = digits ? (digits.startsWith('+') ? digits : `+${digits}`) : undefined
+      const normalizedPhone = phone.trim().replace(/[\\s()-]/g, '') || undefined
       const result = await startRegistration({
         username: login.trim().toLowerCase(),
         displayName: displayName.trim() || login.trim(),
@@ -83,6 +84,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         emailForVerification: normalizeEmail(email),
         loginForVerification: login.trim().toLowerCase(),
         passwordForVerification: password,
+        displayNameForVerification: displayName.trim() || login.trim(),
         registrationId: result.registrationId,
         challengeId: result.emailChallengeId,
         verificationStep: 'email-sent',
@@ -97,7 +99,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   verifyRegistrationEmail: async (code) => {
-    const { registrationId, challengeId, loginForVerification, passwordForVerification, displayName } = get() as AuthState & { displayName: string | null }
+    const { registrationId, challengeId, loginForVerification, passwordForVerification, displayNameForVerification } = get()
     if (!registrationId || !challengeId || !loginForVerification || !passwordForVerification) {
       set({ error: 'Сессия регистрации не найдена. Начните регистрацию заново.' })
       return
@@ -108,7 +110,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (!result.accountCreated) throw new Error('Email подтверждён, но сервер не завершил создание аккаунта.')
       const tokens = await loginWithSallam(loginForVerification, passwordForVerification)
       saveSallamSession(tokens)
-      authenticated(tokens.userId, loginForVerification)
+      authenticated(tokens.userId, displayNameForVerification || loginForVerification)
     } catch (error) {
       set({ isLoading: false, error: error instanceof Error ? error.message : 'Не удалось подтвердить email' })
     }
@@ -122,7 +124,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({
       isAuthenticated: false, userId: null, displayName: null, avatar: null,
       isLoading: false, error: null, emailForVerification: null, loginForVerification: null,
-      passwordForVerification: null, registrationId: null, challengeId: null, verificationStep: 'none',
+      passwordForVerification: null, displayNameForVerification: null, registrationId: null, challengeId: null, verificationStep: 'none',
     })
   },
 
