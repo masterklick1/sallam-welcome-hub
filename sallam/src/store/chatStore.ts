@@ -3,6 +3,8 @@ import type { Chat, Message, Reaction, StickerPack } from '@/types'
 import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createImageDrafty, uploadFile, getFileUrl } from '@/lib/tinode-client'
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
 import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
+import { listSallamConversations, listSallamMessages, markSallamConversationRead, readSallamSession } from '@/lib/sallam-api'
+import { mapSallamConversationToChat, mapSallamMessageToMessage } from '@/lib/sallam-chat-adapter'
 
 // в”Ђв”Ђв”Ђ Mock Data (removed - using real Tinode data only) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 // Mock data has been removed. All data now comes from Tinode server.
@@ -352,6 +354,7 @@ function sortChatsByPinnedAndTime(chats: Chat[]): Chat[] {
 interface ChatState {
   chats: Chat[]
   messages: Record<string, Message[]>
+  sallamConversationIds: string[]
   activeChatId: string | null
   searchQuery: string
   searchResults: Chat[]
@@ -404,6 +407,8 @@ interface ChatState {
   toggleDarkMode: () => void
   setEmojiStyle: (style: 'classic' | 'minimal') => void
   initFromTinode: () => Promise<void>
+  initFromSallam: () => Promise<void>
+  loadSallamMessages: (conversationId: string) => Promise<void>
   cleanup: () => void
 
   // Messaging
@@ -471,6 +476,7 @@ const initialGroupSettings: Record<string, GroupSettings> = {
 export const useChatStore = create<ChatState>((set, get) => ({
   chats: [],
   messages: {},
+  sallamConversationIds: [],
   activeChatId: null,
   searchQuery: '',
   searchResults: [],
@@ -541,6 +547,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
     })
 
     if (!id) return
+
+    if (get().sallamConversationIds.includes(id)) {
+      void get().loadSallamMessages(id)
+      return
+    }
 
     const tn = getTinode()
     const topic = tn.getTopic(id)
@@ -937,6 +948,59 @@ export const useChatStore = create<ChatState>((set, get) => ({
   toggleDarkMode: () => set((state) => ({ darkMode: !state.darkMode })),
 
   setEmojiStyle: (style) => set({ emojiStyle: style }),
+
+  initFromSallam: async () => {
+    const session = readSallamSession()
+    if (!session?.userId || !session.accessToken) {
+      throw new Error('Сессия SALLAM не найдена. Войдите в аккаунт SALLAM.')
+    }
+
+    const conversations = await listSallamConversations()
+    const mappedChats = conversations.map((conversation) =>
+      mapSallamConversationToChat(conversation, session.userId),
+    )
+    const conversationIds = conversations.map((conversation) => conversation.id)
+
+    set((state) => {
+      const preservedChats = state.chats.filter((chat) => !state.sallamConversationIds.includes(chat.id))
+      const mergedChats = [...mappedChats, ...preservedChats]
+      return {
+        sallamConversationIds: conversationIds,
+        chats: sortChatsByPinnedAndTime(mergedChats),
+      }
+    })
+  },
+
+  loadSallamMessages: async (conversationId) => {
+    if (!get().sallamConversationIds.includes(conversationId)) return
+
+    const session = readSallamSession()
+    if (!session?.userId || !session.accessToken) {
+      throw new Error('Сессия SALLAM не найдена. Войдите в аккаунт SALLAM.')
+    }
+
+    const messages = await listSallamMessages(conversationId)
+    const mappedMessages = messages
+      .map(mapSallamMessageToMessage)
+      .sort((a, b) => a.ts.getTime() - b.ts.getTime())
+
+    set((state) => ({
+      messages: { ...state.messages, [conversationId]: mappedMessages },
+      chats: state.chats.map((chat) => {
+        if (chat.id !== conversationId) return chat
+        const lastMessage = mappedMessages[mappedMessages.length - 1]
+        return lastMessage
+          ? { ...chat, lastMessage: messageToPreview(lastMessage), lastMessageTs: lastMessage.ts }
+          : chat
+      }),
+    }))
+
+    try {
+      await markSallamConversationRead(conversationId)
+    } catch (error) {
+      console.warn('SALLAM read receipt could not be updated:', error)
+    }
+  },
 
   initFromTinode: async () => {
     const tn = getTinode()
