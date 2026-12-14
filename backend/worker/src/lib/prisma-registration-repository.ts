@@ -72,6 +72,15 @@ export class PrismaRegistrationRepository implements RegistrationRepository {
     phoneVerified?: boolean;
   }> {
     return this.prisma.$transaction(async (tx) => {
+      const registrationState = await tx.registrationAttempt.findUnique({
+        where: { id: input.registrationId },
+        select: { expiresAt: true, completedAt: true },
+      });
+      if (!registrationState) return { result: "NOT_FOUND" as const };
+      if (registrationState.completedAt || registrationState.expiresAt <= input.now) {
+        return { result: "EXPIRED" as const };
+      }
+
       const challenge = await tx.verificationChallenge.findFirst({
         where: {
           id: input.challengeId,
@@ -134,11 +143,9 @@ export class PrismaRegistrationRepository implements RegistrationRepository {
 
       const registration = await tx.registrationAttempt.findUnique({
         where: { id: input.registrationId },
-        select: { emailVerifiedAt: true, phoneVerifiedAt: true, expiresAt: true, completedAt: true },
+        select: { emailVerifiedAt: true, phoneVerifiedAt: true },
       });
-      if (!registration || registration.expiresAt <= input.now || registration.completedAt) {
-        return { result: "EXPIRED" as const };
-      }
+      if (!registration) return { result: "NOT_FOUND" as const };
 
       return {
         result: "VERIFIED" as const,
