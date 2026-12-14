@@ -52,6 +52,7 @@ export interface RegistrationRepository {
   verifyChallenge(input: {
     registrationId: string;
     challengeId: string;
+    channel: VerificationChannel;
     candidateMac: string;
     now: Date;
   }): Promise<{ result: ChallengeVerificationResult; emailVerified?: boolean; phoneVerified?: boolean }>;
@@ -128,6 +129,11 @@ export class RegistrationService {
         },
       ],
     });
+
+    if (pending.id !== registrationId || pending.emailChallengeId !== emailChallengeId || pending.phoneChallengeId !== phoneChallengeId) {
+      await this.repository.invalidateRegistration(registrationId, this.now());
+      throw new ApiError(500, "INTERNAL_ERROR", "Registration persistence returned inconsistent identifiers.");
+    }
 
     try {
       await Promise.all([
