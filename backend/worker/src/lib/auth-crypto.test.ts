@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+import {
+  createVerificationCodeMac,
+  generateOpaqueToken,
+  generateVerificationCode,
+  hashOpaqueToken,
+  hashPassword,
+  verifyPassword,
+  verifyVerificationCodeMac,
+} from "./auth-crypto";
+
+describe("SALLAM authentication cryptography", () => {
+  it("generates six-digit verification codes including leading zeroes", () => {
+    for (let index = 0; index < 100; index += 1) {
+      expect(generateVerificationCode()).toMatch(/^[0-9]{6}$/);
+    }
+  });
+
+  it("binds verification MACs to the challenge and code", async () => {
+    const secret = "test-secret-that-is-long-enough-for-hmac";
+    const mac = await createVerificationCodeMac(secret, "challenge-a", "012345");
+    await expect(verifyVerificationCodeMac(secret, "challenge-a", "012345", mac)).resolves.toBe(true);
+    await expect(verifyVerificationCodeMac(secret, "challenge-b", "012345", mac)).resolves.toBe(false);
+    await expect(verifyVerificationCodeMac(secret, "challenge-a", "012346", mac)).resolves.toBe(false);
+  });
+
+  it("creates opaque tokens and stores only a digest", async () => {
+    const token = generateOpaqueToken();
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const digest = await hashOpaqueToken(token);
+    expect(digest).not.toBe(token);
+    expect(await hashOpaqueToken(token)).toBe(digest);
+  });
+
+  it("hashes passwords with unique salts and verifies them", async () => {
+    const first = await hashPassword("correct horse battery staple");
+    const second = await hashPassword("correct horse battery staple");
+    expect(first).not.toBe(second);
+    await expect(verifyPassword("correct horse battery staple", first)).resolves.toBe(true);
+    await expect(verifyPassword("wrong password", first)).resolves.toBe(false);
+    await expect(verifyPassword("correct horse battery staple", "invalid")).resolves.toBe(false);
+  });
+});
