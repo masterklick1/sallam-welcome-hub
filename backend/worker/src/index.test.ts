@@ -38,7 +38,7 @@ describe("SALLAM Worker foundation", () => {
 
     expect(response.status).toBe(503);
     expect(body.success).toBe(false);
-    expect(body.error.code).toBe("DATABASE_ADAPTER_NOT_CONNECTED");
+    expect(body.error.code).toBe("DATABASE_UNAVAILABLE");
   });
 
   it("rejects unknown API routes without pretending they work", async () => {
