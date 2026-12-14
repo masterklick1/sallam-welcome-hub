@@ -33,6 +33,7 @@ jobs:
           cache: npm
           cache-dependency-path: backend/worker/package.json
       - run: npm install --no-audit --no-fund --legacy-peer-deps
+      - run: npm run prisma:generate
       - run: npm run typecheck
       - run: npm test
       - run: npm run prisma:validate
