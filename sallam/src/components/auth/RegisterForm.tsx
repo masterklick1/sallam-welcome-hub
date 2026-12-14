@@ -150,7 +150,7 @@ export default function RegisterForm({ onSuccess }: RegisterFormProps) {
 
     // Проверка пароля
     if (password.length < 6) {
-      setPasswordError('Пароль должен быть не менее 6 символов')
+      setPasswordError('Пароль должен быть не менее 8 символов')
       isValid = false
     } else if (password !== passwordConfirm) {
       setPasswordError('Пароли не совпадают')
@@ -354,7 +354,7 @@ export default function RegisterForm({ onSuccess }: RegisterFormProps) {
         <div className="relative">
           <input
             type={showPassword ? 'text' : 'password'}
-            placeholder="Минимум 6 символов"
+            placeholder="Минимум 8 символов"
             value={password}
             onChange={handlePasswordChange}
             autoComplete="new-password"
