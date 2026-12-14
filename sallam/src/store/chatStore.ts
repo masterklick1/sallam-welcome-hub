@@ -1034,6 +1034,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set({
       chats: [],
       messages: {},
+      sallamConversationIds: [],
       activeChatId: null,
       searchResults: [],
       isSearching: false,
