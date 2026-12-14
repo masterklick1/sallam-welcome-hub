@@ -9,7 +9,7 @@ describe("ChatService block enforcement", () => {
 
     await service.searchUsers("alice");
 
-    const where = findMany.mock.calls[0][0].where;
+    const where = findMany.mock.calls[0]![0].where;
     expect(where.NOT.OR).toEqual([
       { blocksReceived: { some: { actorId: "current-user" } } },
       { blocksMade: { some: { targetUserId: "current-user" } } },
@@ -23,7 +23,7 @@ describe("ChatService block enforcement", () => {
 
     await service.listContacts();
 
-    const where = findMany.mock.calls[0][0].where;
+    const where = findMany.mock.calls[0]![0].where;
     expect(where.target.NOT.OR).toEqual([
       { blocksReceived: { some: { actorId: "current-user" } } },
       { blocksMade: { some: { targetUserId: "current-user" } } },
