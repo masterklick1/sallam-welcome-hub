@@ -42,12 +42,13 @@ export function mapSallamConversationToChat(
   }
 }
 
-export function mapSallamMessageToMessage(message: SallamMessage): Message {
+export function mapSallamMessageToMessage(message: SallamMessage, currentUserId: string): Message {
+  const isOwnMessage = message.senderId === currentUserId
   return {
     id: message.id,
     chatId: message.conversationId,
-    senderId: message.senderId,
-    senderName: message.sender?.displayName || message.sender?.username || 'Пользователь',
+    senderId: isOwnMessage ? 'usr_me' : message.senderId,
+    senderName: isOwnMessage ? 'Вы' : (message.sender?.displayName || message.sender?.username || 'Пользователь'),
     text: message.text?.trim() || (message.kind === 'TEXT' ? '' : messageKindLabel(message.kind)),
     ts: new Date(message.createdAt),
     read: message.receipts?.some((receipt) => receipt.status === 'READ') ?? false,
