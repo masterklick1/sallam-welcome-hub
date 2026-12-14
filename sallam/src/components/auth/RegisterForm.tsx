@@ -46,7 +46,6 @@ export default function RegisterForm({ onSuccess }: RegisterFormProps) {
   const handleEmailChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setEmail(e.target.value)
     setEmailError('')
-    setEmailAvailable(null)
   }
 
   const handlePasswordChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -106,7 +105,7 @@ export default function RegisterForm({ onSuccess }: RegisterFormProps) {
     const normalizedEmail = normalizeEmail(email)
     const normalizedPhone = phone.trim().replace(/[\\s()-]/g, '')
 
-    // Регистрация без верификации email
+    // Запускаем регистрацию и переходим к коду только если сервер принял запрос.
     await sendRegistrationEmail(
       normalizedLogin,
       password,
@@ -115,8 +114,9 @@ export default function RegisterForm({ onSuccess }: RegisterFormProps) {
       displayName.trim() || normalizedLogin
     )
     
-    // После успешной регистрации переходим на главную
-    onSuccess?.()
+    if (useAuthStore.getState().verificationStep === 'email-sent') {
+      onSuccess?.()
+    }
   }
 
   const inputClass =
@@ -200,7 +200,7 @@ export default function RegisterForm({ onSuccess }: RegisterFormProps) {
       {/* Телефон */}
       <div>
         <label className={labelClass}>
-          Телефон <span className="text-red-500">*</span>
+          Телефон <span className="text-gray-400">(необязательно)</span>
         </label>
         <div className="relative">
           <input
