@@ -38,7 +38,7 @@ jobs:
       - run: npm test
       - run: npm run prisma:validate
       - name: Generate initial database migration SQL
-        run: npx prisma migrate diff --from-empty --to-schema-datamodel ../../prisma/schema.prisma --script > /tmp/sallam-initial-schema.sql
+        run: npx prisma migrate diff --from-empty --to-schema ../../prisma/schema.prisma --script > /tmp/sallam-initial-schema.sql
       - uses: actions/upload-artifact@v4
         with:
           name: sallam-initial-schema-sql
