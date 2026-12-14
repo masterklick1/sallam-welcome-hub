@@ -77,7 +77,7 @@ export default function RegisterForm({ onSuccess }: RegisterFormProps) {
 
     // Телефон необязателен; если указан, принимаем международный формат E.164.
     const normalizedPhone = phone.trim().replace(/[\s()-]/g, '')
-    if (normalizedPhone && !/^\\+[1-9][0-9]{7,14}$/.test(normalizedPhone)) {
+    if (normalizedPhone && !/^\+[1-9][0-9]{7,14}$/.test(normalizedPhone)) {
       setPhoneError('Введите номер в международном формате, например +992XXXXXXXXX')
       isValid = false
     }
@@ -103,7 +103,7 @@ export default function RegisterForm({ onSuccess }: RegisterFormProps) {
 
     const normalizedLogin = login.trim().toLowerCase()
     const normalizedEmail = normalizeEmail(email)
-    const normalizedPhone = phone.trim().replace(/[\\s()-]/g, '')
+    const normalizedPhone = phone.trim().replace(/[\s()-]/g, '')
 
     // Запускаем регистрацию и переходим к коду только если сервер принял запрос.
     await sendRegistrationEmail(
