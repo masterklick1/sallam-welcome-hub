@@ -20,9 +20,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22.18"
-          cache: npm
-          cache-dependency-path: backend/worker/package-lock.json
-      - run: npm ci --no-audit --no-fund --legacy-peer-deps
+      - run: npm install --no-audit --no-fund --legacy-peer-deps
       - run: npm run prisma:generate
       - run: npm run typecheck
       - run: npm test
