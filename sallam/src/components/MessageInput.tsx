@@ -129,7 +129,7 @@ const FMT_TAGS: Record<FmtType, string> = {
   bold: 'strong', italic: 'em', strike: 'del', code: 'code',
 }
 
-export default function MessageInput() {
+export default function MessageInput({ sallamMode = false }: { sallamMode?: boolean }) {
   const [isEmpty, setIsEmpty] = useState(true)
   const [isFocused, setIsFocused] = useState(false)
   const [showLinkInput, setShowLinkInput] = useState(false)
@@ -190,23 +190,27 @@ export default function MessageInput() {
   }, [editingMessageId])
 
   // в”Ђв”Ђ Send в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
-  const handleSend = () => {
+  const handleSend = async () => {
     const editor = editorRef.current
     if (!editor) return
     const drafty = serializeToDrafty(editor)
     const text = draftyToMarkdown(drafty || '').trim()
     if (!text) return
 
-    if (editingMessageId) {
-      void editMessage(editingMessageId, text, drafty)
-      startEdit(null)
-    } else if (replyToId) {
-      void replyToMessage(replyToId, text, drafty)
-      startReply(null)
-    } else {
-      void sendMessage(text, undefined, undefined, drafty)
+    try {
+      if (editingMessageId) {
+        await editMessage(editingMessageId, text, drafty)
+        startEdit(null)
+      } else if (replyToId) {
+        await replyToMessage(replyToId, text, drafty)
+        startReply(null)
+      } else {
+        await sendMessage(text, undefined, undefined, drafty)
+      }
+      clearEditor()
+    } catch (error) {
+      console.error('Message send failed:', error)
     }
-    clearEditor()
   }
 
   // в”Ђв”Ђ Image в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
@@ -223,7 +227,7 @@ export default function MessageInput() {
   const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
     const items = e.clipboardData?.items
     const imageItem = items ? Array.from(items).find((i) => i.type.startsWith('image/')) : null
-    if (imageItem) {
+    if (imageItem && !sallamMode) {
       e.preventDefault()
       const file = imageItem.getAsFile()
       if (file) void sendMessage('', file)
@@ -408,7 +412,7 @@ export default function MessageInput() {
   // в”Ђв”Ђв”Ђ Render в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
   return (
     <div ref={containerRef} className="safe-bottom">
-      {(showEmojiPicker || showStickerPicker) && <EmojiStickerPicker />}
+      {!sallamMode && (showEmojiPicker || showStickerPicker) && <EmojiStickerPicker />}
 
       {/* Reply bar */}
       {replyMessage && (
@@ -481,22 +485,22 @@ export default function MessageInput() {
 
       {/* Input row */}
       <div className="flex items-end gap-2 px-3 py-2 glass-strong dark:glass-strong-dark border-t border-gray-200/30 dark:border-gray-700/20">
-        <input ref={imageInputRef} type="file" accept="image/*" className="hidden" onChange={handleImageChange} />
+        {!sallamMode && <input ref={imageInputRef} type="file" accept="image/*" className="hidden" onChange={handleImageChange} />}
 
-        <button type="button" onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+        {!sallamMode && <button type="button" onClick={() => setShowEmojiPicker(!showEmojiPicker)}
           className={`w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200 tap-target shadow-sm ${
             showEmojiPicker
               ? 'bg-gradient-to-br from-brand/25 to-brand/15 text-brand ring-1 ring-brand/30'
               : 'bg-white/70 dark:bg-surface-variant-dark/60 text-gray-500 dark:text-gray-300 hover:bg-white dark:hover:bg-surface-dark'
           }`}>
           <Smile size={22} />
-        </button>
+        </button>}
 
-        <button type="button" onClick={handlePickImage}
+        {!sallamMode && <button type="button" onClick={handlePickImage}
           className="w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 text-gray-500 dark:text-gray-300 hover:bg-white dark:hover:bg-surface-dark transition-all duration-200 tap-target shadow-sm"
           title="Выбрать изображение">
           <ImagePlus size={22} />
-        </button>
+        </button>}
 
         {/* Rich text editor */}
         <div className="relative flex-1 bg-white/80 dark:bg-surface-variant-dark/80 rounded-2xl px-4 py-2.5 min-h-[44px] flex items-start">

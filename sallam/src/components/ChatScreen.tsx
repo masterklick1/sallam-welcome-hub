@@ -305,11 +305,8 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
         </div>
       )}
 
-      {/* SALLAM is intentionally read-only until its send path is separately verified. */}
       {isSallamChat ? (
-        <div className="px-4 py-3 text-center text-xs text-gray-500 dark:text-gray-400 border-t border-gray-200/60 dark:border-gray-700/40 bg-white/50 dark:bg-surface-dark/50">
-          Этот чат пока доступен только для чтения.
-        </div>
+        <MessageInput sallamMode />
       ) : (
         <>
           <MessageInput />

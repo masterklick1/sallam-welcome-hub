@@ -3,7 +3,7 @@ import type { Chat, Message, Reaction, StickerPack } from '@/types'
 import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createImageDrafty, uploadFile, getFileUrl } from '@/lib/tinode-client'
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
 import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
-import { listSallamConversations, listSallamMessages, markSallamConversationRead, readSallamSession } from '@/lib/sallam-api'
+import { listSallamConversations, listSallamMessages, markSallamConversationRead, readSallamSession, sendSallamMessage } from '@/lib/sallam-api'
 import { mapSallamConversationToChat, mapSallamMessageToMessage } from '@/lib/sallam-chat-adapter'
 
 // в”Ђв”Ђв”Ђ Mock Data (removed - using real Tinode data only) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
@@ -1218,10 +1218,43 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   sendMessage: async (text, imageFile, stickerId, draftyContent) => {
     const { activeChatId, sallamConversationIds } = get()
-    if (!activeChatId || sallamConversationIds.includes(activeChatId)) return
+    if (!activeChatId) return
+
+    const safeText = text.trim()
+    if (sallamConversationIds.includes(activeChatId)) {
+      if (imageFile || stickerId || !safeText) return
+      const sent = await sendSallamMessage({
+        conversationId: activeChatId,
+        text: safeText,
+        kind: 'TEXT',
+      })
+      const sentMessage: Message = {
+        id: sent.id,
+        chatId: activeChatId,
+        senderId: CURRENT_USER_ID,
+        senderName: 'Вы',
+        text: sent.text ?? safeText,
+        ts: new Date(sent.createdAt),
+        read: false,
+      }
+      set((state) => {
+        const current = state.messages[activeChatId] || []
+        const alreadyPresent = current.some((message) => message.id === sentMessage.id)
+        return {
+          messages: alreadyPresent
+            ? state.messages
+            : { ...state.messages, [activeChatId]: [...current, sentMessage] },
+          chats: state.chats.map((chat) =>
+            chat.id === activeChatId
+              ? { ...chat, lastMessage: toChatPreviewText(sentMessage.text), lastMessageTs: sentMessage.ts }
+              : chat,
+          ),
+        }
+      })
+      return
+    }
 
     const nowTs = new Date()
-    const safeText = text.trim()
     const tn = getTinode()
     const activeChat = get().chats.find((chat) => chat.id === activeChatId)
 
