@@ -2,13 +2,8 @@ import path from 'node:path'
 import type { Plugin } from 'vite'
 
 export function protectLegacySource(code: string, id: string): string {
-  if (id.endsWith('/sallam/src/store/auth.ts')) {
-    return code
-      .replace('login: async (login, password) => {', "login: async (login, password) => {\n    set({ isLoading: false, error: 'Сервис SALLAM ещё не подключён. Старый сервер отключён.' }); return;")
-      .replace('tryAutoLogin: async () => {', 'tryAutoLogin: async () => {\n    return;')
-      .replace('checkLogin: async (login) => {', 'checkLogin: async (login) => {\n    return false;')
-      .replace('sendRegistrationEmail: async (login, password, email, phone, displayName) => {', "sendRegistrationEmail: async (login, password, email, phone, displayName) => {\n    set({ isLoading: false, error: 'Сервис регистрации SALLAM ещё не подключён.' }); return;")
-  }
+  // Authentication now uses the first-party SALLAM Worker API.
+  // Do not intercept login, auto-login, or registration here.
   if (id.endsWith('/sallam/src/lib/tinode-client.ts')) {
     return code
       .replace(/const HOST = .*\n/, "const HOST = 'legacy-service-disabled.invalid'\n")
@@ -40,7 +35,7 @@ export function sallamAdapter(): Plugin {
       const protectedCode = protectLegacySource(code, cleanId)
       const result = cleanId.includes('/sallam/src/')
         ? protectedCode.replace(/(['"])@\/([^'"\n]+)\1/g, (_match, quote: string, target: string) => {
-            const relative = path.relative(path.dirname(cleanId), path.resolve('sallam/src', target)).replaceAll('\\', '/')
+            const relative = path.relative(path.dirname(cleanId), path.resolve('sallam/src', target)).replaceAll('\\\\', '/')
             return `${quote}${relative.startsWith('.') ? relative : `./${relative}`}${quote}`
           })
         : protectedCode
