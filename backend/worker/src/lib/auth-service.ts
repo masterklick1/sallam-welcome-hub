@@ -101,7 +101,7 @@ export class AuthService {
       },
     });
 
-    if (!user || !user.isActive || !user.emailVerifiedAt || !user.phoneVerifiedAt ||
+    if (!user || !user.isActive || !user.emailVerifiedAt ||
         !(await verifyPassword(input.password, user.passwordHash))) {
       throw new ApiError(401, "INVALID_CREDENTIALS", "Username, email, phone or password is incorrect.");
     }
