@@ -41,6 +41,7 @@ export type ChallengeVerificationResult =
 export interface RegistrationRepository {
   /** Must create the attempt and both challenge rows in one database transaction. */
   createPendingRegistration(input: {
+    registrationId: string;
     registration: RegistrationInput;
     passwordHash: string;
     registrationExpiresAt: Date;
@@ -53,14 +54,7 @@ export interface RegistrationRepository {
     challengeId: string;
     candidateMac: string;
     now: Date;
-  }): Promise<ChallengeVerificationResult>;
-
-  /** Must set the matching channel's verified timestamp in the same transaction as challenge consumption. */
-  markRegistrationChannelVerified(input: {
-    registrationId: string;
-    channel: VerificationChannel;
-    verifiedAt: Date;
-  }): Promise<{ emailVerified: boolean; phoneVerified: boolean }>;
+  }): Promise<{ result: ChallengeVerificationResult; emailVerified?: boolean; phoneVerified?: boolean }>;
 
   /** Invalidates the attempt and all unused challenges after a delivery failure. */
   invalidateRegistration(registrationId: string, invalidatedAt: Date): Promise<void>;
@@ -111,6 +105,7 @@ export class RegistrationService {
     ]);
 
     const pending = await this.repository.createPendingRegistration({
+      registrationId,
       registration,
       passwordHash,
       registrationExpiresAt: expiresAt,
@@ -191,10 +186,11 @@ export class RegistrationService {
       registrationId: input.registrationId,
       challengeId: input.challengeId,
       candidateMac,
+      channel: input.channel,
       now: this.now(),
     });
 
-    if (result !== "VERIFIED") {
+    if (result.result !== "VERIFIED") {
       const messages: Record<Exclude<ChallengeVerificationResult, "VERIFIED">, string> = {
         INVALID: "Verification code is incorrect.",
         EXPIRED: "Verification code has expired.",
@@ -203,17 +199,16 @@ export class RegistrationService {
         NOT_FOUND: "Verification challenge was not found.",
       };
       throw new ApiError(
-        result === "ATTEMPTS_EXHAUSTED" ? 429 : 400,
-        result === "ATTEMPTS_EXHAUSTED" ? "RATE_LIMITED" : "BAD_REQUEST",
-        messages[result],
+        result.result === "ATTEMPTS_EXHAUSTED" ? 429 : 400,
+        result.result === "ATTEMPTS_EXHAUSTED" ? "RATE_LIMITED" : "BAD_REQUEST",
+        messages[result.result],
       );
     }
 
-    return this.repository.markRegistrationChannelVerified({
-      registrationId: input.registrationId,
-      channel: input.channel,
-      verifiedAt: this.now(),
-    });
+    return {
+      emailVerified: result.emailVerified === true,
+      phoneVerified: result.phoneVerified === true,
+    };
   }
 }
 
