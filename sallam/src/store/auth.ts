@@ -23,7 +23,7 @@ interface AuthState {
   login: (login: string, password: string) => Promise<void>
   checkLogin: (login: string) => Promise<boolean>
   registerWithProfile: (login: string, password: string, email: string, phone: string, displayName: string) => Promise<void>
-  sendRegistrationEmail: (login: string, password: string, email: string, phone: string, displayName: string) => Promise<void>
+  sendRegistrationEmail: (email: string, password: string) => Promise<void>
   verifyRegistrationEmail: (code: string) => Promise<void>
   logout: () => Promise<void>
   deleteAccount: () => Promise<void>
@@ -67,24 +67,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   checkLogin: async (login) => /^[a-z0-9_]{3,32}$/.test(login.trim().toLowerCase()),
 
-  sendRegistrationEmail: async (login, password, email, phone, displayName) => {
+  sendRegistrationEmail: async (email, password) => {
     set({ isLoading: true, error: null })
     try {
-    const normalizedPhone = phone.trim().replace(/[\s()-]/g, '')
-      const result = await startRegistration({
-        username: login.trim().toLowerCase(),
-        displayName: displayName.trim() || login.trim(),
-        email: normalizeEmail(email),
-        ...(normalizedPhone ? { phone: normalizedPhone } : {}),
-        password,
-      })
+      const normalizedEmail = normalizeEmail(email)
+      const result = await startRegistration({ email: normalizedEmail, password })
       set({
-        isLoading: false,
-        error: null,
-        emailForVerification: normalizeEmail(email),
-        loginForVerification: login.trim().toLowerCase(),
+        isLoading: false, error: null,
+        emailForVerification: normalizedEmail,
+        loginForVerification: normalizedEmail,
         passwordForVerification: password,
-        displayNameForVerification: displayName.trim() || login.trim(),
+        displayNameForVerification: null,
         registrationId: result.registrationId,
         challengeId: result.emailChallengeId,
         verificationStep: 'email-sent',
@@ -94,8 +87,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  registerWithProfile: async (login, password, email, phone, displayName) => {
-    await get().sendRegistrationEmail(login, password, email, phone, displayName)
+  registerWithProfile: async (_login, password, email) => {
+    await get().sendRegistrationEmail(email, password)
   },
 
   verifyRegistrationEmail: async (code) => {
@@ -110,7 +103,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (!result.accountCreated) throw new Error('Email подтверждён, но сервер не завершил создание аккаунта.')
       const tokens = await loginWithSallam(loginForVerification, passwordForVerification)
       saveSallamSession(tokens)
-      authenticated(tokens.userId, displayNameForVerification || loginForVerification)
+      authenticated(tokens.userId, displayNameForVerification)
     } catch (error) {
       set({ isLoading: false, error: error instanceof Error ? error.message : 'Не удалось подтвердить email' })
     }

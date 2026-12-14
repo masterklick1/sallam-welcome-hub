@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "sallam/**"
+      - "scripts/sallam-adapter.ts"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/sallam-frontend-ci.yml"
