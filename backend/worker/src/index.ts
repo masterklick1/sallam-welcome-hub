@@ -60,7 +60,6 @@ function registrationService(env: Env, prisma: ReturnType<typeof createDatabase>
     new PrismaRegistrationRepository(prisma),
     [
       new UnconfiguredVerificationProvider("EMAIL"),
-      new UnconfiguredVerificationProvider("SMS"),
     ],
     env.SALLAM_VERIFICATION_SECRET,
   );
@@ -116,7 +115,7 @@ async function handleRegistration(request: Request, env: Env): Promise<Response>
         typeof input.registrationId !== "string" ||
         typeof input.challengeId !== "string" ||
         typeof input.code !== "string" ||
-        (input.channel !== "EMAIL" && input.channel !== "SMS")
+        input.channel !== "EMAIL"
       ) {
         throw new ApiError(422, "VALIDATION_FAILED", "Verification details are invalid.");
       }
