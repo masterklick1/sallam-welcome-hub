@@ -65,21 +65,22 @@ export default {
     }
 
     if (url.pathname === "/ready" && request.method === "GET") {
-      const ready = Boolean(env.DATABASE_URL);
-      const body: HealthPayload = {
-        service: "sallam-api",
-        status: ready ? "ok" : "not_ready",
-        environment: env.APP_ENV || "unknown",
-        timestamp: new Date().toISOString(),
-      };
       return json(
         {
-          success: ready,
-          data: body,
-          error: ready ? null : { code: "DATABASE_NOT_CONFIGURED", message: "Database connection is not configured." },
+          success: false,
+          data: {
+            service: "sallam-api",
+            status: "not_ready",
+            environment: env.APP_ENV || "unknown",
+            timestamp: new Date().toISOString(),
+          },
+          error: {
+            code: "DATABASE_ADAPTER_NOT_CONNECTED",
+            message: "The database adapter has not been configured yet.",
+          },
           requestId: id,
         },
-        ready ? 200 : 503,
+        503,
         cors,
       );
     }
