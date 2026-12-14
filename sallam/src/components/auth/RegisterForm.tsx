@@ -1,8 +1,7 @@
-import { useState, type FormEvent, useEffect } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useAuthStore } from '@/store/auth'
-import { cleanPhoneNumber, formatPhoneNumber, isValidPhoneNumber, isValidEmail, normalizeEmail } from '@/lib/phone-utils'
+import { isValidEmail, normalizeEmail } from '@/lib/phone-utils'
 import { Eye, EyeOff } from 'lucide-react'
-import { checkAvailability, checkPhoneAvailability, checkLoginAvailability, checkEmailAvailability } from '@/lib/email-auth'
 
 interface RegisterFormProps {
   onSuccess?: () => void
@@ -32,71 +31,15 @@ export default function RegisterForm({ onSuccess }: RegisterFormProps) {
   const [phoneError, setPhoneError] = useState('')
   const [passwordError, setPasswordError] = useState('')
   
-  // Проверка логина на доступность
-  const [isCheckingLogin, setIsCheckingLogin] = useState(false)
-  const [loginAvailable, setLoginAvailable] = useState<boolean | null>(null)
-  
-  // Проверка email на доступность
-  const [isCheckingEmail, setIsCheckingEmail] = useState(false)
-  const [emailAvailable, setEmailAvailable] = useState<boolean | null>(null)
-
-  // Проверка телефона на доступность
-  const [isCheckingPhone, setIsCheckingPhone] = useState(false)
-  const [phoneAvailable, setPhoneAvailable] = useState<boolean | null>(null)
-
-  // Debounced проверка логина
-  useEffect(() => {
-    const timer = setTimeout(async () => {
-      if (login.length >= 3) {
-        setIsCheckingLogin(true)
-        const result = await checkLoginAvailability(login)
-        setLoginAvailable(result.available)
-        setLoginError(result.available ? '' : result.error || 'Этот логин уже занят')
-        setIsCheckingLogin(false)
-      } else {
-        setLoginAvailable(null)
-      }
-    }, 500)
-
-    return () => clearTimeout(timer)
-  }, [login])
-
-  // Debounced проверка email
-  useEffect(() => {
-    setEmailAvailable(null)
-    const trimmed = email.trim()
-    if (!isValidEmail(trimmed)) return
-    const timer = setTimeout(async () => {
-      setIsCheckingEmail(true)
-      const result = await checkEmailAvailability(trimmed)
-      setEmailAvailable(result.available)
-      setEmailError(result.available ? '' : result.error || 'Этот email уже зарегистрирован')
-      setIsCheckingEmail(false)
-    }, 500)
-    return () => clearTimeout(timer)
-  }, [email])
-
-  // Debounced проверка телефона
-  useEffect(() => {
-    const timer = setTimeout(async () => {
-      const cleanedPhone = phone.replace(/\D/g, '')
-      if (cleanedPhone.length === 11) {
-        setIsCheckingPhone(true)
-        const result = await checkPhoneAvailability(cleanedPhone)
-        setPhoneAvailable(result.available)
-        setPhoneError(result.available ? '' : result.error || 'Этот номер уже зарегистрирован')
-        setIsCheckingPhone(false)
-      } else {
-        setPhoneAvailable(null)
-      }
-    }, 500)
-
-    return () => clearTimeout(timer)
-  }, [phone])
+  const isCheckingLogin = false
+  const loginAvailable: boolean | null = null
+  const isCheckingEmail = false
+  const emailAvailable: boolean | null = null
+  const isCheckingPhone = false
+  const phoneAvailable: boolean | null = null
 
   const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const formatted = formatPhoneNumber(e.target.value)
-    setPhone(formatted)
+    setPhone(e.target.value)
     setPhoneError('')
   }
 
@@ -125,31 +68,23 @@ export default function RegisterForm({ onSuccess }: RegisterFormProps) {
     } else if (!/^[a-zA-Z0-9_]+$/.test(login)) {
       setLoginError('Логин может содержать только буквы, цифры и подчёркивание')
       isValid = false
-    } else if (loginAvailable === false) {
-      setLoginError('Этот логин уже занят')
-      isValid = false
     }
 
     // Проверка email
     if (!isValidEmail(email)) {
       setEmailError('Введите корректный email')
       isValid = false
-    } else if (emailAvailable === false) {
-      setEmailError('Этот email уже зарегистрирован')
-      isValid = false
     }
 
-    // Проверка телефона
-    if (!isValidPhoneNumber(phone)) {
-      setPhoneError('Введите корректный номер телефона')
-      isValid = false
-    } else if (phoneAvailable === false) {
-      setPhoneError('Этот номер уже зарегистрирован')
+    // Телефон необязателен; если указан, принимаем международный формат E.164.
+    const normalizedPhone = phone.trim().replace(/[\s()-]/g, '')
+    if (normalizedPhone && !/^\\+[1-9][0-9]{7,14}$/.test(normalizedPhone)) {
+      setPhoneError('Введите номер в международном формате, например +992XXXXXXXXX')
       isValid = false
     }
 
     // Проверка пароля
-    if (password.length < 6) {
+    if (password.length < 8) {
       setPasswordError('Пароль должен быть не менее 8 символов')
       isValid = false
     } else if (password !== passwordConfirm) {
@@ -167,39 +102,9 @@ export default function RegisterForm({ onSuccess }: RegisterFormProps) {
       return
     }
 
-    // Hard server-side duplicate check on submit to avoid race conditions.
     const normalizedLogin = login.trim().toLowerCase()
     const normalizedEmail = normalizeEmail(email)
-    const normalizedPhone = cleanPhoneNumber(phone)
-
-    setIsCheckingLogin(true)
-    setIsCheckingEmail(true)
-    setIsCheckingPhone(true)
-    const availability = await checkAvailability(
-      {
-        login: normalizedLogin,
-        email: normalizedEmail,
-        phone: normalizedPhone,
-      },
-      // In production this endpoint may be unavailable/misrouted.
-      // Do not block registration on transport/proxy errors:
-      // server-side account creation will still enforce uniqueness.
-      { failOpen: true },
-    )
-    setIsCheckingLogin(false)
-    setIsCheckingEmail(false)
-    setIsCheckingPhone(false)
-
-    const loginDup = availability.loginAvailable === false
-    const emailDup = availability.emailAvailable === false
-    const phoneDup = availability.phoneAvailable === false
-
-    if (loginDup || emailDup || phoneDup) {
-      if (loginDup) setLoginError('Этот логин уже занят')
-      if (emailDup) setEmailError('Этот email уже зарегистрирован')
-      if (phoneDup) setPhoneError('Этот номер уже зарегистрирован')
-      return
-    }
+    const normalizedPhone = phone.trim().replace(/[\\s()-]/g, '')
 
     // Регистрация без верификации email
     await sendRegistrationEmail(
@@ -300,12 +205,11 @@ export default function RegisterForm({ onSuccess }: RegisterFormProps) {
         <div className="relative">
           <input
             type="tel"
-            placeholder="+7 (999) 999-99-99"
+            placeholder="+992XXXXXXXXX"
             value={phone}
             onChange={handlePhoneChange}
             autoComplete="tel"
-            required
-            disabled={isLoading || isCheckingPhone}
+              disabled={isLoading || isCheckingPhone}
             className={`${inputClass} ${phoneError ? 'border-red-500' : ''}`}
           />
           {isCheckingPhone && (
