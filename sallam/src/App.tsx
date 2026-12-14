@@ -23,6 +23,31 @@ export default function App() {
     void tryAutoLogin()
   }, [tryAutoLogin])
 
+  useEffect(() => {
+    if (!isAuthenticated) return
+
+    let cancelled = false
+    const initializeChats = async () => {
+      try {
+        await useChatStore.getState().initFromSallam()
+      } catch (error) {
+        console.warn('SALLAM chat loading failed; trying the Tinode fallback:', error)
+        if (cancelled || !useAuthStore.getState().isAuthenticated) return
+
+        try {
+          await useChatStore.getState().initFromTinode()
+        } catch (fallbackError) {
+          console.error('Both SALLAM and Tinode chat initialization failed:', fallbackError)
+        }
+      }
+    }
+
+    void initializeChats()
+    return () => {
+      cancelled = true
+    }
+  }, [isAuthenticated])
+
   if (isLoading && !isAuthenticated) {
     return (
       <div className="h-full w-full flex items-center justify-center">
