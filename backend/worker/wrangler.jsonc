@@ -7,7 +7,7 @@
   "workers_dev": true,
   "observability": { "enabled": true },
   "vars": {
-    "APP_ENV": "development",
-    "ALLOWED_ORIGINS": "http://localhost:5173"
+    "APP_ENV": "production",
+    "ALLOWED_ORIGINS": "https://sallam-go.lovable.app,http://localhost:5173"
   }
 }
