@@ -17,7 +17,9 @@ describe("ResendEmailVerificationProvider", () => {
     await provider.send(message);
 
     expect(fetcher).toHaveBeenCalledOnce();
-    const [url, init] = fetcher.mock.calls[0];
+    const call = fetcher.mock.calls.at(0);
+    if (!call) throw new Error("Expected Resend fetch call.");
+    const [url, init] = call;
     expect(url).toBe("https://api.resend.com/emails");
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer re_test_secret_123");
     const body = JSON.parse(String(init?.body));
