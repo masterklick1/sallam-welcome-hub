@@ -19,7 +19,17 @@ describe("SALLAM request validation", () => {
     }
   });
 
-  it("rejects malformed registration fields with field-specific issues", () => {
+  it("accepts email and password without asking for profile fields", () => {
+    const result = validateRegistrationInput({ email: " PERSON@Example.com ", password: "long-password" });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.value.email).toBe("person@example.com");
+      expect(result.value.username).toMatch(/^user_[a-f0-9]{20}$/);
+      expect(result.value.displayName).toBe("Новый пользователь");
+    }
+  });
+
+  it("rejects malformed supplied profile fields and invalid credentials", () => {
     const result = validateRegistrationInput({
       username: "x!",
       displayName: "",
@@ -30,7 +40,7 @@ describe("SALLAM request validation", () => {
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.issues.map((entry) => entry.field)).toEqual(
-        expect.arrayContaining(["username", "displayName", "email", "phone", "password"]),
+        expect.arrayContaining(["username", "email", "phone", "password"]),
       );
     }
   });
