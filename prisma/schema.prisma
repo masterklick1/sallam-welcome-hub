@@ -137,6 +137,7 @@ model Device {
   sessions          Session[]
 
   @@unique([userId, installationId])
+  @@unique([userId, id])
   @@index([userId, lastActiveAt])
 }
 
@@ -153,7 +154,7 @@ model Session {
   lastUsedAt        DateTime?
 
   user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  device            Device    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  device            Device    @relation(fields: [userId, deviceId], references: [userId, id], onDelete: Cascade)
 
   @@index([userId, revokedAt, expiresAt])
   @@index([familyId])
