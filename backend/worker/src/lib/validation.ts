@@ -15,9 +15,9 @@ export type DeviceInput = {
 
 export type ValidationIssue = { field: string; code: string; message: string };
 export type ValidationResult<T> = { success: true; value: T } | { success: false; issues: ValidationIssue[] };
-const EMAIL_PATTERN = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const USERNAME_PATTERN = /^[a-z0-9_]{3,32}$/;
-const E164_PATTERN = /^\\+[1-9][0-9]{7,14}$/;
+const E164_PATTERN = /^\+[1-9][0-9]{7,14}$/;
 function issue(field: string, code: string, message: string): ValidationIssue { return { field, code, message }; }
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
 
