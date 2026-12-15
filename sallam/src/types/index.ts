@@ -8,6 +8,7 @@ export interface User {
   lastSeen?: Date
   bio?: string
   phone?: string
+  sallamGoNumber?: string
   email?: string
 }
 
@@ -60,6 +61,7 @@ export interface Chat {
   name: string
   login?: string
   phone?: string
+  sallamGoNumber?: string
   avatar?: string
   lastMessage?: string
   lastMessageTs?: Date

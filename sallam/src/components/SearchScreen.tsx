@@ -12,6 +12,7 @@ export default function SearchScreen() {
     searchResults,
     isSearching,
     setActiveChat,
+    openSallamUserChat,
   } = useChatStore()
 
   useEffect(() => {
@@ -48,7 +49,7 @@ export default function SearchScreen() {
 
       <div className="px-4 pt-[15px] pb-2">
         <p className="text-[13px] text-gray-600 dark:text-gray-300">
-          Найти человека или группу по логину, имени, телефону или названию группы
+          Найти человека по Sallam-Go номеру, логину или имени, а также группу
         </p>
       </div>
 
@@ -59,7 +60,7 @@ export default function SearchScreen() {
             type="text"
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
-            placeholder="@login, имя, телефон, название группы"
+            placeholder="Sallam-Go номер, @login или имя"
             className="flex-1 bg-transparent text-[15px] text-gray-900 dark:text-gray-100 placeholder-gray-400 outline-none"
             autoFocus
           />
@@ -80,8 +81,12 @@ export default function SearchScreen() {
             key={`result-${chat.id}`}
             chat={chat}
             onClick={() => {
-              setActiveChat(chat.id)
-              setSearchQuery('')
+              if (chat.id.startsWith('sallam-user:')) {
+                void openSallamUserChat(chat.id.slice('sallam-user:'.length))
+              } else {
+                setActiveChat(chat.id)
+                setSearchQuery('')
+              }
             }}
           />
         ))}
