@@ -29,8 +29,6 @@ export class PasswordResetService {
       where: { email, emailVerifiedAt: { not: null }, isActive: true },
       select: { id: true },
     });
-    if (!user) return GENERIC_RESULT;
-
     const now = this.now();
     const challengeId = crypto.randomUUID();
     const code = generateVerificationCode();
@@ -48,7 +46,7 @@ export class PasswordResetService {
       });
     });
 
-    try {
+    if (user) try {
       await this.emailProvider.send({
         channel: "EMAIL", purpose: "PASSWORD_RESET", destination: email, code,
         expiresAt: new Date(now.getTime() + CODE_TTL_MS),
@@ -60,7 +58,7 @@ export class PasswordResetService {
       console.error("Password reset email delivery failed:", error instanceof Error ? error.message : String(error));
       throw new ApiError(503, "EMAIL_DELIVERY_FAILED", "Не удалось отправить код. Попробуйте позже.");
     }
-    return GENERIC_RESULT;
+    return { ...GENERIC_RESULT, challengeId };
   }
 
   async confirm(value: unknown) {
