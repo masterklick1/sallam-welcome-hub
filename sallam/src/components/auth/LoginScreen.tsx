@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useAuthStore } from '@/store/auth'
 import RegisterForm from './RegisterForm'
 import EmailVerification from './EmailVerification'
+import ForgotPassword from './ForgotPassword'
 import { Eye, EyeOff, ShieldCheck, Zap, Users, UserRound, LockKeyhole, ArrowRight } from 'lucide-react'
 
 type AuthMode = 'login' | 'register'
@@ -38,6 +39,7 @@ function SallamMark({ small = false }: { small?: boolean }) {
 export default function LoginScreen() {
   const { login, isLoading, error, verificationStep, emailForVerification, verifyRegistrationEmail } = useAuthStore()
   const [mode, setMode] = useState<AuthMode>('login')
+  const [showForgotPassword, setShowForgotPassword] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -95,10 +97,10 @@ export default function LoginScreen() {
           <div className="sgo-card relative rounded-[34px] border border-cyan-100/30 bg-slate-900/55 px-8 py-9 shadow-[0_30px_100px_rgba(0,0,0,.48),inset_0_1px_0_rgba(255,255,255,.2)] backdrop-blur-2xl sm:px-12 sm:py-12">
             <div className="mb-9 text-center">
               <h2 className="text-[34px] font-semibold tracking-tight text-white sm:text-[38px]">
-                {verificationStep === 'email-sent' ? 'Подтвердите email' : mode === 'login' ? 'Вход в аккаунт' : 'Создать аккаунт'}
+                {showForgotPassword ? 'Восстановление доступа' : verificationStep === 'email-sent' ? 'Подтвердите email' : mode === 'login' ? 'Вход в аккаунт' : 'Создать аккаунт'}
               </h2>
               <p className="mt-3 text-base text-slate-200/85">
-                {verificationStep === 'email-sent'
+                {showForgotPassword ? 'Верните доступ к своему аккаунту SALLAM GO.' : verificationStep === 'email-sent'
                   ? 'Введите код подтверждения, отправленный на вашу почту.'
                   : mode === 'login'
                     ? <>Нет аккаунта? <button onClick={() => setMode('register')} className="font-semibold text-violet-300 transition hover:text-cyan-200">Зарегистрироваться</button></>
@@ -106,7 +108,9 @@ export default function LoginScreen() {
               </p>
             </div>
 
-            {verificationStep === 'email-sent' && emailForVerification ? (
+            {showForgotPassword ? (
+              <ForgotPassword onBack={() => setShowForgotPassword(false)} />
+            ) : verificationStep === 'email-sent' && emailForVerification ? (
               <EmailVerification
                 email={emailForVerification}
                 onComplete={(code) => { void verifyRegistrationEmail(code) }}
@@ -148,7 +152,7 @@ export default function LoginScreen() {
                   {isLoading ? <><span className="h-5 w-5 animate-spin rounded-full border-2 border-white/35 border-t-white" />Входим...</> : <>Войти <ArrowRight size={25} className="transition-transform group-hover:translate-x-1" /></>}
                 </button>
                 <div className="pt-1 text-center">
-                  <a href="#forgot-password" className="text-base text-white/75 transition hover:text-cyan-200">Забыли пароль?</a>
+                  <button type="button" onClick={() => setShowForgotPassword(true)} className="text-base text-white/75 transition hover:text-cyan-200">Забыли пароль?</button>
                 </div>
                 <div className="sgo-auth-divider flex items-center gap-5 pt-4 text-sm text-white/70"><span />или<span /></div>
                 <div className="flex justify-center">
