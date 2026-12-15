@@ -8,6 +8,7 @@ export interface User {
   lastSeen?: Date
   bio?: string
   phone?: string
+  sallamGoNumber?: string
   email?: string
 }
 
