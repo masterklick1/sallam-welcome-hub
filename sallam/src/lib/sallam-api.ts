@@ -199,7 +199,7 @@ export function getMySallamProfile(): Promise<SallamUser> {
   return get('/api/v1/users/me', requireAccessToken());
 }
 
-export function requestPasswordReset(email: string): Promise<{ accepted: boolean; message: string }> {
+export function requestPasswordReset(email: string): Promise<{ accepted: boolean; message: string; challengeId: string }> {
   return request('/api/v1/auth/password-reset/request', { email });
 }
 
