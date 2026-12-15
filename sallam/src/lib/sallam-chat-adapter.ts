@@ -45,6 +45,12 @@ export function mapSallamConversationToChat(
 
 export function mapSallamMessageToMessage(message: SallamMessage, currentUserId: string): Message {
   const isOwnMessage = message.senderId === currentUserId
+  const recipientReceipts = (message.receipts || []).filter((receipt) => receipt.userId !== currentUserId);
+  const deliveryStatus = recipientReceipts.length > 0 && recipientReceipts.every((receipt) => receipt.status === 'READ')
+    ? 'READ'
+    : recipientReceipts.length > 0 && recipientReceipts.every((receipt) => receipt.status === 'DELIVERED' || receipt.status === 'READ')
+      ? 'DELIVERED'
+      : 'SENT';
   return {
     id: message.id,
     chatId: message.conversationId,
@@ -52,6 +58,7 @@ export function mapSallamMessageToMessage(message: SallamMessage, currentUserId:
     senderName: isOwnMessage ? 'Вы' : (message.sender?.displayName || message.sender?.username || 'Пользователь'),
     text: message.text?.trim() || (message.kind === 'TEXT' ? '' : messageKindLabel(message.kind)),
     ts: new Date(message.createdAt),
-    read: message.receipts?.some((receipt) => receipt.status === 'READ') ?? false,
+    read: isOwnMessage && deliveryStatus === 'READ',
+    deliveryStatus: isOwnMessage ? deliveryStatus : undefined,
   }
 }

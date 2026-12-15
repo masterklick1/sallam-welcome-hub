@@ -1,6 +1,26 @@
 import { describe, expect, it, vi } from "vitest";
 import { ChatService } from "./chat-service";
 
+describe("ChatService receipt synchronization", () => {
+  it("marks messages delivered to the current recipient and returns outgoing receipt updates", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 2 });
+    const outgoing = [{ id: "sent-message", receipts: [{ userId: "peer", status: "READ" }] }];
+    const db = {
+      conversationMember: { findFirst: vi.fn().mockResolvedValue({ id: "membership", role: "MEMBER" }) },
+      messageReceipt: { updateMany },
+      message: { findMany: vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce(outgoing) },
+    };
+    const service = new ChatService(db as never, "current-user");
+    const result = await service.syncMessages("conversation-id");
+
+    expect(updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ userId: "current-user", status: "SENT" }),
+      data: expect.objectContaining({ status: "DELIVERED", deliveredAt: expect.any(Date) }),
+    }));
+    expect(result.receiptUpdates).toEqual([{ messageId: "sent-message", receipts: outgoing[0]!.receipts }]);
+  });
+});
+
 describe("ChatService block enforcement", () => {
   it("returns the complete original message for an idempotent retry", async () => {
     const original = {
@@ -165,9 +185,10 @@ describe("ChatService cursor synchronization", () => {
   it("returns messages in stable ascending order and advances a compound cursor", async () => {
     const first = { id: "00000000-0000-4000-8000-000000000001", createdAt: new Date("2026-12-15T10:00:00.000Z") };
     const second = { id: "00000000-0000-4000-8000-000000000002", createdAt: first.createdAt };
-    const findMany = vi.fn().mockResolvedValue([first, second]);
+    const findMany = vi.fn().mockResolvedValueOnce([first, second]).mockResolvedValueOnce([]);
     const service = new ChatService({
       conversationMember: { findFirst: vi.fn().mockResolvedValue({ id: "membership" }) },
+      messageReceipt: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
       message: { findMany },
     } as never, "current-user");
 
@@ -179,6 +200,7 @@ describe("ChatService cursor synchronization", () => {
     }));
     expect(result).toEqual({
       messages: [first, second],
+      receiptUpdates: [],
       hasMore: false,
       nextCursor: "2026-12-15T10:00:00.000Z~00000000-0000-4000-8000-000000000002",
     });
@@ -188,6 +210,7 @@ describe("ChatService cursor synchronization", () => {
     const findMany = vi.fn();
     const service = new ChatService({
       conversationMember: { findFirst: vi.fn().mockResolvedValue({ id: "membership" }) },
+      messageReceipt: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
       message: { findMany },
     } as never, "current-user");
 

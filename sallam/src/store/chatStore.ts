@@ -1097,6 +1097,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const cursor = readSallamSyncCursor(session.userId, conversationId)
       let incoming: Awaited<ReturnType<typeof listSallamMessages>> = []
       let nextCursor = cursor
+      let receiptUpdates: Array<{ messageId: string; receipts: Array<{ userId: string; status: 'SENT' | 'DELIVERED' | 'READ'; deliveredAt?: string | null; readAt?: string | null }> }> = []
 
       if (!cursor) {
         // First open or a new device: hydrate the recent history once, then continue incrementally.
@@ -1106,6 +1107,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       } else {
         const sync = await syncSallamMessages(conversationId, cursor)
         incoming = sync.messages
+        receiptUpdates = sync.receiptUpdates || []
         nextCursor = sync.nextCursor || cursor
         // Drain bounded pages so a device that was offline for a long time catches up.
         let hasMore = sync.hasMore
@@ -1114,6 +1116,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         while (hasMore && pageCursor && pages < 5) {
           const page = await syncSallamMessages(conversationId, pageCursor)
           incoming = incoming.concat(page.messages)
+          receiptUpdates = page.receiptUpdates || receiptUpdates
           pageCursor = page.nextCursor || pageCursor
           hasMore = page.hasMore
           pages += 1
@@ -1132,6 +1135,17 @@ export const useChatStore = create<ChatState>((set, get) => ({
         const current = state.messages[conversationId] || []
         const mergedById = new Map(current.map((message) => [message.id, message]))
         for (const message of mappedMessages) mergedById.set(message.id, message)
+        for (const update of receiptUpdates) {
+          const existing = mergedById.get(update.messageId)
+          if (!existing || existing.senderId !== 'usr_me') continue
+          const recipients = update.receipts
+          const status = recipients.length > 0 && recipients.every((receipt) => receipt.status === 'READ')
+            ? 'READ'
+            : recipients.length > 0 && recipients.every((receipt) => receipt.status === 'DELIVERED' || receipt.status === 'READ')
+              ? 'DELIVERED'
+              : 'SENT'
+          mergedById.set(update.messageId, { ...existing, deliveryStatus: status, read: status === 'READ' })
+        }
         const merged = Array.from(mergedById.values())
         merged.sort((a, b) => a.ts.getTime() - b.ts.getTime())
         return {

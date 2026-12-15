@@ -32,13 +32,14 @@ export type SallamMessage = {
     id: string; storageKey: string; fileName: string; mimeType: string;
     sizeBytes: number; width?: number | null; height?: number | null; durationMs?: number | null;
   }>;
-  receipts?: Array<{ status: 'SENT' | 'DELIVERED' | 'READ'; deliveredAt?: string | null; readAt?: string | null }>;
+  receipts?: Array<{ userId: string; status: 'SENT' | 'DELIVERED' | 'READ'; deliveredAt?: string | null; readAt?: string | null }>;
 };
 
 export type SallamMessageSync = {
   messages: SallamMessage[];
   hasMore: boolean;
   nextCursor: string | null;
+  receiptUpdates?: Array<{ messageId: string; receipts: Array<{ userId: string; status: 'SENT' | 'DELIVERED' | 'READ'; deliveredAt?: string | null; readAt?: string | null }> }>;
 };
 
 export type SallamConversation = {
