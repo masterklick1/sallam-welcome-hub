@@ -20,6 +20,8 @@ const previewHydrationInFlight = new Set<string>()
 const CHAT_PREVIEW_CACHE_KEY = 'lastochka.chatPreviewCache.v1'
 const REACTION_CACHE_KEY = 'lastochka.reactionCache.v1'
 let searchRequestSequence = 0
+const sallamSendInFlight = new Set<string>()
+const sallamMessageLoadsInFlight = new Set<string>()
 
 type ChatPreviewCacheEntry = {
   lastMessage?: string
@@ -913,11 +915,27 @@ export const useChatStore = create<ChatState>((set, get) => ({
   openSallamUserChat: async (userId) => {
     const session = readSallamSession()
     if (!session?.accessToken) throw new Error('Войдите в SALLAM, чтобы начать чат.')
+
+    // Reuse a chat already loaded in this session instead of creating and
+    // refetching the full conversation list on every tap.
+    const knownChat = get().chats.find((chat) =>
+      get().sallamConversationIds.includes(chat.id) &&
+      (chat as Chat & { sallamPeerId?: string }).sallamPeerId === userId
+    )
+    if (knownChat) {
+      set({ activeChatId: knownChat.id, view: 'chat', searchQuery: '', searchResults: [] })
+      if (!(get().messages[knownChat.id]?.length)) void get().loadSallamMessages(knownChat.id)
+      return
+    }
+
     const result = await createSallamDirectConversation(userId)
     const conversations = await listSallamConversations()
     const conversation = conversations.find((item) => item.id === result.id)
     if (!conversation) throw new Error('Не удалось загрузить созданный чат SALLAM.')
-    const chat = mapSallamConversationToChat(conversation, session.userId)
+    const chat = {
+      ...mapSallamConversationToChat(conversation, session.userId),
+      sallamPeerId: userId,
+    } as Chat
     set((state) => ({
       chats: sortChatsByPinnedAndTime([chat, ...state.chats.filter((item) => item.id !== chat.id)]),
       sallamConversationIds: state.sallamConversationIds.includes(chat.id)
@@ -1028,29 +1046,42 @@ export const useChatStore = create<ChatState>((set, get) => ({
       throw new Error('Сессия SALLAM не найдена. Войдите в аккаунт SALLAM.')
     }
 
-    const messages = await listSallamMessages(conversationId)
-    // Ignore a late response from a session that has already been cleared or replaced.
-    if (readSallamSession()?.accessToken !== session.accessToken) return
-
-    const mappedMessages = messages
-      .map((message) => mapSallamMessageToMessage(message, session.userId))
-      .sort((a, b) => a.ts.getTime() - b.ts.getTime())
-
-    set((state) => ({
-      messages: { ...state.messages, [conversationId]: mappedMessages },
-      chats: state.chats.map((chat) => {
-        if (chat.id !== conversationId) return chat
-        const lastMessage = mappedMessages[mappedMessages.length - 1]
-        return lastMessage
-          ? { ...chat, lastMessage: messageToPreview(lastMessage), lastMessageTs: lastMessage.ts }
-          : chat
-      }),
-    }))
-
+    if (sallamMessageLoadsInFlight.has(conversationId)) return
+    sallamMessageLoadsInFlight.add(conversationId)
     try {
-      await markSallamConversationRead(conversationId)
-    } catch (error) {
-      console.warn('SALLAM read receipt could not be updated:', error)
+      const messages = await listSallamMessages(conversationId)
+      // Ignore a late response from a session that has already been cleared or replaced.
+      if (readSallamSession()?.accessToken !== session.accessToken) return
+
+      const mappedMessages = messages
+        .map((message) => mapSallamMessageToMessage(message, session.userId))
+        .sort((a, b) => a.ts.getTime() - b.ts.getTime())
+
+      set((state) => {
+        const localPending = (state.messages[conversationId] || []).filter((message) => message.id.startsWith('pending:'))
+        const merged = [...mappedMessages]
+        for (const pending of localPending) {
+          if (!merged.some((message) => message.text === pending.text && message.senderId === pending.senderId)) merged.push(pending)
+        }
+        merged.sort((a, b) => a.ts.getTime() - b.ts.getTime())
+        return {
+          messages: { ...state.messages, [conversationId]: merged },
+          chats: state.chats.map((chat) => {
+            if (chat.id !== conversationId) return chat
+            const lastMessage = merged[merged.length - 1]
+            return lastMessage
+              ? { ...chat, lastMessage: messageToPreview(lastMessage), lastMessageTs: lastMessage.ts }
+              : chat
+          }),
+        }
+      })
+
+      // Do not block the visible message list on the read-receipt round trip.
+      void markSallamConversationRead(conversationId).catch((error) => {
+        console.warn('SALLAM read receipt could not be updated:', error)
+      })
+    } finally {
+      sallamMessageLoadsInFlight.delete(conversationId)
     }
   },
 
@@ -1269,34 +1300,65 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const safeText = text.trim()
     if (sallamConversationIds.includes(activeChatId)) {
       if (imageFile || stickerId || !safeText) return
-      const sent = await sendSallamMessage({
-        conversationId: activeChatId,
-        text: safeText,
-        kind: 'TEXT',
-      })
-      const sentMessage: Message = {
-        id: sent.id,
+      // A per-conversation lock prevents rapid taps from creating duplicate sends.
+      if (sallamSendInFlight.has(activeChatId)) return
+      sallamSendInFlight.add(activeChatId)
+      const clientMessageId = crypto.randomUUID()
+      const optimisticId = `pending:${clientMessageId}`
+      const optimisticTs = new Date()
+      const optimisticMessage: Message = {
+        id: optimisticId,
         chatId: activeChatId,
         senderId: CURRENT_USER_ID,
         senderName: 'Вы',
-        text: sent.text ?? safeText,
-        ts: new Date(sent.createdAt),
+        text: safeText,
+        ts: optimisticTs,
         read: false,
       }
-      set((state) => {
-        const current = state.messages[activeChatId] || []
-        const alreadyPresent = current.some((message) => message.id === sentMessage.id)
-        return {
-          messages: alreadyPresent
-            ? state.messages
-            : { ...state.messages, [activeChatId]: [...current, sentMessage] },
-          chats: state.chats.map((chat) =>
-            chat.id === activeChatId
-              ? { ...chat, lastMessage: toChatPreviewText(sentMessage.text), lastMessageTs: sentMessage.ts }
-              : chat,
-          ),
+      set((state) => ({
+        messages: {
+          ...state.messages,
+          [activeChatId]: [...(state.messages[activeChatId] || []), optimisticMessage],
+        },
+        chats: state.chats.map((chat) =>
+          chat.id === activeChatId
+            ? { ...chat, lastMessage: toChatPreviewText(safeText), lastMessageTs: optimisticTs }
+            : chat,
+        ),
+      }))
+      try {
+        const sent = await sendSallamMessage({
+          conversationId: activeChatId,
+          text: safeText,
+          kind: 'TEXT',
+          clientMessageId,
+        })
+        const confirmedMessage: Message = {
+          ...optimisticMessage,
+          id: sent.id,
+          text: sent.text ?? safeText,
+          ts: new Date(sent.createdAt),
         }
-      })
+        set((state) => ({
+          messages: {
+            ...state.messages,
+            [activeChatId]: (state.messages[activeChatId] || [])
+              .filter((message) => message.id !== optimisticId && message.id !== sent.id)
+              .concat(confirmedMessage)
+              .sort((a, b) => a.ts.getTime() - b.ts.getTime()),
+          },
+        }))
+      } catch (error) {
+        set((state) => ({
+          messages: {
+            ...state.messages,
+            [activeChatId]: (state.messages[activeChatId] || []).filter((message) => message.id !== optimisticId),
+          },
+        }))
+        throw error
+      } finally {
+        sallamSendInFlight.delete(activeChatId)
+      }
       return
     }
 
