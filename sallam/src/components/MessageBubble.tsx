@@ -279,8 +279,8 @@ export default function MessageBubble({
             {format(message.ts, 'HH:mm')}
           </span>
           {isOwn && (
-            <span className={clsx('transition-colors', message.read ? 'text-brand' : 'text-gray-300 dark:text-gray-600')}>
-              {message.read ? <CheckCheck size={15} /> : <Check size={15} />}
+            <span className={clsx('transition-colors', message.deliveryStatus === 'READ' ? 'text-brand' : 'text-gray-300 dark:text-gray-600')}>
+              {message.deliveryStatus === 'READ' || message.deliveryStatus === 'DELIVERED' ? <CheckCheck size={15} /> : <Check size={15} />}
             </span>
           )}
         </div>
