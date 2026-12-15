@@ -34,11 +34,33 @@ export class MediaService {
     if (declaredLength > MAX_FILE_BYTES) throw new ApiError(413, "PAYLOAD_TOO_LARGE", "File exceeds the 20 MB limit.");
     const claimedType = (request.headers.get("content-type") || "").split(";")[0]!.trim().toLowerCase();
     if (!ALLOWED_TYPES.has(claimedType)) throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "This file type is not supported.");
-    const raw = new Uint8Array(await request.arrayBuffer());
-    if (!raw.length || raw.length > MAX_FILE_BYTES) throw new ApiError(raw.length > MAX_FILE_BYTES ? 413 : 422, raw.length > MAX_FILE_BYTES ? "PAYLOAD_TOO_LARGE" : "VALIDATION_FAILED", "File size is invalid.");
+    const reader = request.body?.getReader();
+    if (!reader) throw new ApiError(422, "VALIDATION_FAILED", "File body is missing.");
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_FILE_BYTES) {
+        await reader.cancel();
+        throw new ApiError(413, "PAYLOAD_TOO_LARGE", "File exceeds the 20 MB limit.");
+      }
+      chunks.push(value);
+    }
+    if (!totalBytes) throw new ApiError(422, "VALIDATION_FAILED", "File size is invalid.");
+    const raw = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      raw.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
     const actualType = detectMime(raw);
     if (!actualType || actualType !== claimedType) throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "File content does not match its media type.");
-    const originalName = safeFileName(decodeURIComponent(request.headers.get("x-file-name") || "file"));
+    const encodedName = request.headers.get("x-file-name") || "file";
+    let decodedName = "file";
+    try { decodedName = decodeURIComponent(encodedName); } catch { decodedName = "file"; }
+    const originalName = safeFileName(decodedName);
     const uploadId = crypto.randomUUID();
     const storageKey = `staging/${this.userId}/${uploadId}`;
     await this.bucket.put(storageKey, raw, {
