@@ -47,6 +47,7 @@ export interface Message {
   imageWidth?: number
   imageHeight?: number
   imageThumbnail?: string
+  attachments?: Array<{ id: string; fileName: string; mimeType: string; sizeBytes: number }>
   // Sticker
   stickerId?: string
   // Reactions
