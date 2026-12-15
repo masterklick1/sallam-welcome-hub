@@ -200,6 +200,57 @@ export class ChatService {
     return rows.reverse();
   }
 
+
+  async syncMessages(conversationIdValue: unknown, cursorValue?: unknown) {
+    const conversationId = cleanString(conversationIdValue, 64);
+    if (!conversationId) throw new ApiError(422, "VALIDATION_FAILED", "Conversation ID is required.");
+    await this.requireMembership(conversationId);
+
+    // Cursor format is an ISO timestamp followed by the message UUID.
+    // The pair provides a stable total order even when messages share a timestamp.
+    let cursor: { createdAt: Date; id: string } | null = null;
+    if (cursorValue !== undefined && cursorValue !== null && cursorValue !== "") {
+      if (typeof cursorValue !== "string" || cursorValue.length > 200) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Message cursor is invalid.");
+      }
+      const separator = cursorValue.indexOf("~");
+      const timestamp = separator > 0 ? cursorValue.slice(0, separator) : "";
+      const id = separator > 0 ? cursorValue.slice(separator + 1) : "";
+      const createdAt = new Date(timestamp);
+      if (!timestamp || Number.isNaN(createdAt.getTime()) || !/^[0-9a-f-]{8,64}$/i.test(id)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Message cursor is invalid.");
+      }
+      cursor = { createdAt, id };
+    }
+
+    const rows = await this.db.message.findMany({
+      where: {
+        conversationId,
+        ...(cursor ? {
+          OR: [
+            { createdAt: { gt: cursor.createdAt } },
+            { createdAt: cursor.createdAt, id: { gt: cursor.id } },
+          ],
+        } : {}),
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: 101,
+      include: {
+        sender: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } },
+        attachments: { select: { id: true, storageKey: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
+        receipts: { where: { userId: this.userId }, select: { status: true, deliveredAt: true, readAt: true } },
+      },
+    });
+    const hasMore = rows.length > 100;
+    const messages = hasMore ? rows.slice(0, 100) : rows;
+    const last = messages[messages.length - 1];
+    return {
+      messages,
+      hasMore,
+      nextCursor: last ? `${last.createdAt.toISOString()}~${last.id}` : cursorValue ?? null,
+    };
+  }
+
   async sendMessage(value: unknown) {
     if (!isRecord(value)) throw new ApiError(422, "VALIDATION_FAILED", "Message details are invalid.");
     const conversationId = cleanString(value.conversationId, 64);

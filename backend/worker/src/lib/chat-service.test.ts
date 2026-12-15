@@ -159,3 +159,40 @@ describe("ChatService direct conversation concurrency", () => {
     expect(create).not.toHaveBeenCalled();
   });
 });
+
+
+describe("ChatService cursor synchronization", () => {
+  it("returns messages in stable ascending order and advances a compound cursor", async () => {
+    const first = { id: "00000000-0000-4000-8000-000000000001", createdAt: new Date("2026-12-15T10:00:00.000Z") };
+    const second = { id: "00000000-0000-4000-8000-000000000002", createdAt: first.createdAt };
+    const findMany = vi.fn().mockResolvedValue([first, second]);
+    const service = new ChatService({
+      conversationMember: { findFirst: vi.fn().mockResolvedValue({ id: "membership" }) },
+      message: { findMany },
+    } as never, "current-user");
+
+    const result = await service.syncMessages("conversation-id");
+
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: 101,
+    }));
+    expect(result).toEqual({
+      messages: [first, second],
+      hasMore: false,
+      nextCursor: "2026-12-15T10:00:00.000Z~00000000-0000-4000-8000-000000000002",
+    });
+  });
+
+  it("rejects malformed cursors before querying messages", async () => {
+    const findMany = vi.fn();
+    const service = new ChatService({
+      conversationMember: { findFirst: vi.fn().mockResolvedValue({ id: "membership" }) },
+      message: { findMany },
+    } as never, "current-user");
+
+    await expect(service.syncMessages("conversation-id", "broken-cursor"))
+      .rejects.toMatchObject({ status: 422 });
+    expect(findMany).not.toHaveBeenCalled();
+  });
+});
