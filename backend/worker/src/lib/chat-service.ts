@@ -52,7 +52,7 @@ export class ChatService {
   }
 
   async searchUsers(queryValue: unknown) {
-    const query = cleanString(queryValue, 80).replace(/^@/, "").toLowerCase();
+    const query = cleanString(queryValue, 80).replace(/^@/, "").toLowerCase().replace(/[\s-]/g, "");
     if (query.length < 2) throw new ApiError(422, "VALIDATION_FAILED", "Search query must contain at least 2 characters.");
     return this.db.user.findMany({
       where: {
@@ -108,7 +108,7 @@ export class ChatService {
         conversation: {
           select: {
             id: true, type: true, title: true, avatarKey: true, createdAt: true, lastMessageAt: true,
-            members: { where: { leftAt: null }, select: { user: { select: { id: true, username: true, displayName: true, avatarKey: true } } } },
+            members: { where: { leftAt: null }, select: { user: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } } } },
             messages: { orderBy: { createdAt: "desc" }, take: 1, select: { id: true, senderId: true, kind: true, text: true, createdAt: true } },
           },
         },
@@ -160,7 +160,7 @@ export class ChatService {
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 50,
       include: {
-        sender: { select: { id: true, username: true, displayName: true, avatarKey: true } },
+        sender: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } },
         attachments: { select: { id: true, storageKey: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
         receipts: { where: { userId: this.userId }, select: { status: true, deliveredAt: true, readAt: true } },
       },
