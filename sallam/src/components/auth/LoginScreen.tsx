@@ -2,33 +2,34 @@ import { useState } from 'react'
 import { useAuthStore } from '@/store/auth'
 import RegisterForm from './RegisterForm'
 import EmailVerification from './EmailVerification'
-import { Eye, EyeOff, ShieldCheck, Zap, Users } from 'lucide-react'
+import { Eye, EyeOff, ShieldCheck, Zap, Users, UserRound, LockKeyhole, ArrowRight } from 'lucide-react'
 
 type AuthMode = 'login' | 'register'
 
 const features = [
-  { icon: <Zap size={17} />, title: 'Быстро', text: 'Мгновенное общение без границ' },
-  { icon: <ShieldCheck size={17} />, title: 'Безопасно', text: 'Ваши данные остаются вашими' },
-  { icon: <Users size={17} />, title: 'Удобно', text: 'Все ваши диалоги в одном месте' },
+  { icon: <Zap size={22} />, title: 'Быстрый' },
+  { icon: <ShieldCheck size={22} />, title: 'Безопасный' },
+  { icon: <Users size={22} />, title: 'Удобный' },
 ]
 
 const inputClass =
-  'w-full h-[54px] px-4 rounded-2xl bg-white/[0.055] border border-white/[0.13] text-white placeholder-white/40 outline-none focus:border-cyan-300/70 focus:bg-white/[0.09] focus:ring-4 focus:ring-cyan-400/10 transition-all duration-200 text-[15px] shadow-inner shadow-black/10'
+  'w-full h-[64px] pl-16 pr-5 rounded-[19px] bg-white/[0.075] border border-white/[0.22] text-white placeholder-white/55 outline-none focus:border-cyan-300/80 focus:bg-white/[0.11] focus:ring-4 focus:ring-cyan-400/10 transition-all duration-200 text-[17px] shadow-inner shadow-black/10'
 
 function SallamMark({ small = false }: { small?: boolean }) {
   return (
-    <div className={`relative flex items-center justify-center ${small ? 'h-12 w-12 rounded-2xl' : 'h-28 w-28 rounded-[2rem]'} bg-gradient-to-br from-cyan-300/20 via-indigo-400/20 to-fuchsia-400/25 border border-white/30 shadow-[0_0_55px_rgba(87,126,255,0.28),inset_0_1px_1px_rgba(255,255,255,0.5)] backdrop-blur-xl`}>
-      <div className="absolute inset-[3px] rounded-[inherit] bg-gradient-to-br from-white/15 to-transparent" />
-      <svg viewBox="0 0 100 100" className={`relative drop-shadow-[0_4px_14px_rgba(86,186,255,0.65)] ${small ? 'h-8 w-8' : 'h-[76px] w-[76px]'}`} aria-label="SALLAM GO">
+    <div className={`relative flex shrink-0 items-center justify-center ${small ? 'h-12 w-12 rounded-2xl' : 'h-44 w-44 rounded-[2.8rem]'} border border-cyan-100/50 bg-gradient-to-br from-cyan-300/20 via-indigo-400/20 to-fuchsia-400/25 shadow-[0_0_65px_rgba(75,160,255,.38),inset_0_1px_2px_rgba(255,255,255,.55)] backdrop-blur-2xl`}>
+      <div className="absolute inset-[4px] rounded-[inherit] bg-gradient-to-br from-white/20 via-transparent to-fuchsia-300/10" />
+      <svg viewBox="0 0 100 100" className={`relative drop-shadow-[0_5px_20px_rgba(86,186,255,.8)] ${small ? 'h-8 w-8' : 'h-36 w-36'}`} aria-label="SALLAM">
         <defs>
           <linearGradient id="sallam-mark-gradient" x1="8%" y1="0%" x2="92%" y2="100%">
-            <stop offset="0%" stopColor="#8CEBFF" />
-            <stop offset="48%" stopColor="#648BFF" />
-            <stop offset="100%" stopColor="#D18BFF" />
+            <stop offset="0%" stopColor="#a4f4ff" />
+            <stop offset="48%" stopColor="#55aaff" />
+            <stop offset="100%" stopColor="#df8cff" />
           </linearGradient>
+          <filter id="sallam-glow"><feGaussianBlur stdDeviation="2.5" result="blur" /><feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
         </defs>
-        <path d="M76 19H39c-13 0-22 8-22 19 0 10 7 16 19 20l27 9c5 2 7 4 7 7 0 4-4 7-10 7H23" fill="none" stroke="url(#sallam-mark-gradient)" strokeWidth="15" strokeLinecap="round" strokeLinejoin="round" />
-        <path d="M76 19H39c-13 0-22 8-22 19 0 10 7 16 19 20l27 9c5 2 7 4 7 7 0 4-4 7-10 7H23" fill="none" stroke="white" strokeOpacity=".55" strokeWidth="2.2" strokeLinecap="round" />
+        <path d="M76 19H39c-13 0-22 8-22 19 0 10 7 16 19 20l27 9c5 2 7 4 7 7 0 4-4 7-10 7H23" fill="none" stroke="url(#sallam-mark-gradient)" strokeWidth="15" strokeLinecap="round" strokeLinejoin="round" filter="url(#sallam-glow)" />
+        <path d="M76 19H39c-13 0-22 8-22 19 0 10 7 16 19 20l27 9c5 2 7 4 7 7 0 4-4 7-10 7H23" fill="none" stroke="white" strokeOpacity=".62" strokeWidth="2.2" strokeLinecap="round" />
       </svg>
     </div>
   )
@@ -47,69 +48,60 @@ export default function LoginScreen() {
   }
 
   return (
-    <main className="sgo-auth relative flex min-h-screen w-full overflow-x-hidden bg-[#070B1B] text-white">
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute -left-40 -top-48 h-[620px] w-[620px] rounded-full bg-blue-600/20 blur-[130px]" />
-        <div className="absolute -right-40 top-[-12rem] h-[520px] w-[520px] rounded-full bg-violet-600/20 blur-[130px]" />
-        <div className="absolute bottom-[-22rem] left-[35%] h-[600px] w-[800px] rounded-full bg-cyan-500/10 blur-[150px]" />
-        <div className="absolute inset-0 opacity-[0.08] [background-image:linear-gradient(rgba(255,255,255,.14)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.14)_1px,transparent_1px)] [background-size:64px_64px] [mask-image:linear-gradient(to_bottom,black,transparent_85%)]" />
+    <main className="sgo-auth relative flex min-h-screen w-full overflow-x-hidden text-white">
+      <div className="sgo-ambient pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="absolute -left-40 -top-48 h-[620px] w-[620px] rounded-full bg-blue-600/25 blur-[140px]" />
+        <div className="absolute -right-40 top-[-12rem] h-[620px] w-[620px] rounded-full bg-violet-600/25 blur-[145px]" />
+        <div className="absolute bottom-[-22rem] left-[35%] h-[600px] w-[800px] rounded-full bg-cyan-500/15 blur-[150px]" />
       </div>
 
-      <section className="sgo-brand-panel relative z-10 hidden w-[52%] flex-col justify-between border-r border-white/[0.08] px-12 py-10 lg:flex xl:px-20">
-        <div className="flex items-center gap-4">
-          <SallamMark small />
-          <div>
-            <div className="text-2xl font-bold tracking-[0.16em]">SALLAM <span className="text-cyan-300">GO</span></div>
-            <div className="mt-1 text-[10px] font-semibold tracking-[0.48em] text-white/45">М Е С С Е Н Д Ж Е Р</div>
+      <section className="sgo-brand-panel relative z-10 hidden w-1/2 flex-col justify-center px-12 xl:flex xl:px-16 2xl:px-24">
+        <div className="sgo-brand-lockup">
+          <SallamMark />
+          <div className="mt-7 text-center">
+            <div className="text-6xl font-extrabold tracking-[0.055em] text-white xl:text-7xl">SALLAM</div>
+            <div className="mt-3 text-xl font-medium tracking-[0.58em] text-white/85">М Е С С Е Н Д Ж Е Р</div>
           </div>
         </div>
-
-        <div className="max-w-xl pb-8">
-          <div className="mb-8 flex justify-center lg:justify-start">
-            <SallamMark />
-          </div>
-          <p className="mb-4 text-xs font-semibold uppercase tracking-[0.42em] text-cyan-200/75">ТВОЁ ПРОСТРАНСТВО ОБЩЕНИЯ</p>
-          <h1 className="max-w-lg text-5xl font-semibold leading-[1.12] tracking-tight xl:text-6xl">
-            Общение <span className="bg-gradient-to-r from-cyan-200 via-blue-300 to-violet-300 bg-clip-text text-transparent">без границ.</span>
+        <div className="mt-9 text-center">
+          <h1 className="text-4xl font-semibold tracking-tight xl:text-[40px]">
+            Общение <span className="bg-gradient-to-r from-cyan-200 via-blue-300 to-violet-300 bg-clip-text italic text-transparent">без границ</span>
           </h1>
-          <p className="mt-6 max-w-md text-base leading-7 text-slate-300/70">
-            Общайтесь свободно. Создавайте связи. Ваши разговоры — в одном защищённом пространстве.
+          <p className="mx-auto mt-5 max-w-xl text-xl leading-[1.55] text-slate-200/90">
+            Быстрый, безопасный и удобный<br />мессенджер для работы, учёбы и жизни.
           </p>
-          <div className="mt-10 grid max-w-lg grid-cols-3 gap-3">
-            {features.map((feature) => (
-              <div key={feature.title} className="rounded-2xl border border-white/[0.1] bg-white/[0.045] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,.08)] backdrop-blur-xl">
-                <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-xl border border-cyan-200/20 bg-cyan-300/10 text-cyan-200">{feature.icon}</div>
-                <div className="text-sm font-semibold text-white">{feature.title}</div>
-                <div className="mt-1 text-[11px] leading-4 text-white/45">{feature.text}</div>
-              </div>
-            ))}
-          </div>
         </div>
-        <p className="text-xs text-white/25">© {new Date().getFullYear()} SALLAM GO</p>
+        <div className="mt-9 flex items-center justify-center gap-12">
+          {features.map((feature) => (
+            <div key={feature.title} className="flex min-w-[112px] flex-col items-center gap-3 text-center">
+              <div className="flex h-16 w-16 items-center justify-center rounded-[22px] border border-white/20 bg-white/[0.09] text-white shadow-[0_10px_35px_rgba(65,130,255,.2),inset_0_1px_0_rgba(255,255,255,.2)] backdrop-blur-xl">{feature.icon}</div>
+              <span className="text-base font-medium text-white/90">{feature.title}</span>
+            </div>
+          ))}
+        </div>
+        <p className="absolute bottom-8 left-12 text-xs text-white/35 xl:left-16 2xl:left-24">© {new Date().getFullYear()} SALLAM GO</p>
       </section>
 
       <section className="sgo-form-panel relative z-10 flex min-h-screen flex-1 items-center justify-center px-5 py-10 sm:px-8">
-        <div className="absolute inset-0 bg-gradient-to-br from-white/[0.025] to-transparent lg:hidden" />
-        <div className="sgo-form-wrap relative w-full max-w-[460px]">
-          <div className="sgo-mobile-brand mb-8 flex items-center justify-center gap-3 lg:hidden">
+        <div className="sgo-form-wrap relative w-full max-w-[580px]">
+          <div className="sgo-mobile-brand mb-7 flex items-center justify-center gap-3 xl:hidden">
             <SallamMark small />
             <div>
-              <div className="text-xl font-bold tracking-[0.13em]">SALLAM <span className="text-cyan-300">GO</span></div>
-              <div className="mt-1 text-[9px] tracking-[0.4em] text-white/45">М Е С С Е Н Д Ж Е Р</div>
+              <div className="text-xl font-extrabold tracking-[0.13em]">SALLAM <span className="text-cyan-300">GO</span></div>
+              <div className="mt-1 text-[9px] tracking-[0.4em] text-white/60">М Е С С Е Н Д Ж Е Р</div>
             </div>
           </div>
 
-          <div className="sgo-card rounded-[2rem] border border-white/[0.17] bg-slate-900/55 p-7 shadow-[0_30px_100px_rgba(0,0,0,.45),inset_0_1px_0_rgba(255,255,255,.16)] backdrop-blur-2xl sm:p-10">
-            <div className="mb-8">
-              <div className="mb-3 text-xs font-semibold uppercase tracking-[0.28em] text-cyan-200/70">SALLAM GO ACCOUNT</div>
-              <h2 className="text-3xl font-semibold tracking-tight text-white">
-                {verificationStep === 'email-sent' ? 'Подтвердите email' : mode === 'login' ? 'С возвращением' : 'Создать аккаунт'}
+          <div className="sgo-card relative rounded-[34px] border border-cyan-100/30 bg-slate-900/55 px-8 py-9 shadow-[0_30px_100px_rgba(0,0,0,.48),inset_0_1px_0_rgba(255,255,255,.2)] backdrop-blur-2xl sm:px-12 sm:py-12">
+            <div className="mb-9 text-center">
+              <h2 className="text-[34px] font-semibold tracking-tight text-white sm:text-[38px]">
+                {verificationStep === 'email-sent' ? 'Подтвердите email' : mode === 'login' ? 'Вход в аккаунт' : 'Создать аккаунт'}
               </h2>
-              <p className="mt-3 text-sm leading-6 text-slate-300/65">
+              <p className="mt-3 text-base text-slate-200/85">
                 {verificationStep === 'email-sent'
                   ? 'Введите код подтверждения, отправленный на вашу почту.'
                   : mode === 'login'
-                    ? <>Ещё нет аккаунта? <button onClick={() => setMode('register')} className="font-semibold text-cyan-200 transition hover:text-violet-200">Зарегистрироваться</button></>
+                    ? <>Нет аккаунта? <button onClick={() => setMode('register')} className="font-semibold text-violet-300 transition hover:text-cyan-200">Зарегистрироваться</button></>
                     : <>Уже есть аккаунт? <button onClick={() => setMode('login')} className="font-semibold text-cyan-200 transition hover:text-violet-200">Войти</button></>}
               </p>
             </div>
@@ -125,43 +117,55 @@ export default function LoginScreen() {
                 description="Мы отправили шестизначный код на ваш адрес"
               />
             ) : mode === 'login' ? (
-              <form onSubmit={handleSubmit} className="space-y-4">
+              <form onSubmit={handleSubmit} className="space-y-5">
                 <div>
-                  <label htmlFor="sallam-login" className="mb-2 block text-xs font-medium tracking-wide text-white/60">Логин или Sallam-Go номер</label>
-                  <input id="sallam-login" type="text" placeholder="Логин или +999..." value={username}
-                    onChange={(e) => setUsername(e.target.value)} autoComplete="username" required className={inputClass} />
+                  <label htmlFor="sallam-login" className="mb-2 block text-sm font-medium text-white/85">Логин</label>
+                  <div className="relative">
+                    <UserRound className="absolute left-6 top-1/2 -translate-y-1/2 text-white/85" size={24} />
+                    <input id="sallam-login" type="text" placeholder="Логин или Sallam-Go номер" value={username}
+                      onChange={(e) => setUsername(e.target.value)} autoComplete="username" required className={inputClass} />
+                  </div>
                 </div>
                 <div>
-                  <label htmlFor="sallam-password" className="mb-2 block text-xs font-medium tracking-wide text-white/60">Пароль</label>
+                  <label htmlFor="sallam-password" className="mb-2 block text-sm font-medium text-white/85">Пароль</label>
                   <div className="relative">
-                    <input id="sallam-password" type={showPassword ? 'text' : 'password'} placeholder="Введите пароль"
+                    <LockKeyhole className="absolute left-6 top-1/2 -translate-y-1/2 text-white/85" size={23} />
+                    <input id="sallam-password" type={showPassword ? 'text' : 'password'} placeholder="Пароль"
                       value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password"
-                      required className={`${inputClass} pr-12`} />
+                      required className={`${inputClass} pr-16`} />
                     <button type="button" onClick={() => setShowPassword(!showPassword)}
                       aria-label={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-2 text-white/45 transition hover:bg-white/10 hover:text-white">
-                      {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                      className="absolute right-4 top-1/2 -translate-y-1/2 rounded-lg p-2 text-white/65 transition hover:bg-white/10 hover:text-white">
+                      {showPassword ? <EyeOff size={21} /> : <Eye size={21} />}
                     </button>
                   </div>
                 </div>
 
-                {error && <div role="alert" className="rounded-2xl border border-rose-300/20 bg-rose-400/10 px-4 py-3 text-sm leading-5 text-rose-200">{error}</div>}
+                {error && <div role="alert" className="rounded-2xl border border-rose-300/25 bg-rose-400/10 px-5 py-4 text-sm leading-5 text-rose-100">{error}</div>}
 
                 <button type="submit" disabled={isLoading}
-                  className="group mt-2 flex h-[54px] w-full items-center justify-center gap-3 rounded-2xl border border-cyan-100/30 bg-gradient-to-r from-cyan-400 via-blue-500 to-violet-600 font-semibold text-white shadow-[0_10px_35px_rgba(70,110,255,.3)] transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_42px_rgba(105,100,255,.42)] active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60">
-                  {isLoading ? <><span className="h-4 w-4 animate-spin rounded-full border-2 border-white/35 border-t-white" />Входим...</> : 'Войти в SALLAM GO'}
+                  className="sgo-primary-button group mt-3 flex h-[66px] w-full items-center justify-center gap-4 rounded-[19px] border border-cyan-100/50 bg-gradient-to-r from-cyan-400 via-blue-500 to-violet-600 text-xl font-semibold text-white shadow-[0_12px_38px_rgba(70,110,255,.38)] transition duration-200 hover:-translate-y-0.5 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60">
+                  {isLoading ? <><span className="h-5 w-5 animate-spin rounded-full border-2 border-white/35 border-t-white" />Входим...</> : <>Войти <ArrowRight size={25} className="transition-transform group-hover:translate-x-1" /></>}
                 </button>
-                <div className="pt-2 text-center">
-                  <a href="#forgot-password" className="text-sm text-white/45 transition hover:text-cyan-200">Забыли пароль?</a>
+                <div className="pt-1 text-center">
+                  <a href="#forgot-password" className="text-base text-white/75 transition hover:text-cyan-200">Забыли пароль?</a>
+                </div>
+                <div className="sgo-auth-divider flex items-center gap-5 pt-4 text-sm text-white/70"><span />или<span /></div>
+                <div className="flex justify-center">
+                  <div className="flex h-14 w-16 items-center justify-center rounded-2xl border border-white/20 bg-white/[0.07] text-white/85 shadow-inner shadow-white/10" title="Вход по email или Sallam-Go номер"><MailIcon /></div>
                 </div>
               </form>
             ) : (
               <RegisterForm onSuccess={() => {}} />
             )}
           </div>
-          <p className="mt-6 text-center text-[11px] text-white/25">Продолжая, вы соглашаетесь с правилами использования SALLAM GO</p>
+          <p className="mt-7 text-center text-xs leading-5 text-white/65">Продолжая, вы соглашаетесь с правилами использования SALLAM GO</p>
         </div>
       </section>
     </main>
   )
+}
+
+function MailIcon() {
+  return <span aria-hidden="true" className="text-2xl">✉</span>
 }
