@@ -83,7 +83,35 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
     return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
   }
 
-  if (!chat || !activeChatId) return null
+  if (!activeChatId) return null
+
+  if (!chat) {
+    return (
+      <div className="flex flex-col h-full bg-gradient-to-br from-[#f8f9fc] via-[#f0f2f7] to-[#e8ecf3] dark:from-[#0a0f18] dark:via-[#0e1621] dark:to-[#111b27]">
+        <header className="flex items-center gap-3 px-3 pt-4 safe-top pb-3 glass-strong dark:glass-strong-dark z-10">
+          {!isDesktop && (
+            <button
+              onClick={goBack}
+              className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/5 transition-all tap-target"
+              aria-label="Назад к списку чатов"
+            >
+              <ArrowLeft size={22} className="text-gray-700 dark:text-gray-300" />
+            </button>
+          )}
+          <div className="font-semibold text-[16px] text-gray-900 dark:text-gray-100">SALLAM</div>
+        </header>
+        <div className="flex-1 flex flex-col items-center justify-center px-6 text-center">
+          <p className="text-sm text-gray-600 dark:text-gray-300">Данные чата обновляются. Переписка не удалена.</p>
+          <button
+            onClick={goBack}
+            className="mt-4 rounded-full bg-brand px-5 py-2 text-sm font-semibold text-white"
+          >
+            Вернуться к чатам
+          </button>
+        </div>
+      </div>
+    )
+  }
 
   const initials = chat.name
     .split(' ')
