@@ -1,0 +1,126 @@
+import type { PrismaClient } from "../generated/prisma/client";
+import { ApiError } from "./api-error";
+
+type Bucket = R2Bucket;
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
+const ALLOWED_TYPES = new Set([
+  "image/jpeg", "image/png", "image/webp", "image/gif",
+  "application/pdf",
+]);
+
+function safeFileName(value: string): string {
+  const name = value.normalize("NFKC").replace(/[\\/\\0-\\x1f\\x7f]/g, "_").trim().slice(0, 180);
+  return name || "file";
+}
+
+function detectMime(bytes: Uint8Array): string | null {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
+  if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP") return "image/webp";
+  if (bytes.length >= 6 && ["GIF87a", "GIF89a"].includes(String.fromCharCode(...bytes.slice(0, 6)))) return "image/gif";
+  if (bytes.length >= 5 && String.fromCharCode(...bytes.slice(0, 5)) === "%PDF-") return "application/pdf";
+  return null;
+}
+
+export class MediaService {
+  constructor(
+    private readonly db: PrismaClient,
+    private readonly bucket: Bucket,
+    private readonly userId: string,
+  ) {}
+
+  async upload(request: Request) {
+    const declaredLength = Number(request.headers.get("content-length") || 0);
+    if (declaredLength > MAX_FILE_BYTES) throw new ApiError(413, "PAYLOAD_TOO_LARGE", "File exceeds the 20 MB limit.");
+    const claimedType = (request.headers.get("content-type") || "").split(";")[0]!.trim().toLowerCase();
+    if (!ALLOWED_TYPES.has(claimedType)) throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "This file type is not supported.");
+    const raw = new Uint8Array(await request.arrayBuffer());
+    if (!raw.length || raw.length > MAX_FILE_BYTES) throw new ApiError(raw.length > MAX_FILE_BYTES ? 413 : 422, raw.length > MAX_FILE_BYTES ? "PAYLOAD_TOO_LARGE" : "VALIDATION_FAILED", "File size is invalid.");
+    const actualType = detectMime(raw);
+    if (!actualType || actualType !== claimedType) throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "File content does not match its media type.");
+    const originalName = safeFileName(decodeURIComponent(request.headers.get("x-file-name") || "file"));
+    const uploadId = crypto.randomUUID();
+    const storageKey = `staging/${this.userId}/${uploadId}`;
+    await this.bucket.put(storageKey, raw, {
+      httpMetadata: { contentType: actualType, cacheControl: "private, no-store" },
+      customMetadata: {
+        ownerId: this.userId,
+        fileName: originalName,
+        mimeType: actualType,
+        sizeBytes: String(raw.byteLength),
+        uploadedAt: new Date().toISOString(),
+      },
+    });
+    return { uploadId, fileName: originalName, mimeType: actualType, sizeBytes: raw.byteLength };
+  }
+
+  async attach(messageIdValue: string, uploadIdValue: unknown) {
+    const messageId = messageIdValue;
+    const uploadId = typeof uploadIdValue === "string" ? uploadIdValue.trim() : "";
+    if (!/^[0-9a-f-]{36}$/i.test(messageId) || !/^[0-9a-f-]{36}$/i.test(uploadId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Attachment details are invalid.");
+    }
+    const message = await this.db.message.findFirst({
+      where: { id: messageId, senderId: this.userId, deletedAt: null },
+      select: { id: true, conversationId: true },
+    });
+    if (!message) throw new ApiError(404, "NOT_FOUND", "Message not found.");
+    const member = await this.db.conversationMember.findFirst({
+      where: { conversationId: message.conversationId, userId: this.userId, leftAt: null },
+      select: { id: true },
+    });
+    if (!member) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
+    const storageKey = `staging/${this.userId}/${uploadId}`;
+    const staged = await this.bucket.head(storageKey);
+    if (!staged || staged.customMetadata?.ownerId !== this.userId) throw new ApiError(404, "NOT_FOUND", "Uploaded file not found.");
+    const mimeType = staged.customMetadata?.mimeType || "";
+    const fileName = safeFileName(staged.customMetadata?.fileName || "file");
+    const sizeBytes = Number(staged.customMetadata?.sizeBytes || staged.size);
+    if (!ALLOWED_TYPES.has(mimeType) || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > MAX_FILE_BYTES) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Uploaded file metadata is invalid.");
+    }
+    const attachment = await this.db.$transaction(async (tx) => {
+      const created = await tx.attachment.create({
+        data: { messageId, storageKey, fileName, mimeType, sizeBytes: BigInt(sizeBytes) },
+        select: { id: true, fileName: true, mimeType: true, sizeBytes: true },
+      });
+      await tx.message.update({
+        where: { id: messageId },
+        data: { kind: mimeType.startsWith("image/") ? "IMAGE" : "FILE" },
+      });
+      return created;
+    });
+    await this.bucket.put(`attachments/${attachment.id}`, await this.bucket.get(storageKey) as R2ObjectBody, {
+      httpMetadata: { contentType: mimeType, cacheControl: "private, no-store" },
+      customMetadata: { ownerId: this.userId, attachmentId: attachment.id },
+    });
+    await this.bucket.delete(storageKey);
+    return { ...attachment, sizeBytes: Number(attachment.sizeBytes) };
+  }
+
+  async download(attachmentId: string): Promise<Response> {
+    const attachment = await this.db.attachment.findFirst({
+      where: { id: attachmentId },
+      select: {
+        id: true, storageKey: true, fileName: true, mimeType: true, sizeBytes: true,
+        message: { select: { conversationId: true, deletedAt: true } },
+      },
+    });
+    if (!attachment || attachment.message.deletedAt) throw new ApiError(404, "NOT_FOUND", "File not found.");
+    const member = await this.db.conversationMember.findFirst({
+      where: { conversationId: attachment.message.conversationId, userId: this.userId, leftAt: null },
+      select: { id: true },
+    });
+    if (!member) throw new ApiError(404, "NOT_FOUND", "File not found.");
+    const object = await this.bucket.get(`attachments/${attachment.id}`);
+    if (!object) throw new ApiError(404, "NOT_FOUND", "File not found.");
+    const headers = new Headers({
+      "content-type": attachment.mimeType,
+      "content-length": String(object.size),
+      "content-disposition": `attachment; filename="download"; filename*=UTF-8''${encodeURIComponent(attachment.fileName)}`,
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+    });
+    return new Response(object.body, { status: 200, headers });
+  }
+}
