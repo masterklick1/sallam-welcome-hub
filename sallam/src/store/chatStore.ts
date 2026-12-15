@@ -3,7 +3,7 @@ import type { Chat, Message, Reaction, StickerPack } from '@/types'
 import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createImageDrafty, uploadFile, getFileUrl } from '@/lib/tinode-client'
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
 import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
-import { listSallamConversations, listSallamMessages, markSallamConversationRead, readSallamSession, sendSallamMessage } from '@/lib/sallam-api'
+import { createSallamDirectConversation, listSallamConversations, listSallamMessages, markSallamConversationRead, readSallamSession, searchSallamUsers, sendSallamMessage } from '@/lib/sallam-api'
 import { mapSallamConversationToChat, mapSallamMessageToMessage } from '@/lib/sallam-chat-adapter'
 
 // в”Ђв”Ђв”Ђ Mock Data (removed - using real Tinode data only) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
@@ -401,6 +401,7 @@ interface ChatState {
   regenerateGroupInviteLink: (groupId: string) => void
   setSearchQuery: (query: string) => void
   searchUsers: (query: string) => Promise<void>
+  openSallamUserChat: (userId: string) => Promise<void>
   updateGroupProfile: (groupId: string, profile: { name?: string; description?: string }) => Promise<void>
   toggleMute: (chatId: string) => void
   togglePin: (chatId: string) => void
@@ -814,6 +815,28 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set({ isSearching: true })
     const q = normalizedQuery.toLowerCase()
     const localMatches = get().chats.filter((chat) => doesChatMatchQuery(chat, q))
+    const sallamMatches: Chat[] = []
+
+    // Search SALLAM by display name, username, or Sallam-Go number.
+    // A failed SALLAM request must not disable the legacy Tinode search.
+    if (readSallamSession()?.accessToken) {
+      try {
+        const users = await searchSallamUsers(normalizedQuery)
+        for (const user of users) {
+          sallamMatches.push({
+            id: `sallam-user:${user.id}`,
+            name: user.displayName || user.username,
+            login: user.username,
+            sallamGoNumber: user.sallamGoNumber,
+            description: user.bio || undefined,
+            avatar: user.avatarKey || undefined,
+            isGroup: false,
+          })
+        }
+      } catch (err) {
+        console.warn('SALLAM user search unavailable; keeping Tinode search active:', err)
+      }
+    }
 
     const tn = getTinode()
     const fnd = tn.getFndTopic()
@@ -848,20 +871,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
             return false
           })
           const chat = botToSearchChat(bot, existingChat?.id)
-          if (doesChatMatchQuery(chat, normalizedQuery)) {
-            botMatches.push(chat)
-          }
+          if (doesChatMatchQuery(chat, normalizedQuery)) botMatches.push(chat)
         }
       }
     } catch (err) {
-      console.error('Search failed:', err)
+      console.error('Tinode search failed:', err)
     }
 
     const merged = [...localMatches]
     const seen = new Set(localMatches.map((chat) => chat.id))
-    for (const chat of remoteMatches) {
-      // Do not re-filter server-side matches. Tinode already matched them by tags,
-      // but returned payload may not include login/phone fields used by local filter.
+    for (const chat of [...sallamMatches, ...remoteMatches]) {
       if (!seen.has(chat.id)) {
         merged.push(chat)
         seen.add(chat.id)
@@ -873,16 +892,32 @@ export const useChatStore = create<ChatState>((set, get) => ({
         seen.add(chat.id)
       } else {
         const idx = merged.findIndex((item) => item.id === chat.id)
-        if (idx >= 0) {
-          merged[idx] = mergeBotVisual(merged[idx], chat)
-        }
+        if (idx >= 0) merged[idx] = mergeBotVisual(merged[idx], chat)
       }
     }
 
-    set({
-      searchResults: merged,
-      isSearching: false,
-    })
+    set({ searchResults: merged, isSearching: false })
+  },
+
+  openSallamUserChat: async (userId) => {
+    const session = readSallamSession()
+    if (!session?.accessToken) throw new Error('Войдите в SALLAM, чтобы начать чат.')
+    const result = await createSallamDirectConversation(userId)
+    const conversations = await listSallamConversations()
+    const conversation = conversations.find((item) => item.id === result.id)
+    if (!conversation) throw new Error('Не удалось загрузить созданный чат SALLAM.')
+    const chat = mapSallamConversationToChat(conversation, session.userId)
+    set((state) => ({
+      chats: sortChatsByPinnedAndTime([chat, ...state.chats.filter((item) => item.id !== chat.id)]),
+      sallamConversationIds: state.sallamConversationIds.includes(chat.id)
+        ? state.sallamConversationIds
+        : [...state.sallamConversationIds, chat.id],
+      activeChatId: chat.id,
+      view: 'chat',
+      searchQuery: '',
+      searchResults: [],
+    }))
+    await get().loadSallamMessages(chat.id)
   },
 
   updateGroupProfile: async (groupId, profile) => {
