@@ -44,7 +44,7 @@ export class PasswordResetService {
           codeMac, expiresAt: new Date(now.getTime() + CODE_TTL_MS), maxAttempts: 5,
         },
       });
-    });
+    }, { maxWait: 10_000, timeout: 20_000 });
 
     if (user) try {
       await this.emailProvider.send({
