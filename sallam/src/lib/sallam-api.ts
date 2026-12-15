@@ -43,7 +43,7 @@ export type SallamMessage = {
     sender: Pick<SallamUser, 'id' | 'username' | 'displayName'>;
   } | null;
   attachments?: Array<{
-    id: string; storageKey: string; fileName: string; mimeType: string;
+    id: string; fileName: string; mimeType: string;
     sizeBytes: number; width?: number | null; height?: number | null; durationMs?: number | null;
   }>;
   receipts?: Array<{ userId: string; status: 'SENT' | 'DELIVERED' | 'READ'; deliveredAt?: string | null; readAt?: string | null }>;
