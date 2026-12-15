@@ -37,7 +37,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
       if (document.visibilityState === 'visible') void loadSallamMessages(activeChatId)
     }
     sync()
-    const refreshId = window.setInterval(sync, 12000)
+    const refreshId = window.setInterval(sync, 5000)
     window.addEventListener('online', sync)
     document.addEventListener('visibilitychange', sync)
     return () => {
