@@ -102,7 +102,9 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
     let data: unknown;
-    if (path === "/api/v1/users/search" && request.method === "GET") {
+    if (path === "/api/v1/users/me" && request.method === "GET") {
+      data = await service.getMyProfile();
+    } else if (path === "/api/v1/users/search" && request.method === "GET") {
       data = await service.searchUsers(url.searchParams.get("q"));
     } else if (path === "/api/v1/contacts" && request.method === "GET") {
       data = await service.listContacts(url.searchParams.get("q") ?? undefined);
@@ -239,6 +241,7 @@ export default {
       }
 
       if (
+        url.pathname === "/api/v1/users/me" ||
         url.pathname === "/api/v1/users/search" ||
         url.pathname === "/api/v1/contacts" ||
         url.pathname === "/api/v1/conversations" ||
