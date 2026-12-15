@@ -65,5 +65,15 @@ export function mapSallamMessageToMessage(message: SallamMessage, currentUserId:
     ts: new Date(message.createdAt),
     read: isOwnMessage && deliveryStatus === 'READ',
     deliveryStatus: isOwnMessage ? deliveryStatus : undefined,
+    ...(message.replyTo && message.replyTo.conversationId === message.conversationId ? {
+      replyTo: {
+        id: message.replyTo.id,
+        seq: 0,
+        senderName: message.replyTo.sender?.displayName || message.replyTo.sender?.username || 'Пользователь',
+        text: message.replyTo.deletedAt
+          ? 'Сообщение удалено'
+          : (message.replyTo.text?.trim() || messageKindLabel(message.replyTo.kind)),
+      },
+    } : {}),
   }
 }
