@@ -1,9 +1,10 @@
 ﻿import { format } from 'date-fns'
 import clsx from 'clsx'
-import { Check, CheckCheck, Copy } from 'lucide-react'
-import { useState } from 'react'
+import { Check, CheckCheck, Copy, Download, FileText } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import type { Message, Reaction, ReactionType } from '@/types'
 import { useChatStore } from '@/store/chatStore'
+import { downloadSallamAttachment } from '@/lib/sallam-api'
 
 // в”Ђв”Ђв”Ђ Markdown renderer в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
@@ -135,6 +136,31 @@ export default function MessageBubble({
   const { setFullscreenImage, emojiStyle } = useChatStore()
   const [showReactionPicker, setShowReactionPicker] = useState(false)
   const [copiedCodeIndex, setCopiedCodeIndex] = useState<number | null>(null)
+  const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({})
+
+  useEffect(() => {
+    let cancelled = false
+    const created: string[] = []
+    const imageAttachments = (message.attachments || []).filter((item) => item.mimeType.startsWith('image/'))
+    void Promise.all(imageAttachments.map(async (item) => {
+      try {
+        const blob = await downloadSallamAttachment(item.id)
+        const url = URL.createObjectURL(blob)
+        created.push(url)
+        return [item.id, url] as const
+      } catch (error) {
+        console.error('SALLAM attachment download failed:', error)
+        return null
+      }
+    })).then((entries) => {
+      if (cancelled) created.forEach((url) => URL.revokeObjectURL(url))
+      else setAttachmentUrls(Object.fromEntries(entries.filter((entry): entry is readonly [string, string] => !!entry)))
+    })
+    return () => {
+      cancelled = true
+      created.forEach((url) => URL.revokeObjectURL(url))
+    }
+  }, [message.attachments])
 
   const copyText = async (value: string) => {
     if (navigator.clipboard?.writeText) {
@@ -259,6 +285,50 @@ export default function MessageBubble({
             />
           </button>
         )}
+
+        {/* SALLAM private attachments */}
+        {message.attachments?.map((attachment) => {
+          const imageUrl = attachmentUrls[attachment.id]
+          if (attachment.mimeType.startsWith('image/') && imageUrl) {
+            return (
+              <button
+                key={attachment.id}
+                type="button"
+                onClick={(event) => { event.stopPropagation(); setFullscreenImage(imageUrl) }}
+                className="mb-2 rounded-xl overflow-hidden cursor-zoom-in block"
+              >
+                <img src={imageUrl} alt={attachment.fileName} className="max-w-[260px] max-h-[260px] object-contain rounded-xl" loading="lazy" />
+              </button>
+            )
+          }
+          return (
+            <a
+              key={attachment.id}
+              href={imageUrl || undefined}
+              onClick={async (event) => {
+                if (imageUrl) return
+                event.preventDefault()
+                try {
+                  const blob = await downloadSallamAttachment(attachment.id)
+                  const url = URL.createObjectURL(blob)
+                  const link = document.createElement('a')
+                  link.href = url
+                  link.download = attachment.fileName
+                  link.click()
+                  URL.revokeObjectURL(url)
+                } catch (error) {
+                  console.error('SALLAM attachment download failed:', error)
+                }
+              }}
+              download={attachment.fileName}
+              className="mb-2 flex items-center gap-3 rounded-xl border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 px-3 py-2.5 text-left"
+            >
+              <FileText size={22} className="shrink-0 text-brand" />
+              <span className="min-w-0 flex-1 truncate text-[13px]">{attachment.fileName}</span>
+              <Download size={17} className="shrink-0 text-gray-500" />
+            </a>
+          )
+        })}
 
         {/* Text */}
         {message.text && (
