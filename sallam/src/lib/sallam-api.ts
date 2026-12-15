@@ -385,3 +385,51 @@ export function revokeSallamDevice(deviceId: string): Promise<{
     return payload.data;
   });
 }
+
+
+export type SallamUploadedFile = {
+  uploadId: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+};
+
+async function authenticatedBinaryRequest(path: string, init: RequestInit): Promise<Response> {
+  const token = requireAccessToken();
+  const send = (accessToken: string) => fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: { ...(init.headers || {}), authorization: `Bearer ${accessToken}` },
+  });
+  let response = await send(token);
+  if (response.status === 401) {
+    const session = readSallamSession();
+    if (!session?.refreshToken) throw new SallamApiError('Сессия SALLAM не найдена.', 401, 'INVALID_REFRESH_TOKEN');
+    const refreshed = await refreshAndPersist(session.refreshToken);
+    response = await send(refreshed.accessToken);
+  }
+  if (!response.ok) {
+    const payload = await response.clone().json().catch(() => null) as ApiEnvelope<unknown> | null;
+    throw new SallamApiError(payload?.error?.message || `Ошибка сервера SALLAM (${response.status})`, response.status, payload?.error?.code);
+  }
+  return response;
+}
+
+export async function uploadSallamFile(file: File): Promise<SallamUploadedFile> {
+  const response = await authenticatedBinaryRequest('/api/v1/media/upload', {
+    method: 'POST',
+    headers: { 'content-type': file.type, 'x-file-name': encodeURIComponent(file.name) },
+    body: file,
+  });
+  return parseResponse<SallamUploadedFile>(response);
+}
+
+export function attachSallamFile(messageId: string, uploadId: string): Promise<{
+  id: string; fileName: string; mimeType: string; sizeBytes: number;
+}> {
+  return request(`/api/v1/messages/${encodeURIComponent(messageId)}/attachments`, { uploadId }, requireAccessToken());
+}
+
+export async function downloadSallamAttachment(attachmentId: string): Promise<Blob> {
+  const response = await authenticatedBinaryRequest(`/api/v1/media/${encodeURIComponent(attachmentId)}`, { method: 'GET' });
+  return response.blob();
+}
