@@ -423,6 +423,10 @@ export async function uploadSallamFile(file: File): Promise<SallamUploadedFile> 
   return parseResponse<SallamUploadedFile>(response);
 }
 
+export function discardSallamUpload(uploadId: string): Promise<{ deleted: boolean }> {
+  return request(`/api/v1/media/upload/${encodeURIComponent(uploadId)}`, {}, requireAccessToken(), 'DELETE');
+}
+
 export function attachSallamFile(messageId: string, uploadId: string): Promise<{
   id: string; fileName: string; mimeType: string; sizeBytes: number;
 }> {
