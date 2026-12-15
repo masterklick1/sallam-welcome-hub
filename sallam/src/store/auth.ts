@@ -39,7 +39,7 @@ function authenticated(userId: string, displayName: string | null) {
   useAuthStore.setState({
     isAuthenticated: true, userId, displayName, username: null, isLoading: false, error: null,
     emailForVerification: null, loginForVerification: null, passwordForVerification: null,
-    registrationId: null, challengeId: null, displayNameForVerification: null, verificationStep: 'verified',
+    registrationId: null, challengeId: null, displayNameForVerification: null, usernameForVerification: null, verificationStep: 'verified',
   })
 }
 
@@ -137,7 +137,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({
       isAuthenticated: false, userId: null, displayName: null, username: null, avatar: null, sallamGoNumber: null,
       isLoading: false, error: null, emailForVerification: null, loginForVerification: null,
-      passwordForVerification: null, displayNameForVerification: null, registrationId: null, challengeId: null, verificationStep: 'none',
+      passwordForVerification: null, displayNameForVerification: null, usernameForVerification: null, registrationId: null, challengeId: null, verificationStep: 'none',
     })
   },
 
