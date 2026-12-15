@@ -7,7 +7,7 @@ import SettingsScreen from '@/components/SettingsScreen'
 import SearchScreen from '@/components/SearchScreen'
 import BotsScreen from '@/components/BotsScreen'
 import FullscreenImageViewer from '@/components/FullscreenImageViewer'
-import { Bird } from 'lucide-react'
+import { MessageCircle } from 'lucide-react'
 import LoginScreen from '@/components/auth/LoginScreen'
 
 export default function App() {
@@ -105,7 +105,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Fullscreen image modal */}
       {fullscreenImage && <FullscreenImageViewer />}
     </div>
   )
@@ -129,12 +128,12 @@ function useDesktopLayout(): boolean {
 function EmptyDesktopState() {
   return (
     <div className="h-full flex flex-col items-center justify-center text-center px-6">
-      <div className="w-20 h-20 rounded-3xl bg-brand/10 flex items-center justify-center mb-5">
-        <Bird size={36} className="text-brand" />
+      <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-cyan-400/20 to-violet-500/20 border border-white/20 flex items-center justify-center mb-5 shadow-lg shadow-indigo-500/10">
+        <MessageCircle size={36} className="text-cyan-300" />
       </div>
-      <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2">Ласточка Web</h2>
+      <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2">SALLAM GO</h2>
       <p className="text-sm text-gray-600 dark:text-gray-400 max-w-sm">
-        Выберите чат слева, чтобы открыть переписку. Интерфейс адаптирован для mobile, web и desktop.
+        Выберите чат слева, чтобы открыть переписку. Общайтесь без границ на mobile, web и desktop.
       </p>
     </div>
   )
