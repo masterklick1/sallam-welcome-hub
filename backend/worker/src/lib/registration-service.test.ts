@@ -7,7 +7,7 @@ const validInput = { username: "sallam_user", displayName: "Sallam User", email:
 function repository(): RegistrationRepository {
   return {
     createPendingRegistration: vi.fn(async (input) => ({ id: input.registrationId, expiresAt: input.registrationExpiresAt, emailChallengeId: input.challenges[0].id })),
-    verifyChallenge: vi.fn(async () => ({ result: "VERIFIED" as const, emailVerified: true, phoneVerified: false, accountCreated: true, userId: "00000000-0000-4000-8000-000000000009" })),
+    verifyChallenge: vi.fn(async () => ({ result: "VERIFIED" as const, emailVerified: true, phoneVerified: false, accountCreated: true, userId: "00000000-0000-4000-8000-000000000009", sallamGoNumber: "+999100000001" })),
     invalidateRegistration: vi.fn(async () => undefined),
   };
 }
