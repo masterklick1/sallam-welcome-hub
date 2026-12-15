@@ -61,6 +61,7 @@ export interface Chat {
   name: string
   login?: string
   phone?: string
+  sallamGoNumber?: string
   avatar?: string
   lastMessage?: string
   lastMessageTs?: Date
