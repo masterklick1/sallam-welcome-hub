@@ -72,15 +72,41 @@ export class SallamApiError extends Error {
 
 let refreshInFlight: Promise<AuthTokens> | null = null;
 
+async function performRefresh(refreshToken: string): Promise<AuthTokens> {
+  // Web Locks coordinates tabs and installed browser windows sharing this origin.
+  // Re-read localStorage only after acquiring the lock: another tab may already
+  // have rotated the token while this tab was waiting.
+  const current = readSallamSession();
+  if (current?.refreshToken && current.refreshToken !== refreshToken) {
+    return {
+      userId: current.userId,
+      accessToken: current.accessToken,
+      refreshToken: current.refreshToken,
+      tokenType: 'Bearer',
+      expiresIn: Math.max(1, Math.ceil((current.expiresAt - Date.now()) / 1000)),
+    };
+  }
+
+  const tokens = await request<AuthTokens>('/api/v1/auth/refresh', { refreshToken: current?.refreshToken || refreshToken });
+  saveSallamSession(tokens);
+  return tokens;
+}
+
 async function refreshAndPersist(refreshToken: string): Promise<AuthTokens> {
   if (!refreshInFlight) {
     refreshInFlight = (async () => {
-      const tokens = await request<AuthTokens>('/api/v1/auth/refresh', { refreshToken });
-      saveSallamSession(tokens);
-      return tokens;
+      if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+        return navigator.locks.request('sallam-auth-refresh', () => performRefresh(refreshToken));
+      }
+      return performRefresh(refreshToken);
     })().finally(() => { refreshInFlight = null; });
   }
   return refreshInFlight;
+}
+
+function clearSessionIfRefreshTokenMatches(refreshToken: string): void {
+  // A stale tab must never erase a newer session written by another tab.
+  if (readSallamSession()?.refreshToken === refreshToken) clearSallamSession();
 }
 
 async function parseResponse<T>(response: Response): Promise<T> {
@@ -119,7 +145,7 @@ async function request<T>(path: string, body: unknown, accessToken?: string): Pr
       const tokens = await refreshAndPersist(session.refreshToken);
       return parseResponse<T>(await sendPost(path, body, tokens.accessToken));
     } catch (error) {
-      if (error instanceof SallamApiError && error.code === 'INVALID_REFRESH_TOKEN') clearSallamSession();
+      if (error instanceof SallamApiError && error.code === 'INVALID_REFRESH_TOKEN') clearSessionIfRefreshTokenMatches(session.refreshToken);
       throw error;
     }
   }
@@ -142,7 +168,7 @@ async function get<T>(path: string, accessToken: string): Promise<T> {
       const tokens = await refreshAndPersist(session.refreshToken);
       return parseResponse<T>(await send(tokens.accessToken));
     } catch (error) {
-      if (error instanceof SallamApiError && error.code === 'INVALID_REFRESH_TOKEN') clearSallamSession();
+      if (error instanceof SallamApiError && error.code === 'INVALID_REFRESH_TOKEN') clearSessionIfRefreshTokenMatches(session.refreshToken);
       throw error;
     }
   }
