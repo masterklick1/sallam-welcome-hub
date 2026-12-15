@@ -88,7 +88,7 @@ async function parseResponse<T>(response: Response): Promise<T> {
   return payload.data;
 }
 
-async function sendPost<T>(path: string, body: unknown, accessToken?: string): Promise<Response> {
+async function sendPost(path: string, body: unknown, accessToken?: string): Promise<Response> {
   try {
     return await fetch(`${API_BASE}${path}`, {
       method: 'POST',
@@ -104,13 +104,13 @@ async function sendPost<T>(path: string, body: unknown, accessToken?: string): P
 }
 
 async function request<T>(path: string, body: unknown, accessToken?: string): Promise<T> {
-  const response = await sendPost<T>(path, body, accessToken);
+  const response = await sendPost(path, body, accessToken);
   if (response.status === 401 && accessToken) {
     const session = readSallamSession();
     if (!session?.refreshToken) throw new SallamApiError('Сессия SALLAM не найдена.', 401, 'INVALID_REFRESH_TOKEN');
     try {
       const tokens = await refreshAndPersist(session.refreshToken);
-      return parseResponse<T>(await sendPost<T>(path, body, tokens.accessToken));
+      return parseResponse<T>(await sendPost(path, body, tokens.accessToken));
     } catch (error) {
       if (error instanceof SallamApiError && error.code === 'INVALID_REFRESH_TOKEN') clearSallamSession();
       throw error;
