@@ -1023,10 +1023,27 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // Do not repopulate chats if the user signed out or changed accounts while loading.
     if (readSallamSession()?.accessToken !== session.accessToken) return
 
-    const mappedChats = conversations.map((conversation) =>
-      mapSallamConversationToChat(conversation, session.userId),
-    )
-    const conversationIds = conversations.map((conversation) => conversation.id)
+    // A direct conversation is unique per pair of users. If legacy data already
+    // contains duplicates, show only the most recently active one without deleting history.
+    const seenDirectPeers = new Set<string>()
+    const uniqueConversations = conversations.filter((conversation) => {
+      if (conversation.type !== 'DIRECT') return true
+      const peerId = conversation.members.find((member) => member.id !== session.userId)?.id
+      if (!peerId) return true
+      if (seenDirectPeers.has(peerId)) return false
+      seenDirectPeers.add(peerId)
+      return true
+    })
+    const mappedChats = uniqueConversations.map((conversation) => {
+      const peerId = conversation.type === 'DIRECT'
+        ? conversation.members.find((member) => member.id !== session.userId)?.id
+        : undefined
+      return {
+        ...mapSallamConversationToChat(conversation, session.userId),
+        ...(peerId ? { sallamPeerId: peerId } : {}),
+      } as Chat
+    })
+    const conversationIds = uniqueConversations.map((conversation) => conversation.id)
 
     set((state) => {
       const preservedChats = state.chats.filter((chat) => !state.sallamConversationIds.includes(chat.id))
