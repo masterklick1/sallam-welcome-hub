@@ -31,6 +31,35 @@ export default function App() {
     return () => window.removeEventListener('online', restoreWhenOnline)
   }, [tryAutoLogin])
 
+  // Keep the SALLAM inbox fresh when another user starts a conversation.
+  // The API currently uses cursor-based polling rather than a realtime socket.
+  useEffect(() => {
+    if (!isAuthenticated) return
+
+    let refreshing = false
+    const refreshConversations = async () => {
+      if (refreshing || document.visibilityState !== 'visible') return
+      refreshing = true
+      try {
+        await useChatStore.getState().initFromSallam()
+      } catch (error) {
+        console.warn('SALLAM inbox refresh failed; keeping the current chat list:', error)
+      } finally {
+        refreshing = false
+      }
+    }
+
+    const intervalId = window.setInterval(() => { void refreshConversations() }, 8000)
+    const refreshWhenVisible = () => { if (document.visibilityState === 'visible') void refreshConversations() }
+    window.addEventListener('online', refreshWhenVisible)
+    document.addEventListener('visibilitychange', refreshWhenVisible)
+    return () => {
+      window.clearInterval(intervalId)
+      window.removeEventListener('online', refreshWhenVisible)
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
+    }
+  }, [isAuthenticated])
+
   useEffect(() => {
     if (!isAuthenticated) return
 
