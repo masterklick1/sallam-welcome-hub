@@ -186,48 +186,6 @@ function doesChatMatchQuery(chat: Chat, query: string): boolean {
   ].some((field) => field.includes(q)) || (!!phoneQuery && !!phone && phone.includes(phoneQuery))
 }
 
-function buildFndQueries(rawQuery: string): string[] {
-  const trimmed = rawQuery.trim()
-  if (!trimmed) return []
-
-  const base = trimmed.startsWith('@') ? trimmed.slice(1) : trimmed
-  const normalized = base.toLowerCase()
-  const phoneDigits = normalizePhoneForSearch(base)
-  const tokens = normalized.split(/\s+/).map((t) => t.trim()).filter(Boolean)
-
-  const queries = new Set<string>()
-  queries.add(trimmed)
-  queries.add(normalized)
-
-  if (normalized && !normalized.includes(':') && tokens.length === 1) {
-    queries.add(`basic:${normalized}`)
-  }
-
-  if (!normalized.includes(':')) {
-    for (const token of tokens) {
-      queries.add(`fn:${token}`)
-      queries.add(`name:${token}`)
-    }
-  }
-
-  if (phoneDigits) {
-    queries.add(phoneDigits)
-    queries.add(`tel:${phoneDigits}`)
-    queries.add(`tel:+${phoneDigits}`)
-    if (phoneDigits.length === 11 && phoneDigits.startsWith('8')) {
-      const ruE164 = `7${phoneDigits.slice(1)}`
-      queries.add(`tel:${ruE164}`)
-      queries.add(`tel:+${ruE164}`)
-    } else if (phoneDigits.length === 10 && phoneDigits.startsWith('9')) {
-      const ruE164 = `7${phoneDigits}`
-      queries.add(`tel:${ruE164}`)
-      queries.add(`tel:+${ruE164}`)
-    }
-  }
-
-  return Array.from(queries).filter(Boolean)
-}
-
 function contactToChat(cont: TinodeContact): Chat {
   const name = contactDisplayName(cont)
   const pub = (cont.public || {}) as Record<string, unknown>
@@ -857,7 +815,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
     let searchError: string | null = null
 
     // Search SALLAM by display name, username, or Sallam-Go number.
-    // A failed SALLAM request must not disable the legacy Tinode search.
     if (readSallamSession()?.accessToken) {
       try {
         const users = await searchSallamUsers(normalizedQuery)
@@ -873,36 +830,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
         }
       } catch (err) {
         searchError = err instanceof Error ? err.message : 'Не удалось выполнить поиск SALLAM.'
-        console.warn('SALLAM user search unavailable; keeping Tinode search active:', err)
+        console.warn('SALLAM user search failed:', err)
       }
     }
 
-    const remoteMatches: Chat[] = []
-    const remoteSeen = new Set<string>()
     const botMatches: Chat[] = []
+    const session = readSallamSession()
 
-    try {
-      const tn = getTinode()
-      const fnd = tn.getFndTopic()
-      if (!fnd.isSubscribed()) {
-        await fnd.subscribe(fnd.startMetaQuery().withSub().build())
-      }
-
-      const fndQueries = buildFndQueries(normalizedQuery)
-      for (const qv of fndQueries) {
-        await fnd.setMeta({ desc: { public: qv } })
-        await (fnd as unknown as { getMeta: (query: unknown) => Promise<unknown> })
-          .getMeta(fnd.startMetaQuery().withSub().build())
-        fnd.contacts((sub: TinodeContact) => {
-          if (!sub.topic || remoteSeen.has(sub.topic)) return
-          remoteSeen.add(sub.topic)
-          remoteMatches.push(contactToChat(sub))
-        })
-      }
-
-      const ownerUserId = tn.getCurrentUserID()
-      if (ownerUserId) {
-        const bots = await listBots(ownerUserId)
+    if (session?.userId) {
+      try {
+        const bots = await listBots(session.userId)
         for (const bot of bots) {
           const existingChat = get().chats.find((chat) => {
             if (bot.tinode_user_id?.trim() && chat.id === bot.tinode_user_id.trim()) return true
@@ -912,14 +849,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
           const chat = botToSearchChat(bot, existingChat?.id)
           if (doesChatMatchQuery(chat, normalizedQuery)) botMatches.push(chat)
         }
+      } catch (err) {
+        console.warn('SALLAM bot search failed:', err)
       }
-    } catch (err) {
-      console.error('Tinode search failed:', err)
     }
 
     const merged = [...localMatches]
     const seen = new Set(localMatches.map((chat) => chat.id))
-    for (const chat of [...sallamMatches, ...remoteMatches]) {
+    for (const chat of sallamMatches) {
       if (!seen.has(chat.id)) {
         merged.push(chat)
         seen.add(chat.id)
