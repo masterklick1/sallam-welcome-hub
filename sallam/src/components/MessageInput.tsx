@@ -280,8 +280,17 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
 
   const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
-    if (!file || !file.type.startsWith('image/')) return
-    void sendMessage('', file)
+    if (!file) return
+    const allowed = file.type.startsWith('image/') || (sallamMode && file.type === 'application/pdf')
+    if (!allowed) {
+      window.alert('Поддерживаются изображения и PDF-файлы.')
+      e.target.value = ''
+      return
+    }
+    void sendMessage('', file).catch((error) => {
+      console.error('Attachment send failed:', error)
+      window.alert(error instanceof Error ? error.message : 'Не удалось отправить файл.')
+    })
     e.target.value = ''
   }
 
@@ -547,7 +556,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
 
       {/* Input row */}
       <div className={`flex items-end gap-2 px-2 py-2 ${sallamMode ? "bg-transparent" : "glass-strong dark:glass-strong-dark border-t border-gray-200/30 dark:border-gray-700/20"}`}>
-        {!sallamMode && <input ref={imageInputRef} type="file" accept="image/*" className="hidden" onChange={handleImageChange} />}
+        <input ref={imageInputRef} type="file" accept={sallamMode ? 'image/jpeg,image/png,image/webp,image/gif,application/pdf' : 'image/*'} className="hidden" onChange={handleImageChange} />
 
         {!sallamMode && <button type="button" onClick={() => setShowEmojiPicker(!showEmojiPicker)}
           className={`w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200 tap-target shadow-sm ${
@@ -558,11 +567,11 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
           <Smile size={22} />
         </button>}
 
-        {!sallamMode && <button type="button" onClick={handlePickImage}
+        <button type="button" onClick={handlePickImage}
           className="w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 text-gray-500 dark:text-gray-300 hover:bg-white dark:hover:bg-surface-dark transition-all duration-200 tap-target shadow-sm"
-          title="Выбрать изображение">
+          title={sallamMode ? 'Прикрепить фото или PDF' : 'Выбрать изображение'}>
           <ImagePlus size={22} />
-        </button>}
+        </button>
 
         {/* Rich text editor */}
         <div className={`relative flex-1 rounded-[24px] px-4 py-2.5 min-h-[46px] flex items-start ${sallamMode ? "bg-slate-100 dark:bg-[#1d2a38] border border-slate-200 dark:border-slate-600/70 shadow-inner" : "bg-white/80 dark:bg-surface-variant-dark/80"}`}>
