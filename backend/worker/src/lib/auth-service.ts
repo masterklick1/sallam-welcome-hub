@@ -156,13 +156,10 @@ export class AuthService {
       });
       if (!old) return null;
 
-      if (old.revokedAt) {
-        await tx.session.updateMany({
-          where: { familyId: old.familyId, revokedAt: null },
-          data: { revokedAt: now },
-        });
-        return null;
-      }
+      // A rotated refresh token can be submitted concurrently by another app tab.
+      // Reject the stale token, but never revoke the successor session family:
+      // doing so would sign out every active tab/device after a harmless race.
+      if (old.revokedAt) return null;
       if (old.expiresAt <= now) return null;
 
       const claimed = await tx.session.updateMany({
