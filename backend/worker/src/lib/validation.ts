@@ -48,7 +48,7 @@ export function validateDeviceInput(input: unknown): ValidationResult<DeviceInpu
   const name = typeof input.name === "string" ? input.name.trim() : undefined;
   const appVersion = typeof input.appVersion === "string" ? input.appVersion.trim() : undefined;
   const issues: ValidationIssue[] = [];
-  if (platform !== "WEB" && platform !== "ANDROID" && platform !== "WINDOWS") issues.push(issue("device.platform", "INVALID_PLATFORM", "Platform must be WEB, ANDROID or WINDOWS."));
+  if (platform !== "WEB" && platform !== "ANDROID" && platform !== "WINDOWS" && platform !== "IOS") issues.push(issue("device.platform", "INVALID_PLATFORM", "Platform must be WEB, ANDROID, WINDOWS or IOS."));
   if (installationId.length < 8 || installationId.length > 128) issues.push(issue("device.installationId", "INVALID_INSTALLATION_ID", "Installation ID must contain 8–128 characters."));
   if (name !== undefined && name.length > 120) issues.push(issue("device.name", "INVALID_DEVICE_NAME", "Device name must not exceed 120 characters."));
   if (appVersion !== undefined && appVersion.length > 40) issues.push(issue("device.appVersion", "INVALID_APP_VERSION", "App version must not exceed 40 characters."));
