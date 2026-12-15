@@ -245,22 +245,39 @@ export class ChatService {
       if (!reply) throw new ApiError(422, "VALIDATION_FAILED", "Reply target is invalid.");
     }
     const kind = ["TEXT", "IMAGE", "VIDEO", "AUDIO", "VOICE", "FILE"].includes(String(value.kind)) ? value.kind as "TEXT" | "IMAGE" | "VIDEO" | "AUDIO" | "VOICE" | "FILE" : "TEXT";
-    const created = await this.db.$transaction(async (tx) => {
-      const message = await tx.message.create({
-        data: { conversationId, senderId: this.userId, clientMessageId, kind, ...(text ? { text } : {}), ...(replyToId ? { replyToId } : {}) },
+    try {
+      const created = await this.db.$transaction(async (tx) => {
+        const message = await tx.message.create({
+          data: { conversationId, senderId: this.userId, clientMessageId, kind, ...(text ? { text } : {}), ...(replyToId ? { replyToId } : {}) },
+          select: { id: true, conversationId: true, senderId: true, kind: true, text: true, createdAt: true },
+        });
+        const members = await tx.conversationMember.findMany({
+          where: { conversationId, leftAt: null, userId: { not: this.userId } }, select: { userId: true },
+        });
+        if (members.length) await tx.messageReceipt.createMany({
+          data: members.map((member) => ({ messageId: message.id, userId: member.userId, status: "SENT" })),
+          skipDuplicates: true,
+        });
+        await tx.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: message.createdAt } });
+        return message;
+      });
+      return { ...created, duplicate: false };
+    } catch (error) {
+      // Two retries can race past the initial lookup. The unique sender/client
+      // ID constraint is the final idempotency gate; return the committed row.
+      const isUniqueConflict = typeof error === "object" && error !== null &&
+        "code" in error && (error as { code?: unknown }).code === "P2002";
+      if (!isUniqueConflict) throw error;
+      const duplicate = await this.db.message.findUnique({
+        where: { senderId_clientMessageId: { senderId: this.userId, clientMessageId } },
         select: { id: true, conversationId: true, senderId: true, kind: true, text: true, createdAt: true },
       });
-      const members = await tx.conversationMember.findMany({
-        where: { conversationId, leftAt: null, userId: { not: this.userId } }, select: { userId: true },
-      });
-      if (members.length) await tx.messageReceipt.createMany({
-        data: members.map((member) => ({ messageId: message.id, userId: member.userId, status: "SENT" })),
-        skipDuplicates: true,
-      });
-      await tx.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: message.createdAt } });
-      return message;
-    });
-    return { ...created, duplicate: false };
+      if (!duplicate) throw error;
+      if (duplicate.conversationId !== conversationId) {
+        throw new ApiError(409, "CONFLICT", "This message ID was already used in another conversation.");
+      }
+      return { ...duplicate, duplicate: true };
+    }
   }
 
   async markRead(value: unknown) {
