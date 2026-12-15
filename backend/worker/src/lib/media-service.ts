@@ -88,13 +88,16 @@ export class MediaService {
     });
     let attachment;
     try {
-      attachment = await this.db.attachment.create({
-        data: { messageId, storageKey: finalKey, fileName, mimeType, sizeBytes: BigInt(sizeBytes) },
-        select: { id: true, fileName: true, mimeType: true, sizeBytes: true },
-      });
-      await this.db.message.update({
-        where: { id: messageId },
-        data: { kind: mimeType.startsWith("image/") ? "IMAGE" : "FILE" },
+      attachment = await this.db.$transaction(async (tx) => {
+        const created = await tx.attachment.create({
+          data: { messageId, storageKey: finalKey, fileName, mimeType, sizeBytes: BigInt(sizeBytes) },
+          select: { id: true, fileName: true, mimeType: true, sizeBytes: true },
+        });
+        await tx.message.update({
+          where: { id: messageId },
+          data: { kind: mimeType.startsWith("image/") ? "IMAGE" : "FILE" },
+        });
+        return created;
       });
     } catch (error) {
       await this.bucket.delete(finalKey);
