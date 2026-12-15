@@ -276,6 +276,10 @@ export class ChatService {
       take: 50,
       include: {
         sender: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } },
+        replyTo: { select: {
+          id: true, conversationId: true, senderId: true, kind: true, text: true, deletedAt: true,
+          sender: { select: { id: true, username: true, displayName: true } },
+        } },
         attachments: { select: { id: true, storageKey: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
         receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
       },
@@ -325,6 +329,10 @@ export class ChatService {
       take: 101,
       include: {
         sender: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } },
+        replyTo: { select: {
+          id: true, conversationId: true, senderId: true, kind: true, text: true, deletedAt: true,
+          sender: { select: { id: true, username: true, displayName: true } },
+        } },
         attachments: { select: { id: true, storageKey: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
         receipts: { where: { userId: this.userId }, select: { status: true, deliveredAt: true, readAt: true } },
       },
