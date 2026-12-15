@@ -63,16 +63,17 @@ describe("SALLAM private media", () => {
       sizeBytes: 9n,
     };
     const create = vi.fn().mockResolvedValue(created);
+    const updateMessage = vi.fn().mockResolvedValue({});
     const db = {
       message: {
         findFirst: vi.fn().mockResolvedValue({ id: "00000000-0000-4000-8000-000000000003", conversationId: "conversation-1" }),
-        update: vi.fn().mockResolvedValue({}),
+        update: updateMessage,
       },
       conversationMember: { findFirst: vi.fn().mockResolvedValue({ id: "membership" }) },
       attachment: { findUnique: vi.fn().mockResolvedValue(null), create },
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
         attachment: { create },
-        message: { update: db.message.update },
+        message: { update: updateMessage },
       })),
     };
     const service = new MediaService(db as never, bucket, "user-1");
