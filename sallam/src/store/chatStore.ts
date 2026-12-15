@@ -829,7 +829,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
             login: user.username,
             sallamGoNumber: user.sallamGoNumber,
             description: user.bio || undefined,
-            avatar: user.avatarKey || undefined,
             isGroup: false,
           })
         }
