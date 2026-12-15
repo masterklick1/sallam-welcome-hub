@@ -1,6 +1,7 @@
 ﻿import { useEffect, useState, useRef } from 'react'
 import { useChatStore } from '@/store/chatStore'
 import { draftyToMarkdown } from '@/lib/tinode-client'
+import { setSallamTyping } from '@/lib/sallam-api'
 import { Send, Smile, Mic, ImagePlus, X, Bold, Italic, Strikethrough, Code, Link } from 'lucide-react'
 import EmojiStickerPicker from './EmojiStickerPicker'
 
@@ -158,7 +159,9 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
   // в”Ђв”Ђ Helpers в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
   const checkEmpty = () => {
-    setIsEmpty(!(editorRef.current?.textContent?.trim()))
+    const hasText = !!editorRef.current?.textContent?.trim()
+    setIsEmpty(!hasText)
+    if (sallamMode && activeChatId) void setSallamTyping(activeChatId, hasText).catch(() => {})
   }
 
   const clearEditor = () => {
@@ -199,6 +202,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
     if (!text) return
 
     setIsSending(true)
+    if (sallamMode && activeChatId) void setSallamTyping(activeChatId, false).catch(() => {})
     try {
       if (editingMessageId) {
         await editMessage(editingMessageId, text, drafty)
@@ -524,6 +528,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
             onKeyDown={handleKeyDown}
             onFocus={() => setIsFocused(true)}
             onBlur={(e) => {
+              if (sallamMode && activeChatId) void setSallamTyping(activeChatId, false).catch(() => {})
               const next = e.relatedTarget as Node | null
               if (next && containerRef.current?.contains(next)) return
               setTimeout(() => {
