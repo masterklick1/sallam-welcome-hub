@@ -7,7 +7,7 @@ import {
   verifyAccessToken,
   verifyPassword,
 } from "./auth-crypto";
-import { validateDeviceInput } from "./validation";
+import { normalizeSallamGoLoginNumber, validateDeviceInput } from "./validation";
 
 const ACCESS_TTL_SECONDS = 15 * 60;
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -84,12 +84,14 @@ export class AuthService {
   async login(value: unknown) {
     const input = parseLoginInput(value);
     const identifier = normalizeIdentifier(input.identifier);
+    const sallamGoNumber = normalizeSallamGoLoginNumber(input.identifier);
     const user = await this.prisma.user.findFirst({
       where: {
         OR: [
           { username: identifier },
           { email: identifier },
           { phone: input.identifier.trim(), phoneVerifiedAt: { not: null } },
+          ...(sallamGoNumber ? [{ sallamGoNumber }] : []),
         ],
       },
       select: {
@@ -103,7 +105,7 @@ export class AuthService {
 
     if (!user || !user.isActive || !user.emailVerifiedAt ||
         !(await verifyPassword(input.password, user.passwordHash))) {
-      throw new ApiError(401, "INVALID_CREDENTIALS", "Username, email, verified phone or password is incorrect.");
+      throw new ApiError(401, "INVALID_CREDENTIALS", "Username, email, verified phone, SALLAM-GO number or password is incorrect.");
     }
 
     const deviceInput = input.device as {

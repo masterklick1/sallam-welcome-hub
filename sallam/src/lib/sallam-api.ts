@@ -101,7 +101,7 @@ function requireAccessToken(): string {
 }
 
 export function startRegistration(input: {
-  email: string; password: string;
+  email: string; password: string; username: string; displayName: string;
 }): Promise<RegistrationStart> {
   return request('/api/v1/auth/register/start', input);
 }

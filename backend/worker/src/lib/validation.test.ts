@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { parseJsonBody, validateDeviceInput, validateRegistrationInput } from "./validation";
+import { normalizeSallamGoLoginNumber, parseJsonBody, validateDeviceInput, validateRegistrationInput } from "./validation";
 
 describe("SALLAM request validation", () => {
+  it("normalizes only complete SALLAM-GO numbers for login", () => {
+    expect(normalizeSallamGoLoginNumber("+999100000000")).toBe("+999100000000");
+    expect(normalizeSallamGoLoginNumber("999 100 000 000")).toBe("+999100000000");
+    expect(normalizeSallamGoLoginNumber("10000000")).toBeNull();
+    expect(normalizeSallamGoLoginNumber("+992900000000")).toBeNull();
+  });
+
   it("normalizes valid registration identifiers without changing the password", () => {
     const result = validateRegistrationInput({
       username: "  Master_01 ",
