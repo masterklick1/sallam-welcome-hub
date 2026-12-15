@@ -2,6 +2,7 @@ import type { PrismaClient } from "../generated/prisma/client";
 import type { ChallengeVerificationResult, PendingRegistrationRecord, RegistrationChallengeRecord, RegistrationRepository } from "./registration-service";
 
 type VerificationInput = { registrationId: string; challengeId: string; channel: "EMAIL" | "SMS"; candidateMac: string; now: Date };
+const TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 20_000 } as const;
 
 export class PrismaRegistrationRepository implements RegistrationRepository {
   constructor(private readonly prisma: PrismaClient) {}
@@ -13,31 +14,34 @@ export class PrismaRegistrationRepository implements RegistrationRepository {
     registrationExpiresAt: Date;
     challenges: RegistrationChallengeRecord[];
   }): Promise<PendingRegistrationRecord> {
-    return this.prisma.$transaction(async (tx) => {
-      await tx.registrationAttempt.create({
-        data: {
-          id: input.registrationId,
-          username: input.registration.username,
-          displayName: input.registration.displayName,
-          email: input.registration.email,
-          // The legacy column is non-null; empty means no phone supplied. User.phone remains NULL.
-          phone: input.registration.phone ?? "",
-          passwordHash: input.passwordHash,
-          expiresAt: input.registrationExpiresAt,
-          challenges: { create: input.challenges.map((challenge) => ({
-            id: challenge.id, target: challenge.target, channel: challenge.channel, purpose: challenge.purpose,
-            codeMac: challenge.codeMac, expiresAt: challenge.expiresAt,
-          })) },
-        },
-      });
-      const email = input.challenges.find((item) => item.channel === "EMAIL");
-      if (!email) throw new Error("Email registration challenge is required.");
-      return { id: input.registrationId, expiresAt: input.registrationExpiresAt, emailChallengeId: email.id };
+    // Validate before writing so a malformed request cannot leave an orphan attempt.
+    const email = input.challenges.find((item) => item.channel === "EMAIL");
+    if (!email) throw new Error("Email registration challenge is required.");
+
+    // Prisma nested create is one atomic database operation. An interactive
+    // transaction here added a transaction handshake without providing any
+    // additional atomicity and was the source of register/start 500s.
+    await this.prisma.registrationAttempt.create({
+      data: {
+        id: input.registrationId,
+        username: input.registration.username,
+        displayName: input.registration.displayName,
+        email: input.registration.email,
+        // The legacy column is non-null; empty means no phone supplied. User.phone remains NULL.
+        phone: input.registration.phone ?? "",
+        passwordHash: input.passwordHash,
+        expiresAt: input.registrationExpiresAt,
+        challenges: { create: input.challenges.map((challenge) => ({
+          id: challenge.id, target: challenge.target, channel: challenge.channel, purpose: challenge.purpose,
+          codeMac: challenge.codeMac, expiresAt: challenge.expiresAt,
+        })) },
+      },
     });
+    return { id: input.registrationId, expiresAt: input.registrationExpiresAt, emailChallengeId: email.id };
   }
 
   async verifyChallenge(input: VerificationInput): Promise<{
-    result: ChallengeVerificationResult; emailVerified?: boolean; phoneVerified?: boolean; accountCreated?: boolean; userId?: string;
+    result: ChallengeVerificationResult; emailVerified?: boolean; phoneVerified?: boolean; accountCreated?: boolean; userId?: string; sallamGoNumber?: string;
   }> {
     return this.prisma.$transaction(async (tx) => {
       const attempt = await tx.registrationAttempt.findUnique({
@@ -102,13 +106,13 @@ export class PrismaRegistrationRepository implements RegistrationRepository {
         select: { id: true, sallamGoNumber: true },
       });
       return { result: "VERIFIED" as const, emailVerified: true, phoneVerified: false, accountCreated: true, userId: user.id, sallamGoNumber: user.sallamGoNumber };
-    });
+    }, TRANSACTION_OPTIONS);
   }
 
   async invalidateRegistration(registrationId: string, invalidatedAt: Date): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       await tx.registrationAttempt.updateMany({ where: { id: registrationId, completedAt: null }, data: { expiresAt: invalidatedAt } });
       await tx.verificationChallenge.updateMany({ where: { registrationId, consumedAt: null }, data: { consumedAt: invalidatedAt } });
-    });
+    }, TRANSACTION_OPTIONS);
   }
 }
