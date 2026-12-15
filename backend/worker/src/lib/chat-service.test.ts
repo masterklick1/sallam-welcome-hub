@@ -115,3 +115,47 @@ describe("ChatService block enforcement", () => {
     expect(messageFindUnique).not.toHaveBeenCalled();
   });
 });
+
+
+describe("ChatService direct conversation concurrency", () => {
+  it("takes a pair-scoped advisory lock before checking or creating a direct chat", async () => {
+    const queryRaw = vi.fn().mockResolvedValue([]);
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const create = vi.fn().mockResolvedValue({ id: "new-conversation" });
+    const tx = { $queryRaw: queryRaw, conversation: { findFirst, create } };
+    const transaction = vi.fn(async (callback: (value: typeof tx) => unknown) => callback(tx));
+    const db = {
+      user: { findFirst: vi.fn().mockResolvedValue({ id: "peer-user" }) },
+      userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
+      $transaction: transaction,
+    };
+    const service = new ChatService(db as never, "current-user");
+
+    await expect(service.createDirectConversation({ userId: "peer-user" }))
+      .resolves.toEqual({ id: "new-conversation", created: true });
+
+    expect(transaction).toHaveBeenCalledOnce();
+    expect(queryRaw).toHaveBeenCalledOnce();
+    expect(findFirst).toHaveBeenCalledOnce();
+    expect(create).toHaveBeenCalledOnce();
+  });
+
+  it("reuses an existing direct chat while holding the pair lock", async () => {
+    const queryRaw = vi.fn().mockResolvedValue([]);
+    const findFirst = vi.fn().mockResolvedValue({ id: "existing-conversation" });
+    const create = vi.fn();
+    const tx = { $queryRaw: queryRaw, conversation: { findFirst, create } };
+    const db = {
+      user: { findFirst: vi.fn().mockResolvedValue({ id: "peer-user" }) },
+      userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
+      $transaction: vi.fn(async (callback: (value: typeof tx) => unknown) => callback(tx)),
+    };
+    const service = new ChatService(db as never, "current-user");
+
+    await expect(service.createDirectConversation({ userId: "peer-user" }))
+      .resolves.toEqual({ id: "existing-conversation", created: false });
+
+    expect(queryRaw).toHaveBeenCalledOnce();
+    expect(create).not.toHaveBeenCalled();
+  });
+});
