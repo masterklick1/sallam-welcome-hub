@@ -6,6 +6,7 @@ type Props = { onBack: () => void };
 export default function ForgotPassword({ onBack }: Props) {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
+  const [challengeId, setChallengeId] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [step, setStep] = useState<'email' | 'code' | 'done'>('email');
@@ -16,7 +17,8 @@ export default function ForgotPassword({ onBack }: Props) {
   const submitEmail = async (e: FormEvent) => {
     e.preventDefault(); setBusy(true); setError('');
     try {
-      await requestPasswordReset(email.trim());
+      const result = await requestPasswordReset(email.trim());
+      setChallengeId(result.challengeId);
       setStep('code');
       setNotice('Если аккаунт с таким email существует, код отправлен. Проверьте также папку «Спам».');
     } catch (err) { setError(err instanceof Error ? err.message : 'Не удалось отправить код'); }
@@ -28,7 +30,7 @@ export default function ForgotPassword({ onBack }: Props) {
     if (password !== confirm) { setError('Пароли не совпадают.'); return; }
     setBusy(true);
     try {
-      await confirmPasswordReset({ email: email.trim(), code, password });
+      await confirmPasswordReset({ email: email.trim(), challengeId, code, password });
       setStep('done');
     } catch (err) { setError(err instanceof Error ? err.message : 'Не удалось изменить пароль'); }
     finally { setBusy(false); }
