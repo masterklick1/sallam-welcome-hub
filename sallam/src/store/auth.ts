@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { normalizeEmail } from '@/lib/phone-utils'
 import {
   clearSallamSession, loginWithSallam, logoutSallam, readSallamSession,
-  refreshSallamSession, saveSallamSession, startRegistration, verifyRegistration,
+  refreshSallamSession, saveSallamSession, startRegistration, verifyRegistration, getMySallamProfile,
 } from '@/lib/sallam-api'
 import { useChatStore } from './chatStore'
 
@@ -11,6 +11,7 @@ interface AuthState {
   userId: string | null
   displayName: string | null
   avatar: string | null
+  sallamGoNumber: string | null
   isLoading: boolean
   error: string | null
   emailForVerification: string | null
@@ -28,6 +29,7 @@ interface AuthState {
   logout: () => Promise<void>
   deleteAccount: () => Promise<void>
   tryAutoLogin: () => Promise<void>
+  loadProfile: () => Promise<void>
 }
 
 function authenticated(userId: string, displayName: string | null) {
@@ -44,6 +46,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   userId: null,
   displayName: null,
   avatar: null,
+  sallamGoNumber: null,
   isLoading: false,
   error: null,
   emailForVerification: null,
@@ -54,12 +57,22 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   challengeId: null,
   verificationStep: 'none',
 
+  loadProfile: async () => {
+    try {
+      const profile = await getMySallamProfile()
+      set({ displayName: profile.displayName, sallamGoNumber: profile.sallamGoNumber })
+    } catch (error) {
+      console.warn('Could not load SALLAM profile details:', error)
+    }
+  },
+
   login: async (identifier, password) => {
     set({ isLoading: true, error: null })
     try {
       const tokens = await loginWithSallam(identifier.trim(), password)
       saveSallamSession(tokens)
       authenticated(tokens.userId, identifier.trim())
+      void get().loadProfile()
     } catch (error) {
       set({ isLoading: false, error: error instanceof Error ? error.message : 'Ошибка входа' })
     }
@@ -104,6 +117,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const tokens = await loginWithSallam(loginForVerification, passwordForVerification)
       saveSallamSession(tokens)
       authenticated(tokens.userId, displayNameForVerification)
+      void get().loadProfile()
     } catch (error) {
       set({ isLoading: false, error: error instanceof Error ? error.message : 'Не удалось подтвердить email' })
     }
@@ -115,7 +129,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     useChatStore.getState().cleanup()
     clearSallamSession()
     set({
-      isAuthenticated: false, userId: null, displayName: null, avatar: null,
+      isAuthenticated: false, userId: null, displayName: null, avatar: null, sallamGoNumber: null,
       isLoading: false, error: null, emailForVerification: null, loginForVerification: null,
       passwordForVerification: null, displayNameForVerification: null, registrationId: null, challengeId: null, verificationStep: 'none',
     })
@@ -135,8 +149,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         const tokens = await refreshSallamSession(session.refreshToken)
         saveSallamSession(tokens)
         authenticated(tokens.userId, session.userId)
+        void get().loadProfile()
       } else {
         authenticated(session.userId, session.userId)
+        void get().loadProfile()
       }
     } catch {
       clearSallamSession()
