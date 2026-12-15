@@ -9,7 +9,7 @@ function fakeBucket() {
       if (value instanceof Uint8Array) bytes = value;
       else if (value instanceof ArrayBuffer) bytes = new Uint8Array(value);
       else bytes = new Uint8Array();
-      objects.set(key, { bytes, customMetadata: options?.customMetadata || {}, httpMetadata: options?.httpMetadata });
+      objects.set(key, { bytes, customMetadata: options?.customMetadata || {}, ...(options?.httpMetadata ? { httpMetadata: options.httpMetadata } : {}) });
       return {} as R2Object;
     }),
     head: vi.fn(async (key: string) => {
@@ -19,7 +19,7 @@ function fakeBucket() {
     get: vi.fn(async (key: string) => {
       const item = objects.get(key);
       if (!item) return null;
-      return { size: item.bytes.length, body: new Blob([item.bytes]).stream(), customMetadata: item.customMetadata } as R2ObjectBody;
+      return { size: item.bytes.length, body: new Blob([Uint8Array.from(item.bytes).buffer as ArrayBuffer]).stream(), customMetadata: item.customMetadata } as R2ObjectBody;
     }),
     delete: vi.fn(async (key: string) => { objects.delete(key); }),
   };
