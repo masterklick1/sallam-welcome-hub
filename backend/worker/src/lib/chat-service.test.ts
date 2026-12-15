@@ -41,6 +41,20 @@ describe("ChatService block enforcement", () => {
     ]);
   });
 
+
+  it("matches SALLAM numbers when the user omits the leading plus sign", async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const db = { user: { findMany } };
+    const service = new ChatService(db as never, "current-user");
+
+    await service.searchUsers("999 100 000 000");
+
+    const where = findMany.mock.calls[0]![0].where;
+    expect(where.OR).toContainEqual({
+      sallamGoNumber: { contains: "+999100000000", mode: "insensitive" },
+    });
+  });
+
   it("hides contacts when either participant has blocked the other", async () => {
     const findMany = vi.fn().mockResolvedValue([]);
     const db = { contact: { findMany } };
