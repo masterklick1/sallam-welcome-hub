@@ -287,7 +287,7 @@ export class ChatService {
     return rows.reverse().map((message) => ({
       ...message,
       replyTo: message.replyTo?.conversationId === conversationId ? message.replyTo : null,
-      attachments: message.attachments.map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
+      attachments: (message.attachments ?? []).map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
     }));
   }
 
@@ -346,7 +346,7 @@ export class ChatService {
     const safeMessages = messages.map((message) => ({
       ...message,
       replyTo: message.replyTo?.conversationId === conversationId ? message.replyTo : null,
-      attachments: message.attachments.map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
+      attachments: (message.attachments ?? []).map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
     }));
     const last = messages[messages.length - 1];
     // Receipt state changes independently of message creation, so return a
