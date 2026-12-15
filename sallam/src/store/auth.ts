@@ -37,7 +37,7 @@ interface AuthState {
 function authenticated(userId: string, displayName: string | null) {
   useChatStore.getState().cleanup()
   useAuthStore.setState({
-    isAuthenticated: true, userId, displayName, isLoading: false, error: null,
+    isAuthenticated: true, userId, displayName, username: null, isLoading: false, error: null,
     emailForVerification: null, loginForVerification: null, passwordForVerification: null,
     registrationId: null, challengeId: null, displayNameForVerification: null, verificationStep: 'verified',
   })
@@ -47,6 +47,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isAuthenticated: false,
   userId: null,
   displayName: null,
+  username: null,
   avatar: null,
   sallamGoNumber: null,
   isLoading: false,
@@ -93,7 +94,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         emailForVerification: normalizedEmail,
         loginForVerification: normalizedEmail,
         passwordForVerification: password,
-        displayNameForVerification: null,
+        displayNameForVerification: normalizedDisplayName,
+        usernameForVerification: normalizedUsername,
         registrationId: result.registrationId,
         challengeId: result.emailChallengeId,
         verificationStep: 'email-sent',
@@ -103,8 +105,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  registerWithProfile: async (_login, password, email) => {
-    await get().sendRegistrationEmail(email, password)
+  registerWithProfile: async (login, password, email, _phone, displayName) => {
+    await get().sendRegistrationEmail(email, password, login, displayName)
   },
 
   verifyRegistrationEmail: async (code) => {
