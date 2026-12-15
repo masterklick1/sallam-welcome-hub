@@ -56,21 +56,38 @@ describe("SALLAM Worker foundation", () => {
     expect(body.error.code).toBe("NOT_IMPLEMENTED");
   });
 
-  it("adds CORS only for configured origins", async () => {
-    const allowed = await worker.fetch(
-      new Request("https://api.example.test/health", {
-        headers: { origin: "http://localhost:5173" },
-      }),
-      env,
-    );
-    const denied = await worker.fetch(
-      new Request("https://api.example.test/health", {
-        headers: { origin: "https://evil.example" },
-      }),
-      env,
-    );
+  it("allows configured origins, Lovable preview subdomains, and localhost dev ports", async () => {
+    const origins = [
+      "http://localhost:5173",
+      "http://localhost:4173",
+      "https://sallam-go.lovable.app",
+      "https://preview-branch.lovable.app",
+      "https://feature--sallam-go.lovable.app",
+    ];
+    for (const origin of origins) {
+      const response = await worker.fetch(
+        new Request("https://api.example.test/health", { headers: { origin } }),
+        env,
+      );
+      expect(response.headers.get("access-control-allow-origin")).toBe(origin);
+    }
+  });
 
-    expect(allowed.headers.get("access-control-allow-origin")).toBe("http://localhost:5173");
-    expect(denied.headers.get("access-control-allow-origin")).toBeNull();
+  it("does not reflect deceptive or unrelated origins", async () => {
+    const origins = [
+      "https://evil.example",
+      "https://lovable.app.evil.example",
+      "https://notlovable.app",
+      "https://evil-lovable.app",
+      "http://localhost.evil.example:5173",
+      "https://localhost:5173",
+    ];
+    for (const origin of origins) {
+      const response = await worker.fetch(
+        new Request("https://api.example.test/health", { headers: { origin } }),
+        env,
+      );
+      expect(response.headers.get("access-control-allow-origin")).toBeNull();
+    }
   });
 });
