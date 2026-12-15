@@ -56,10 +56,41 @@ function installationId(): string {
   return value;
 }
 
-async function request<T>(path: string, body: unknown, accessToken?: string): Promise<T> {
-  let response: Response;
+export class SallamApiError extends Error {
+  constructor(message: string, readonly status: number, readonly code?: string) {
+    super(message);
+    this.name = 'SallamApiError';
+  }
+}
+
+let refreshInFlight: Promise<AuthTokens> | null = null;
+
+async function refreshAndPersist(refreshToken: string): Promise<AuthTokens> {
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      const tokens = await request<AuthTokens>('/api/v1/auth/refresh', { refreshToken });
+      saveSallamSession(tokens);
+      return tokens;
+    })().finally(() => { refreshInFlight = null; });
+  }
+  return refreshInFlight;
+}
+
+async function parseResponse<T>(response: Response): Promise<T> {
+  const payload = await response.json().catch(() => null) as ApiEnvelope<T> | null;
+  if (!response.ok || !payload?.success || payload.data === null) {
+    throw new SallamApiError(
+      payload?.error?.message || `Ошибка сервера SALLAM (${response.status})`,
+      response.status,
+      payload?.error?.code,
+    );
+  }
+  return payload.data;
+}
+
+async function sendPost<T>(path: string, body: unknown, accessToken?: string): Promise<Response> {
   try {
-    response = await fetch(`${API_BASE}${path}`, {
+    return await fetch(`${API_BASE}${path}`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -70,28 +101,45 @@ async function request<T>(path: string, body: unknown, accessToken?: string): Pr
   } catch {
     throw new Error('Не удалось связаться с сервером SALLAM. Проверьте подключение к интернету.');
   }
-  const payload = await response.json().catch(() => null) as ApiEnvelope<T> | null;
-  if (!response.ok || !payload?.success || payload.data === null) {
-    throw new Error(payload?.error?.message || `Ошибка сервера SALLAM (${response.status})`);
+}
+
+async function request<T>(path: string, body: unknown, accessToken?: string): Promise<T> {
+  const response = await sendPost<T>(path, body, accessToken);
+  if (response.status === 401 && accessToken) {
+    const session = readSallamSession();
+    if (!session?.refreshToken) throw new SallamApiError('Сессия SALLAM не найдена.', 401, 'INVALID_REFRESH_TOKEN');
+    try {
+      const tokens = await refreshAndPersist(session.refreshToken);
+      return parseResponse<T>(await sendPost<T>(path, body, tokens.accessToken));
+    } catch (error) {
+      if (error instanceof SallamApiError && error.code === 'INVALID_REFRESH_TOKEN') clearSallamSession();
+      throw error;
+    }
   }
-  return payload.data;
+  return parseResponse<T>(response);
 }
 
 async function get<T>(path: string, accessToken: string): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(`${API_BASE}${path}`, {
-      method: 'GET',
-      headers: { authorization: `Bearer ${accessToken}` },
-    });
-  } catch {
-    throw new Error('Не удалось связаться с сервером SALLAM. Проверьте подключение к интернету.');
+  const send = async (token: string) => {
+    try {
+      return await fetch(`${API_BASE}${path}`, { method: 'GET', headers: { authorization: `Bearer ${token}` } });
+    } catch {
+      throw new Error('Не удалось связаться с сервером SALLAM. Проверьте подключение к интернету.');
+    }
+  };
+  const response = await send(accessToken);
+  if (response.status === 401) {
+    const session = readSallamSession();
+    if (!session?.refreshToken) throw new SallamApiError('Сессия SALLAM не найдена.', 401, 'INVALID_REFRESH_TOKEN');
+    try {
+      const tokens = await refreshAndPersist(session.refreshToken);
+      return parseResponse<T>(await send(tokens.accessToken));
+    } catch (error) {
+      if (error instanceof SallamApiError && error.code === 'INVALID_REFRESH_TOKEN') clearSallamSession();
+      throw error;
+    }
   }
-  const payload = await response.json().catch(() => null) as ApiEnvelope<T> | null;
-  if (!response.ok || !payload?.success || payload.data === null) {
-    throw new Error(payload?.error?.message || `Ошибка сервера SALLAM (${response.status})`);
-  }
-  return payload.data;
+  return parseResponse<T>(response);
 }
 
 function requireAccessToken(): string {
@@ -125,7 +173,7 @@ export function loginWithSallam(identifier: string, password: string): Promise<A
 }
 
 export function refreshSallamSession(refreshToken: string): Promise<AuthTokens> {
-  return request('/api/v1/auth/refresh', { refreshToken });
+  return refreshAndPersist(refreshToken);
 }
 
 export async function logoutSallam(accessToken: string): Promise<void> {
