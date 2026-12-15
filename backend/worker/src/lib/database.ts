@@ -10,6 +10,14 @@ export function createDatabase(env: DatabaseEnv): PrismaClient {
     throw new Error("DATABASE_URL is not configured.");
   }
 
-  const adapter = new PrismaPg({ connectionString: env.DATABASE_URL });
+  // Keep each Worker isolate's PostgreSQL pool small and bound connection
+  // acquisition time. The previous pg default (10 connections per isolate)
+  // multiplied rapidly under concurrent edge invocations.
+  const adapter = new PrismaPg({
+    connectionString: env.DATABASE_URL,
+    max: 1,
+    connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: 5_000,
+  });
   return new PrismaClient({ adapter });
 }
