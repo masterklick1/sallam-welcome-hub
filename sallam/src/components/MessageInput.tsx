@@ -142,6 +142,9 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
   const linkInputRef  = useRef<HTMLInputElement>(null)
   const containerRef  = useRef<HTMLDivElement>(null)
   const savedRangeRef = useRef<Range | null>(null)
+  const typingTimeoutRef = useRef<number | null>(null)
+  const typingActiveRef = useRef(false)
+  const lastTypingSentAtRef = useRef(0)
 
   const {
     sendMessage, replyToMessage, editMessage,
@@ -158,10 +161,60 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
 
   // в”Ђв”Ђ Helpers в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
+  const stopSallamTyping = () => {
+    if (typingTimeoutRef.current !== null) {
+      window.clearTimeout(typingTimeoutRef.current)
+      typingTimeoutRef.current = null
+    }
+    if (typingActiveRef.current && activeChatId) {
+      typingActiveRef.current = false
+      lastTypingSentAtRef.current = 0
+      void setSallamTyping(activeChatId, false).catch(() => {})
+    }
+  }
+
+  const updateSallamTyping = (hasText: boolean) => {
+    if (!sallamMode || !activeChatId) return
+    if (!hasText) {
+      stopSallamTyping()
+      return
+    }
+
+    const now = Date.now()
+    // Refresh the 7-second server TTL at most once every 3 seconds,
+    // instead of writing to PostgreSQL for every keystroke.
+    if (!typingActiveRef.current || now - lastTypingSentAtRef.current >= 3000) {
+      typingActiveRef.current = true
+      lastTypingSentAtRef.current = now
+      void setSallamTyping(activeChatId, true).catch(() => {})
+    }
+
+    if (typingTimeoutRef.current !== null) window.clearTimeout(typingTimeoutRef.current)
+    typingTimeoutRef.current = window.setTimeout(() => {
+      typingTimeoutRef.current = null
+      if (typingActiveRef.current) {
+        typingActiveRef.current = false
+        lastTypingSentAtRef.current = 0
+        void setSallamTyping(activeChatId, false).catch(() => {})
+      }
+    }, 4000)
+  }
+
+  useEffect(() => {
+    return () => {
+      if (typingTimeoutRef.current !== null) window.clearTimeout(typingTimeoutRef.current)
+      if (typingActiveRef.current && activeChatId) {
+        void setSallamTyping(activeChatId, false).catch(() => {})
+      }
+      typingActiveRef.current = false
+      lastTypingSentAtRef.current = 0
+    }
+  }, [activeChatId, sallamMode])
+
   const checkEmpty = () => {
     const hasText = !!editorRef.current?.textContent?.trim()
     setIsEmpty(!hasText)
-    if (sallamMode && activeChatId) void setSallamTyping(activeChatId, hasText).catch(() => {})
+    updateSallamTyping(hasText)
   }
 
   const clearEditor = () => {
@@ -202,7 +255,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
     if (!text) return
 
     setIsSending(true)
-    if (sallamMode && activeChatId) void setSallamTyping(activeChatId, false).catch(() => {})
+    if (sallamMode) stopSallamTyping()
     try {
       if (editingMessageId) {
         await editMessage(editingMessageId, text, drafty)
