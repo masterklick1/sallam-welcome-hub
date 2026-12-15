@@ -358,6 +358,7 @@ interface ChatState {
   activeChatId: string | null
   searchQuery: string
   searchResults: Chat[]
+  searchError: string | null
   isSearching: boolean
   darkMode: boolean
   emojiStyle: 'classic' | 'minimal'
@@ -481,6 +482,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   activeChatId: null,
   searchQuery: '',
   searchResults: [],
+  searchError: null,
   isSearching: false,
   darkMode: false,
   emojiStyle: 'classic',
@@ -802,6 +804,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   setSearchQuery: (query) => set({
     searchQuery: query,
+    searchError: null,
     ...(query.trim() ? {} : { searchResults: [], isSearching: false }),
   }),
 
@@ -812,7 +815,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       return
     }
 
-    set({ isSearching: true })
+    set({ isSearching: true, searchError: null })
     const q = normalizedQuery.toLowerCase()
     const localMatches = get().chats.filter((chat) => doesChatMatchQuery(chat, q))
     const sallamMatches: Chat[] = []
@@ -833,7 +836,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
           })
         }
       } catch (err) {
+        const message = err instanceof Error ? err.message : 'Не удалось выполнить поиск SALLAM.'
         console.warn('SALLAM user search unavailable; keeping Tinode search active:', err)
+        set({ searchError: message })
       }
     }
 
