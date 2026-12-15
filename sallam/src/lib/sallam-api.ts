@@ -198,3 +198,11 @@ export function markSallamConversationRead(conversationId: string): Promise<{ co
 export function getMySallamProfile(): Promise<SallamUser> {
   return get('/api/v1/users/me', requireAccessToken());
 }
+
+export function requestPasswordReset(email: string): Promise<{ accepted: boolean; message: string }> {
+  return request('/api/v1/auth/password-reset/request', { email });
+}
+
+export function confirmPasswordReset(input: { email: string; code: string; password: string }): Promise<{ passwordUpdated: boolean; sessionsRevoked: boolean }> {
+  return request('/api/v1/auth/password-reset/confirm', input);
+}
