@@ -45,7 +45,23 @@ function corsHeaders(request: Request, env: Env): Headers {
     "access-control-max-age": "86400",
     vary: "Origin",
   });
-  if (origin && allowed.has(origin)) headers.set("access-control-allow-origin", origin);
+  let previewOrLocalOrigin = false;
+  if (origin) {
+    try {
+      const parsed = new URL(origin);
+      const isLovablePreview =
+        parsed.protocol === "https:" &&
+        (parsed.hostname === "lovable.app" || parsed.hostname.endsWith(".lovable.app"));
+      const isLocalDevelopment =
+        parsed.protocol === "http:" && parsed.hostname === "localhost";
+      previewOrLocalOrigin = isLovablePreview || isLocalDevelopment;
+    } catch {
+      // Invalid Origin values are never reflected into CORS headers.
+    }
+  }
+  if (origin && (allowed.has(origin) || previewOrLocalOrigin)) {
+    headers.set("access-control-allow-origin", origin);
+  }
   return headers;
 }
 
@@ -287,6 +303,16 @@ export default {
         requestId: id,
       }, 404, cors);
     } catch (error) {
+      const detail = error instanceof Error
+        ? { name: error.name, message: error.message, stack: error.stack }
+        : { value: String(error) };
+      console.error(JSON.stringify({
+        event: "sallam_api_unhandled_error",
+        requestId: id,
+        method: request.method,
+        path: url.pathname,
+        ...detail,
+      }));
       const response = errorResponse(error, id, cors);
       return response;
     }
