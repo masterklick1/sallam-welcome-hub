@@ -41,6 +41,40 @@ describe("ChatService block enforcement", () => {
     ]);
   });
 
+  it("normalizes @username searches", async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const service = new ChatService({ user: { findMany } } as never, "current-user");
+
+    await service.searchUsers("@Alice_123");
+
+    const where = findMany.mock.calls[0]![0].where;
+    expect(where.OR).toContainEqual({ username: { contains: "alice_123", mode: "insensitive" } });
+  });
+
+  it("finds SALLAM-GO accounts by the nine-digit number without +999", async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const service = new ChatService({ user: { findMany } } as never, "current-user");
+
+    await service.searchUsers("123 456 789");
+
+    const where = findMany.mock.calls[0]![0].where;
+    expect(where.OR).toContainEqual({
+      sallamGoNumber: { contains: "+999123456789", mode: "insensitive" },
+    });
+  });
+
+  it("normalizes a full SALLAM-GO number with spaces and without the plus sign", async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const service = new ChatService({ user: { findMany } } as never, "current-user");
+
+    await service.searchUsers("999 123 456 789");
+
+    const where = findMany.mock.calls[0]![0].where;
+    expect(where.OR).toContainEqual({
+      sallamGoNumber: { contains: "999123456789", mode: "insensitive" },
+    });
+  });
+
   it("hides contacts when either participant has blocked the other", async () => {
     const findMany = vi.fn().mockResolvedValue([]);
     const db = { contact: { findMany } };
