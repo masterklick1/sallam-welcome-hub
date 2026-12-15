@@ -47,7 +47,7 @@ export default function LoginScreen() {
   }
 
   return (
-    <main className="relative flex min-h-screen w-full overflow-x-hidden bg-[#070B1B] text-white">
+    <main className="sgo-auth relative flex min-h-screen w-full overflow-x-hidden bg-[#070B1B] text-white">
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="absolute -left-40 -top-48 h-[620px] w-[620px] rounded-full bg-blue-600/20 blur-[130px]" />
         <div className="absolute -right-40 top-[-12rem] h-[520px] w-[520px] rounded-full bg-violet-600/20 blur-[130px]" />
@@ -55,7 +55,7 @@ export default function LoginScreen() {
         <div className="absolute inset-0 opacity-[0.08] [background-image:linear-gradient(rgba(255,255,255,.14)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.14)_1px,transparent_1px)] [background-size:64px_64px] [mask-image:linear-gradient(to_bottom,black,transparent_85%)]" />
       </div>
 
-      <section className="relative z-10 hidden w-[52%] flex-col justify-between border-r border-white/[0.08] px-12 py-10 lg:flex xl:px-20">
+      <section className="sgo-brand-panel relative z-10 hidden w-[52%] flex-col justify-between border-r border-white/[0.08] px-12 py-10 lg:flex xl:px-20">
         <div className="flex items-center gap-4">
           <SallamMark small />
           <div>
@@ -88,10 +88,10 @@ export default function LoginScreen() {
         <p className="text-xs text-white/25">© {new Date().getFullYear()} SALLAM GO</p>
       </section>
 
-      <section className="relative z-10 flex min-h-screen flex-1 items-center justify-center px-5 py-10 sm:px-8">
+      <section className="sgo-form-panel relative z-10 flex min-h-screen flex-1 items-center justify-center px-5 py-10 sm:px-8">
         <div className="absolute inset-0 bg-gradient-to-br from-white/[0.025] to-transparent lg:hidden" />
-        <div className="relative w-full max-w-[460px]">
-          <div className="mb-8 flex items-center justify-center gap-3 lg:hidden">
+        <div className="sgo-form-wrap relative w-full max-w-[460px]">
+          <div className="sgo-mobile-brand mb-8 flex items-center justify-center gap-3 lg:hidden">
             <SallamMark small />
             <div>
               <div className="text-xl font-bold tracking-[0.13em]">SALLAM <span className="text-cyan-300">GO</span></div>
@@ -99,7 +99,7 @@ export default function LoginScreen() {
             </div>
           </div>
 
-          <div className="rounded-[2rem] border border-white/[0.17] bg-slate-900/55 p-7 shadow-[0_30px_100px_rgba(0,0,0,.45),inset_0_1px_0_rgba(255,255,255,.16)] backdrop-blur-2xl sm:p-10">
+          <div className="sgo-card rounded-[2rem] border border-white/[0.17] bg-slate-900/55 p-7 shadow-[0_30px_100px_rgba(0,0,0,.45),inset_0_1px_0_rgba(255,255,255,.16)] backdrop-blur-2xl sm:p-10">
             <div className="mb-8">
               <div className="mb-3 text-xs font-semibold uppercase tracking-[0.28em] text-cyan-200/70">SALLAM GO ACCOUNT</div>
               <h2 className="text-3xl font-semibold tracking-tight text-white">
