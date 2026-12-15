@@ -10,7 +10,7 @@ export type PendingRegistrationRecord = { id: string; expiresAt: Date; emailChal
 export type ChallengeVerificationResult = "VERIFIED" | "INVALID" | "EXPIRED" | "ALREADY_USED" | "ATTEMPTS_EXHAUSTED" | "NOT_FOUND";
 export interface RegistrationRepository {
   createPendingRegistration(input: { registrationId: string; registration: RegistrationInput; passwordHash: string; registrationExpiresAt: Date; challenges: RegistrationChallengeRecord[] }): Promise<PendingRegistrationRecord>;
-  verifyChallenge(input: { registrationId: string; challengeId: string; channel: VerificationChannel; candidateMac: string; now: Date }): Promise<{ result: ChallengeVerificationResult; emailVerified?: boolean; phoneVerified?: boolean; accountCreated?: boolean; userId?: string }>;
+  verifyChallenge(input: { registrationId: string; challengeId: string; channel: VerificationChannel; candidateMac: string; now: Date }): Promise<{ result: ChallengeVerificationResult; emailVerified?: boolean; phoneVerified?: boolean; accountCreated?: boolean; userId?: string; sallamGoNumber?: string }>;
   invalidateRegistration(registrationId: string, invalidatedAt: Date): Promise<void>;
 }
 export type RegistrationStartResult = { registrationId: string; emailChallengeId: string; expiresAt: string };
@@ -50,7 +50,7 @@ export class RegistrationService {
     }
     return { registrationId: pending.id, emailChallengeId: pending.emailChallengeId, expiresAt: pending.expiresAt.toISOString() };
   }
-  async verify(input: { registrationId: string; challengeId: string; code: string; channel: VerificationChannel }): Promise<{ emailVerified: boolean; phoneVerified: boolean; accountCreated: boolean; userId?: string }> {
+  async verify(input: { registrationId: string; challengeId: string; code: string; channel: VerificationChannel }): Promise<{ emailVerified: boolean; phoneVerified: boolean; accountCreated: boolean; userId?: string; sallamGoNumber?: string }> {
     if (!isUuid(input.registrationId) || !isUuid(input.challengeId) || !/^[0-9]{6}$/.test(input.code) || input.channel !== "EMAIL") {
       throw new ApiError(422, "VALIDATION_FAILED", "Email verification details are invalid.");
     }
@@ -63,7 +63,7 @@ export class RegistrationService {
       };
       throw new ApiError(result.result === "ATTEMPTS_EXHAUSTED" ? 429 : 400, result.result === "ATTEMPTS_EXHAUSTED" ? "RATE_LIMITED" : "BAD_REQUEST", messages[result.result]);
     }
-    return { emailVerified: result.emailVerified === true, phoneVerified: result.phoneVerified === true, accountCreated: result.accountCreated === true, ...(result.userId ? { userId: result.userId } : {}) };
+    return { emailVerified: result.emailVerified === true, phoneVerified: result.phoneVerified === true, accountCreated: result.accountCreated === true, ...(result.userId ? { userId: result.userId } : {}), ...(result.sallamGoNumber ? { sallamGoNumber: result.sallamGoNumber } : {}) };
   }
 }
 function isUuid(value: string): boolean { return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value); }
