@@ -1,7 +1,7 @@
 const encoder = new TextEncoder();
 
 const PASSWORD_HASH_ALGORITHM = "pbkdf2-sha256";
-const PASSWORD_HASH_ITERATIONS = 600_000;
+const PASSWORD_HASH_ITERATIONS = 100_000;
 const PASSWORD_HASH_BITS = 256;
 const PASSWORD_SALT_BYTES = 16;
 const TOKEN_BYTES = 32;
