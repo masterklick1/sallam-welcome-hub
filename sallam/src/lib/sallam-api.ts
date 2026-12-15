@@ -35,6 +35,12 @@ export type SallamMessage = {
   receipts?: Array<{ status: 'SENT' | 'DELIVERED' | 'READ'; deliveredAt?: string | null; readAt?: string | null }>;
 };
 
+export type SallamMessageSync = {
+  messages: SallamMessage[];
+  hasMore: boolean;
+  nextCursor: string | null;
+};
+
 export type SallamConversation = {
   id: string;
   type: 'DIRECT' | 'GROUP';
@@ -225,6 +231,11 @@ export function createSallamDirectConversation(userId: string): Promise<{ id: st
 export function listSallamMessages(conversationId: string, before?: string): Promise<SallamMessage[]> {
   const suffix = before ? `?before=${encodeURIComponent(before)}` : '';
   return get(`/api/v1/conversations/${encodeURIComponent(conversationId)}/messages${suffix}`, requireAccessToken());
+}
+
+export function syncSallamMessages(conversationId: string, after?: string): Promise<SallamMessageSync> {
+  const suffix = after ? `?after=${encodeURIComponent(after)}` : '';
+  return get(`/api/v1/conversations/${encodeURIComponent(conversationId)}/sync${suffix}`, requireAccessToken());
 }
 
 export function sendSallamMessage(input: {
