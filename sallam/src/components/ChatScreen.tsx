@@ -15,6 +15,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   const { 
     activeChatId,
     sallamConversationIds,
+    loadSallamMessages,
     goBack, 
     messages, 
     addReaction, 
@@ -28,6 +29,18 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const chat = useChatStore((s) => s.chats.find((c) => c.id === activeChatId))
   const isSallamChat = !!activeChatId && sallamConversationIds.includes(activeChatId)
+
+  // SALLAM chats refresh while open so messages from the other account appear
+  // without requiring a manual reopen. The store coalesces overlapping loads.
+  useEffect(() => {
+    if (!isSallamChat || !activeChatId) return
+    void loadSallamMessages(activeChatId)
+    const refreshId = window.setInterval(() => {
+      void loadSallamMessages(activeChatId)
+    }, 4000)
+    return () => window.clearInterval(refreshId)
+  }, [activeChatId, isSallamChat, loadSallamMessages])
+
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [contextMenu, setContextMenu] = useState<{ messageId: string; x: number; y: number } | null>(null)
