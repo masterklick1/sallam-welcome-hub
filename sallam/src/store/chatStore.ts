@@ -186,48 +186,6 @@ function doesChatMatchQuery(chat: Chat, query: string): boolean {
   ].some((field) => field.includes(q)) || (!!phoneQuery && !!phone && phone.includes(phoneQuery))
 }
 
-function buildFndQueries(rawQuery: string): string[] {
-  const trimmed = rawQuery.trim()
-  if (!trimmed) return []
-
-  const base = trimmed.startsWith('@') ? trimmed.slice(1) : trimmed
-  const normalized = base.toLowerCase()
-  const phoneDigits = normalizePhoneForSearch(base)
-  const tokens = normalized.split(/\s+/).map((t) => t.trim()).filter(Boolean)
-
-  const queries = new Set<string>()
-  queries.add(trimmed)
-  queries.add(normalized)
-
-  if (normalized && !normalized.includes(':') && tokens.length === 1) {
-    queries.add(`basic:${normalized}`)
-  }
-
-  if (!normalized.includes(':')) {
-    for (const token of tokens) {
-      queries.add(`fn:${token}`)
-      queries.add(`name:${token}`)
-    }
-  }
-
-  if (phoneDigits) {
-    queries.add(phoneDigits)
-    queries.add(`tel:${phoneDigits}`)
-    queries.add(`tel:+${phoneDigits}`)
-    if (phoneDigits.length === 11 && phoneDigits.startsWith('8')) {
-      const ruE164 = `7${phoneDigits.slice(1)}`
-      queries.add(`tel:${ruE164}`)
-      queries.add(`tel:+${ruE164}`)
-    } else if (phoneDigits.length === 10 && phoneDigits.startsWith('9')) {
-      const ruE164 = `7${phoneDigits}`
-      queries.add(`tel:${ruE164}`)
-      queries.add(`tel:+${ruE164}`)
-    }
-  }
-
-  return Array.from(queries).filter(Boolean)
-}
-
 function contactToChat(cont: TinodeContact): Chat {
   const name = contactDisplayName(cont)
   const pub = (cont.public || {}) as Record<string, unknown>
