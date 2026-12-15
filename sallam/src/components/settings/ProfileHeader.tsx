@@ -1,4 +1,4 @@
-import { Camera, Copy } from 'lucide-react'
+import { Camera } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
 
 export default function ProfileHeader() {
