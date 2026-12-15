@@ -79,21 +79,27 @@ export class MediaService {
     if (!ALLOWED_TYPES.has(mimeType) || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > MAX_FILE_BYTES) {
       throw new ApiError(422, "VALIDATION_FAILED", "Uploaded file metadata is invalid.");
     }
-    const attachment = await this.db.$transaction(async (tx) => {
-      const created = await tx.attachment.create({
-        data: { messageId, storageKey, fileName, mimeType, sizeBytes: BigInt(sizeBytes) },
+    const stagedObject = await this.bucket.get(storageKey);
+    if (!stagedObject) throw new ApiError(404, "NOT_FOUND", "Uploaded file not found.");
+    const finalKey = `attachments/${uploadId}`;
+    await this.bucket.put(finalKey, stagedObject.body, {
+      httpMetadata: { contentType: mimeType, cacheControl: "private, no-store" },
+      customMetadata: { ownerId: this.userId, fileName, mimeType, sizeBytes: String(sizeBytes) },
+    });
+    let attachment;
+    try {
+      attachment = await this.db.attachment.create({
+        data: { messageId, storageKey: finalKey, fileName, mimeType, sizeBytes: BigInt(sizeBytes) },
         select: { id: true, fileName: true, mimeType: true, sizeBytes: true },
       });
-      await tx.message.update({
+      await this.db.message.update({
         where: { id: messageId },
         data: { kind: mimeType.startsWith("image/") ? "IMAGE" : "FILE" },
       });
-      return created;
-    });
-    await this.bucket.put(`attachments/${attachment.id}`, await this.bucket.get(storageKey) as R2ObjectBody, {
-      httpMetadata: { contentType: mimeType, cacheControl: "private, no-store" },
-      customMetadata: { ownerId: this.userId, attachmentId: attachment.id },
-    });
+    } catch (error) {
+      await this.bucket.delete(finalKey);
+      throw error;
+    }
     await this.bucket.delete(storageKey);
     return { ...attachment, sizeBytes: Number(attachment.sizeBytes) };
   }
@@ -112,7 +118,7 @@ export class MediaService {
       select: { id: true },
     });
     if (!member) throw new ApiError(404, "NOT_FOUND", "File not found.");
-    const object = await this.bucket.get(`attachments/${attachment.id}`);
+    const object = await this.bucket.get(attachment.storageKey);
     if (!object) throw new ApiError(404, "NOT_FOUND", "File not found.");
     const headers = new Headers({
       "content-type": attachment.mimeType,
