@@ -26,57 +26,55 @@ export default function RegisterForm({ onSuccess }: RegisterFormProps) {
     if (useAuthStore.getState().verificationStep === 'email-sent') onSuccess?.()
   }
 
-  const inputClass = 'w-full h-12 px-4 rounded-xl bg-white dark:bg-[#242f3d] border border-black/10 dark:border-white/10 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 outline-none focus:border-brand dark:focus:border-brand transition-colors text-[15px]'
-  const labelClass = 'block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1'
-  const errorClass = 'text-sm text-red-500 dark:text-red-400 mt-1'
+  const inputClass = 'w-full h-[54px] px-4 rounded-2xl bg-white/[0.055] border border-white/[0.13] text-white placeholder-white/40 outline-none focus:border-cyan-300/70 focus:bg-white/[0.09] focus:ring-4 focus:ring-cyan-400/10 transition-all duration-200 text-[15px]'
+  const labelClass = 'mb-2 block text-xs font-medium tracking-wide text-white/60'
+  const errorClass = 'mt-2 text-sm text-rose-300'
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div>
-        <label className={labelClass}>Электронная почта <span className="text-red-500">*</span></label>
-        <input type="email" placeholder="example@mail.com" value={email}
+        <label htmlFor="sallam-register-email" className={labelClass}>Электронная почта <span className="text-rose-300">*</span></label>
+        <input id="sallam-register-email" type="email" placeholder="example@mail.com" value={email}
           onChange={(e) => { setEmail(e.target.value); setEmailError('') }}
           autoComplete="email" required disabled={isLoading}
-          className={`${inputClass} ${emailError ? 'border-red-500' : ''}`} />
+          className={`${inputClass} ${emailError ? 'border-rose-400' : ''}`} />
         {emailError && <p className={errorClass}>{emailError}</p>}
       </div>
       <div>
-        <label className={labelClass}>Пароль <span className="text-red-500">*</span></label>
+        <label htmlFor="sallam-register-password" className={labelClass}>Пароль <span className="text-rose-300">*</span></label>
         <div className="relative">
-          <input type={showPassword ? 'text' : 'password'} placeholder="Минимум 8 символов"
+          <input id="sallam-register-password" type={showPassword ? 'text' : 'password'} placeholder="Минимум 8 символов"
             value={password} onChange={(e) => { setPassword(e.target.value); setPasswordError('') }}
             autoComplete="new-password" required disabled={isLoading}
-            className={`${inputClass} ${passwordError ? 'border-red-500' : ''}`} />
-          <button type="button" onClick={() => setShowPassword(!showPassword)}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" disabled={isLoading}>
-            {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+            className={`${inputClass} ${passwordError ? 'border-rose-400' : ''}`} />
+          <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
+            className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-2 text-white/45 transition hover:bg-white/10 hover:text-white" disabled={isLoading}>
+            {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
           </button>
         </div>
-        {passwordError && <p className={errorClass}>{passwordError}</p>}
       </div>
       <div>
-        <label className={labelClass}>Повторите пароль <span className="text-red-500">*</span></label>
+        <label htmlFor="sallam-register-confirm" className={labelClass}>Повторите пароль <span className="text-rose-300">*</span></label>
         <div className="relative">
-          <input type={showPasswordConfirm ? 'text' : 'password'} placeholder="Повторите пароль"
+          <input id="sallam-register-confirm" type={showPasswordConfirm ? 'text' : 'password'} placeholder="Повторите пароль"
             value={passwordConfirm} onChange={(e) => setPasswordConfirm(e.target.value)}
             autoComplete="new-password" required disabled={isLoading} className={inputClass} />
-          <button type="button" onClick={() => setShowPasswordConfirm(!showPasswordConfirm)}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" disabled={isLoading}>
-            {showPasswordConfirm ? <EyeOff size={20} /> : <Eye size={20} />}
+          <button type="button" onClick={() => setShowPasswordConfirm(!showPasswordConfirm)} aria-label={showPasswordConfirm ? 'Скрыть пароль' : 'Показать пароль'}
+            className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-2 text-white/45 transition hover:bg-white/10 hover:text-white" disabled={isLoading}>
+            {showPasswordConfirm ? <EyeOff size={18} /> : <Eye size={18} />}
           </button>
         </div>
-        {passwordConfirm && password === passwordConfirm && <p className="text-sm text-green-500 mt-1">Пароли совпадают</p>}
+        {passwordConfirm && password === passwordConfirm && <p className="mt-2 text-sm text-emerald-300">Пароли совпадают</p>}
       </div>
-      {error && <div className="p-3 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800">
-        <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
-      </div>}
+      {(emailError || passwordError) && <p className={errorClass}>{emailError || passwordError}</p>}
+      {error && <div role="alert" className="rounded-2xl border border-rose-300/20 bg-rose-400/10 px-4 py-3"><p className="text-sm text-rose-200">{error}</p></div>}
       <button type="submit" disabled={isLoading}
-        className="w-full h-12 rounded-xl bg-brand hover:bg-brand-dark disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold text-[15px] transition-colors">
-        {isLoading ? 'Отправляем код...' : 'Зарегистрироваться'}
+        className="flex h-[54px] w-full items-center justify-center rounded-2xl border border-cyan-100/30 bg-gradient-to-r from-cyan-400 via-blue-500 to-violet-600 font-semibold text-white shadow-[0_10px_35px_rgba(70,110,255,.3)] transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60">
+        {isLoading ? 'Отправляем код...' : 'Создать аккаунт'}
       </button>
-      <p className="text-xs text-gray-500 dark:text-gray-400 text-center">
-        Регистрируясь, вы принимаете <a href="#terms" className="text-brand hover:underline">условия использования</a>{' '}
-        и <a href="#privacy" className="text-brand hover:underline">политику конфиденциальности</a>
+      <p className="text-center text-xs leading-5 text-white/40">
+        Регистрируясь, вы принимаете <a href="#terms" className="text-cyan-200 hover:underline">условия использования</a>{' '}
+        и <a href="#privacy" className="text-cyan-200 hover:underline">политику конфиденциальности</a>
       </p>
     </form>
   )
