@@ -9,6 +9,7 @@ import { ChatService } from "./lib/chat-service";
 import { PasswordResetService } from "./lib/password-reset-service";
 import { LinkedDeviceService } from "./lib/linked-device-service";
 import { MessageMutationService } from "./lib/message-mutation-service";
+import { MediaService } from "./lib/media-service";
 
 export interface Env {
   APP_ENV: string;
@@ -18,6 +19,7 @@ export interface Env {
   SALLAM_ACCESS_TOKEN_SECRET?: string;
   RESEND_API_KEY?: string;
   RESEND_FROM_EMAIL?: string;
+  SALLAM_MEDIA?: R2Bucket;
 }
 
 type HealthPayload = {
@@ -119,10 +121,21 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
     const session = await auth.authenticate(request.headers.get("authorization"));
     const service = new ChatService(prisma, session.userId, session.sessionId);
     const messageMutations = new MessageMutationService(prisma, session.userId);
+    if (!env.SALLAM_MEDIA && (new URL(request.url).pathname.startsWith("/api/v1/media/") || new URL(request.url).pathname.includes("/attachments"))) {
+      throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Private media storage is not configured.");
+    }
+    const media = env.SALLAM_MEDIA ? new MediaService(prisma, env.SALLAM_MEDIA, session.userId) : null;
     const url = new URL(request.url);
     const path = url.pathname;
     let data: unknown;
-    if (path === "/api/v1/presence/heartbeat" && request.method === "POST") {
+    if (path === "/api/v1/media/upload" && request.method === "POST" && media) {
+      data = await media.upload(request);
+    } else if (/^\\/api\\/v1\\/media\\/[0-9a-f-]{36}$/i.test(path) && request.method === "GET" && media) {
+      return await media.download(path.split("/").pop()!);
+    } else if (/^\\/api\\/v1\\/messages\\/[0-9a-f-]{36}\\/attachments$/i.test(path) && request.method === "POST" && media) {
+      const body = await readJsonBody(request);
+      data = await media.attach(path.split("/")[4]!, typeof body === "object" && body !== null && "uploadId" in body ? body.uploadId : undefined);
+    } else if (path === "/api/v1/presence/heartbeat" && request.method === "POST") {
       data = await service.heartbeat();
     } else if (path === "/api/v1/users/me" && request.method === "GET") {
       data = await service.getMyProfile();
