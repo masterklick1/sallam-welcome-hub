@@ -131,6 +131,7 @@ const FMT_TAGS: Record<FmtType, string> = {
 
 export default function MessageInput({ sallamMode = false }: { sallamMode?: boolean }) {
   const [isEmpty, setIsEmpty] = useState(true)
+  const [isSending, setIsSending] = useState(false)
   const [isFocused, setIsFocused] = useState(false)
   const [showLinkInput, setShowLinkInput] = useState(false)
   const [linkUrl, setLinkUrl] = useState('')
@@ -192,11 +193,12 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
   // в”Ђв”Ђ Send в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
   const handleSend = async () => {
     const editor = editorRef.current
-    if (!editor) return
+    if (!editor || isSending) return
     const drafty = serializeToDrafty(editor)
     const text = draftyToMarkdown(drafty || '').trim()
     if (!text) return
 
+    setIsSending(true)
     try {
       if (editingMessageId) {
         await editMessage(editingMessageId, text, drafty)
@@ -210,6 +212,9 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
       clearEditor()
     } catch (error) {
       console.error('Message send failed:', error)
+    } finally {
+      setIsSending(false)
+      editorRef.current?.focus()
     }
   }
 
@@ -411,7 +416,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
 
   // в”Ђв”Ђв”Ђ Render в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
   return (
-    <div ref={containerRef} className="safe-bottom">
+    <div ref={containerRef} className={`safe-bottom ${sallamMode ? "bg-white/95 dark:bg-[#111b27] border-t border-slate-200 dark:border-slate-700/70 px-2 pt-2" : ""}`}>
       {!sallamMode && (showEmojiPicker || showStickerPicker) && <EmojiStickerPicker />}
 
       {/* Reply bar */}
@@ -446,7 +451,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
       )}
 
       {/* Formatting toolbar */}
-      {isFocused && !showLinkInput && (
+      {isFocused && !showLinkInput && !sallamMode && (
         <div className="flex items-center gap-0.5 px-3 py-1 glass-strong dark:glass-strong-dark border-t border-gray-200/30 dark:border-gray-700/20">
           <FmtBtn onActivate={() => applyFormat('bold')}   title="Жирный (Ctrl+B)"><Bold         size={14} /></FmtBtn>
           <FmtBtn onActivate={() => applyFormat('italic')} title="Курсив (Ctrl+I)"><Italic        size={14} /></FmtBtn>
@@ -484,7 +489,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
       )}
 
       {/* Input row */}
-      <div className="flex items-end gap-2 px-3 py-2 glass-strong dark:glass-strong-dark border-t border-gray-200/30 dark:border-gray-700/20">
+      <div className={`flex items-end gap-2 px-2 py-2 ${sallamMode ? "bg-transparent" : "glass-strong dark:glass-strong-dark border-t border-gray-200/30 dark:border-gray-700/20"}`}>
         {!sallamMode && <input ref={imageInputRef} type="file" accept="image/*" className="hidden" onChange={handleImageChange} />}
 
         {!sallamMode && <button type="button" onClick={() => setShowEmojiPicker(!showEmojiPicker)}
@@ -503,7 +508,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
         </button>}
 
         {/* Rich text editor */}
-        <div className="relative flex-1 bg-white/80 dark:bg-surface-variant-dark/80 rounded-2xl px-4 py-2.5 min-h-[44px] flex items-start">
+        <div className={`relative flex-1 rounded-[24px] px-4 py-2.5 min-h-[46px] flex items-start ${sallamMode ? "bg-slate-100 dark:bg-[#1d2a38] border border-slate-200 dark:border-slate-600/70 shadow-inner" : "bg-white/80 dark:bg-surface-variant-dark/80"}`}>
           {/* Placeholder */}
           {isEmpty && (
             <span className="absolute top-2.5 left-4 text-[15px] text-gray-400 pointer-events-none select-none leading-relaxed">
