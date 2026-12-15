@@ -29,6 +29,18 @@ describe("ResendEmailVerificationProvider", () => {
     expect(body.html).toContain("123456");
   });
 
+  it("binds the injected fetch function to globalThis before invoking it", async () => {
+    const fetcher = vi.fn<typeof fetch>(function (this: unknown) {
+      expect(this).toBe(globalThis);
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+    const provider = new ResendEmailVerificationProvider("re_test_secret_123", undefined, fetcher);
+
+    await provider.send(message);
+
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
   it("does not expose provider response details when Resend rejects a request", async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response("private provider detail", { status: 401 }));
     const provider = new ResendEmailVerificationProvider("re_test_secret_123", undefined, fetcher);
