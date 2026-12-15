@@ -37,6 +37,7 @@ export interface Message {
   deleted?: boolean
   // Reply
   replyTo?: {
+    id?: string
     seq: number
     senderName: string
     text: string

@@ -1752,54 +1752,97 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (!originalMsg) return
 
     const nowTs = new Date()
+    if (get().sallamConversationIds.includes(activeChatId)) {
+      if (originalMsg.deleted) return
+      const clientMessageId = crypto.randomUUID()
+      const optimisticId = `pending:${clientMessageId}`
+      const optimisticMsg: Message = {
+        id: optimisticId,
+        chatId: activeChatId,
+        senderId: CURRENT_USER_ID,
+        senderName: 'Вы',
+        text: text.trim(),
+        ts: nowTs,
+        read: false,
+        replyTo: {
+          id: originalMsg.id,
+          seq: 0,
+          senderName: originalMsg.senderName || 'Пользователь',
+          text: originalMsg.text.substring(0, 50) + (originalMsg.text.length > 50 ? '...' : ''),
+        },
+      }
+      set((state) => ({
+        messages: {
+          ...state.messages,
+          [activeChatId]: [...(state.messages[activeChatId] || []), optimisticMsg],
+        },
+        chats: state.chats.map((chat) => chat.id === activeChatId
+          ? { ...chat, lastMessage: toChatPreviewText(text), lastMessageTs: nowTs }
+          : chat),
+        replyToId: null,
+      }))
+      try {
+        const sent = await sendSallamMessage({
+          conversationId: activeChatId,
+          text: text.trim(),
+          kind: 'TEXT',
+          replyToId: originalMsg.id,
+          clientMessageId,
+        })
+        set((state) => ({
+          messages: {
+            ...state.messages,
+            [activeChatId]: (state.messages[activeChatId] || [])
+              .filter((message) => message.id !== optimisticId && message.id !== sent.id)
+              .concat({ ...optimisticMsg, id: sent.id, ts: new Date(sent.createdAt) })
+              .sort((a, b) => a.ts.getTime() - b.ts.getTime()),
+          },
+        }))
+      } catch (err) {
+        set((state) => ({
+          messages: {
+            ...state.messages,
+            [activeChatId]: (state.messages[activeChatId] || []).filter((message) => message.id !== optimisticId),
+          },
+        }))
+        throw err
+      }
+      return
+    }
+
     const tn = getTinode()
     const topic = tn.getTopic(activeChatId)
     if (!topic || !topic.isSubscribed()) return
-
-    // Create message with reply info in head
     const content = topic.createMessage(text.trim(), false) as Record<string, unknown>
-    if (draftyContent && typeof draftyContent === 'object') {
-      content.content = draftyContent
-    }
-    
-    // Add reply reference to message head (Tinode supports this)
+    if (draftyContent && typeof draftyContent === 'object') content.content = draftyContent
     const msgWithReply = {
       ...content,
-      head: {
-        ...((content.head as Record<string, unknown>) || {}),
-        reply: messageId,
-      },
+      head: { ...((content.head as Record<string, unknown>) || {}), reply: messageId },
     }
-
-    // Optimistic UI
     const optimisticMsg: Message = {
       id: `msg_${Date.now()}`,
       chatId: activeChatId,
       senderId: CURRENT_USER_ID,
-      senderName: 'Р’С‹',
+      senderName: 'Вы',
       text,
       ts: nowTs,
       read: false,
       replyTo: {
         seq: originalMsg.seq || 0,
-        senderName: originalMsg.senderName || 'РџРѕР»СЊР·РѕРІР°С‚РµР»СЊ',
+        senderName: originalMsg.senderName || 'Пользователь',
         text: originalMsg.text.substring(0, 50) + (originalMsg.text.length > 50 ? '...' : ''),
       },
     }
-
     set((state) => {
       const chatMessages = state.messages[activeChatId] || []
       return {
         messages: { ...state.messages, [activeChatId]: [...chatMessages, optimisticMsg] },
-        chats: state.chats.map((chat) =>
-          chat.id === activeChatId
-            ? { ...chat, lastMessage: toChatPreviewText(text), lastMessageTs: nowTs }
-            : chat
-        ),
+        chats: state.chats.map((chat) => chat.id === activeChatId
+          ? { ...chat, lastMessage: toChatPreviewText(text), lastMessageTs: nowTs }
+          : chat),
         replyToId: null,
       }
     })
-
     try {
       await topic.publishMessage(msgWithReply)
     } catch (err) {

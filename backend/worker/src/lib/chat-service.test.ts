@@ -199,7 +199,7 @@ describe("ChatService cursor synchronization", () => {
       take: 101,
     }));
     expect(result).toEqual({
-      messages: [first, second],
+      messages: [{ ...first, replyTo: null }, { ...second, replyTo: null }],
       receiptUpdates: [],
       hasMore: false,
       nextCursor: "2026-12-15T10:00:00.000Z~00000000-0000-4000-8000-000000000002",

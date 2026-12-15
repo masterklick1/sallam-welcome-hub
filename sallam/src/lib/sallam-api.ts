@@ -33,6 +33,15 @@ export type SallamMessage = {
   editedAt?: string | null;
   deletedAt?: string | null;
   sender: SallamUser;
+  replyTo?: {
+    id: string;
+    conversationId: string;
+    senderId: string;
+    kind: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE' | 'FILE';
+    text?: string | null;
+    deletedAt?: string | null;
+    sender: Pick<SallamUser, 'id' | 'username' | 'displayName'>;
+  } | null;
   attachments?: Array<{
     id: string; storageKey: string; fileName: string; mimeType: string;
     sizeBytes: number; width?: number | null; height?: number | null; durationMs?: number | null;
