@@ -97,7 +97,7 @@ async function handleAuth(request: Request, env: Env): Promise<Response> {
   const body = await readJsonBody(request);
   const prisma = createDatabase(env);
   try {
-    const auth = new AuthService(prisma, accessTokenSecret);
+    const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
     const path = new URL(request.url).pathname;
     if (path === "/api/v1/auth/login") return json({ success: true, data: await auth.login(body), error: null });
     if (path === "/api/v1/auth/refresh") return json({ success: true, data: await auth.refresh(body), error: null });
@@ -114,7 +114,7 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
   }
   const prisma = createDatabase(env);
   try {
-    const auth = new AuthService(prisma, accessTokenSecret);
+    const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
     const session = await auth.authenticate(request.headers.get("authorization"));
     const service = new ChatService(prisma, session.userId);
     const url = new URL(request.url);
