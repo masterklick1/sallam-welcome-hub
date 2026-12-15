@@ -3,6 +3,7 @@ import { normalizeEmail } from '@/lib/phone-utils'
 import {
   clearSallamSession, loginWithSallam, logoutSallam, readSallamSession,
   refreshSallamSession, saveSallamSession, startRegistration, verifyRegistration, getMySallamProfile,
+  SallamApiError,
 } from '@/lib/sallam-api'
 import { useChatStore } from './chatStore'
 
@@ -33,6 +34,8 @@ interface AuthState {
   tryAutoLogin: () => Promise<void>
   loadProfile: () => Promise<void>
 }
+
+let autoLoginInFlight: Promise<void> | null = null
 
 function authenticated(userId: string, displayName: string | null) {
   useChatStore.getState().cleanup()
@@ -147,23 +150,38 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     await get().logout()
   },
 
-  tryAutoLogin: async () => {
-    const session = readSallamSession()
-    if (!session) return
-    set({ isLoading: true })
-    try {
-      if (session.expiresAt <= Date.now()) {
-        const tokens = await refreshSallamSession(session.refreshToken)
-        saveSallamSession(tokens)
-        authenticated(tokens.userId, session.userId)
-        void get().loadProfile()
-      } else {
-        authenticated(session.userId, session.userId)
-        void get().loadProfile()
+  tryAutoLogin: () => {
+    if (autoLoginInFlight) return autoLoginInFlight
+    autoLoginInFlight = (async () => {
+      const session = readSallamSession()
+      if (!session) {
+        set({ isLoading: false })
+        return
       }
-    } catch {
-      clearSallamSession()
-      set({ isLoading: false, isAuthenticated: false, userId: null })
-    }
+      set({ isLoading: true })
+      try {
+        if (session.expiresAt <= Date.now()) {
+          const tokens = await refreshSallamSession(session.refreshToken)
+          authenticated(tokens.userId, session.userId)
+          void get().loadProfile()
+        } else {
+          authenticated(session.userId, session.userId)
+          void get().loadProfile()
+        }
+      } catch (error) {
+        // Only a definitive server rejection invalidates a saved login.
+        // Network errors and 5xx responses must never sign the user out.
+        const invalidRefresh = error instanceof SallamApiError &&
+          error.status === 401 && error.code === 'INVALID_REFRESH_TOKEN'
+        if (invalidRefresh) {
+          clearSallamSession()
+          set({ isLoading: false, isAuthenticated: false, userId: null })
+        } else {
+          console.warn('SALLAM session restore is temporarily unavailable; keeping saved session:', error)
+          set({ isLoading: false })
+        }
+      }
+    })().finally(() => { autoLoginInFlight = null })
+    return autoLoginInFlight
   },
 }))
