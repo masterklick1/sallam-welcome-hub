@@ -1074,10 +1074,23 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const conversationIds = uniqueConversations.map((conversation) => conversation.id)
 
     set((state) => {
+      const serverConversationIds = new Set(conversationIds)
+      const activeSallamChat = state.activeChatId
+        ? state.chats.find((chat) => chat.id === state.activeChatId && state.sallamConversationIds.includes(chat.id))
+        : undefined
+      // Keep the currently open conversation mounted if a bounded/filtered inbox
+      // response omits it (for example, duplicate legacy direct conversations).
+      const preserveActiveChat = !!activeSallamChat && !serverConversationIds.has(activeSallamChat.id)
       const preservedChats = state.chats.filter((chat) => !state.sallamConversationIds.includes(chat.id))
-      const mergedChats = [...mappedChats, ...preservedChats]
+      const mergedChats = [
+        ...mappedChats,
+        ...(preserveActiveChat && activeSallamChat ? [activeSallamChat] : []),
+        ...preservedChats,
+      ]
       return {
-        sallamConversationIds: conversationIds,
+        sallamConversationIds: preserveActiveChat && activeSallamChat
+          ? [...conversationIds, activeSallamChat.id]
+          : conversationIds,
         chats: sortChatsByPinnedAndTime(mergedChats),
       }
     })
