@@ -89,7 +89,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       const normalizedEmail = normalizeEmail(email)
       const normalizedUsername = username.trim().toLowerCase()
-      const normalizedDisplayName = displayName.trim()\n      const result = await startRegistration({ email: normalizedEmail, password, username: normalizedUsername, displayName: normalizedDisplayName })
+      const normalizedDisplayName = displayName.trim()
+      const result = await startRegistration({ email: normalizedEmail, password, username: normalizedUsername, displayName: normalizedDisplayName })
       set({
         isLoading: false, error: null,
         emailForVerification: normalizedEmail,
