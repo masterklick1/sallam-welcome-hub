@@ -1,0 +1,42 @@
+name: Regenerate SALLAM styles
+
+on:
+  push:
+    paths:
+      - "sallam/src/**"
+      - "sallam/index.html"
+      - "sallam/tailwind.config.ts"
+      - "scripts/sallam-styles.sh"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/regenerate-sallam-styles.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-styles:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+      - name: Install root dependencies
+        run: bun install --frozen-lockfile
+      - name: Regenerate SALLAM CSS
+        run: bash scripts/sallam-styles.sh
+      - name: Commit generated CSS
+        run: |
+          if git diff --quiet -- public/sallam.css; then
+            echo "public/sallam.css is already up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/sallam.css
+          git commit -m "Build SALLAM GO styles"
+          git push origin HEAD:main
