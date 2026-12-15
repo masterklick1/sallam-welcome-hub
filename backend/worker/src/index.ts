@@ -97,7 +97,7 @@ async function handleAuth(request: Request, env: Env): Promise<Response> {
   const body = await readJsonBody(request);
   const prisma = createDatabase(env);
   try {
-    const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
+    const auth = new AuthService(prisma, accessTokenSecret);
     const path = new URL(request.url).pathname;
     if (path === "/api/v1/auth/login") return json({ success: true, data: await auth.login(body), error: null });
     if (path === "/api/v1/auth/refresh") return json({ success: true, data: await auth.refresh(body), error: null });
@@ -114,7 +114,7 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
   }
   const prisma = createDatabase(env);
   try {
-    const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
+    const auth = new AuthService(prisma, accessTokenSecret);
     const session = await auth.authenticate(request.headers.get("authorization"));
     const service = new ChatService(prisma, session.userId);
     const url = new URL(request.url);
@@ -201,7 +201,8 @@ async function handleRegistration(request: Request, env: Env): Promise<Response>
 
 
 async function handleLinkedDevices(request: Request, env: Env): Promise<Response> {
-  if (!env.DATABASE_URL || !env.SALLAM_ACCESS_TOKEN_SECRET || env.SALLAM_ACCESS_TOKEN_SECRET.length < 32) {
+  const accessTokenSecret = env.SALLAM_ACCESS_TOKEN_SECRET;
+  if (!env.DATABASE_URL || !accessTokenSecret || accessTokenSecret.length < 32) {
     throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Device linking is not configured.");
   }
   const path = new URL(request.url).pathname;
@@ -213,14 +214,14 @@ async function handleLinkedDevices(request: Request, env: Env): Promise<Response
   const body = request.method === "POST" ? await readJsonBody(request) : null;
   const prisma = createDatabase(env);
   try {
-    const service = new LinkedDeviceService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
+    const service = new LinkedDeviceService(prisma, accessTokenSecret);
     if (path === "/api/v1/devices/link/request") {
       return json({ success: true, data: await service.createChallenge(body), error: null }, 201);
     }
     if (path === "/api/v1/devices/link/claim") {
       return json({ success: true, data: await service.claimApprovedDevice(body), error: null });
     }
-    const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
+    const auth = new AuthService(prisma, accessTokenSecret);
     const session = await auth.authenticate(request.headers.get("authorization"));
     if (path === "/api/v1/devices/link/approve" && request.method === "POST") {
       return json({ success: true, data: await service.approveChallenge(session.userId, body), error: null });
