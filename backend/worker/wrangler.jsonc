@@ -6,6 +6,12 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "observability": { "enabled": true },
+  "r2_buckets": [
+    {
+      "binding": "SALLAM_MEDIA",
+      "bucket_name": "sallam-media"
+    }
+  ],
   "vars": {
     "APP_ENV": "production",
     "ALLOWED_ORIGINS": "https://sallam-go.lovable.app,http://localhost:5173"
