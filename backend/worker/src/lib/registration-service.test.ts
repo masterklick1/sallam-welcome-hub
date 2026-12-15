@@ -55,7 +55,13 @@ describe("RegistrationService email-first flow", () => {
       code: "012345",
       channel: "EMAIL",
     });
-    expect(state).toEqual({ emailVerified: true, phoneVerified: false, accountCreated: true, userId: "00000000-0000-4000-8000-000000000009" });
+    expect(state).toEqual({
+      emailVerified: true,
+      phoneVerified: false,
+      accountCreated: true,
+      userId: "00000000-0000-4000-8000-000000000009",
+      sallamGoNumber: "+999100000001",
+    });
   });
 
   it("rejects SMS as a registration verification channel", async () => {
