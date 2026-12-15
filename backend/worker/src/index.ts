@@ -130,9 +130,9 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
     let data: unknown;
     if (path === "/api/v1/media/upload" && request.method === "POST" && media) {
       data = await media.upload(request);
-    } else if (/^\\/api\\/v1\\/media\\/[0-9a-f-]{36}$/i.test(path) && request.method === "GET" && media) {
+    } else if (/^\/api\/v1\/media\/[0-9a-f-]{36}$/i.test(path) && request.method === "GET" && media) {
       return await media.download(path.split("/").pop()!);
-    } else if (/^\\/api\\/v1\\/messages\\/[0-9a-f-]{36}\\/attachments$/i.test(path) && request.method === "POST" && media) {
+    } else if (/^\/api\/v1\/messages\/[0-9a-f-]{36}\/attachments$/i.test(path) && request.method === "POST" && media) {
       const body = await readJsonBody(request);
       data = await media.attach(path.split("/")[4]!, typeof body === "object" && body !== null && "uploadId" in body ? body.uploadId : undefined);
     } else if (path === "/api/v1/presence/heartbeat" && request.method === "POST") {
