@@ -54,6 +54,19 @@ export class MediaService {
     return { uploadId, fileName: originalName, mimeType: actualType, sizeBytes: raw.byteLength };
   }
 
+  async discardUpload(uploadIdValue: string) {
+    if (!/^[0-9a-f-]{36}$/i.test(uploadIdValue)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Upload details are invalid.");
+    }
+    const key = `staging/${this.userId}/${uploadIdValue}`;
+    const object = await this.bucket.head(key);
+    if (!object || object.customMetadata?.ownerId !== this.userId) {
+      return { deleted: false };
+    }
+    await this.bucket.delete(key);
+    return { deleted: true };
+  }
+
   async attach(messageIdValue: string, uploadIdValue: unknown) {
     const messageId = messageIdValue;
     const uploadId = typeof uploadIdValue === "string" ? uploadIdValue.trim() : "";
