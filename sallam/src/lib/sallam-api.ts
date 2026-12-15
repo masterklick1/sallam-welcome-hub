@@ -203,6 +203,6 @@ export function requestPasswordReset(email: string): Promise<{ accepted: boolean
   return request('/api/v1/auth/password-reset/request', { email });
 }
 
-export function confirmPasswordReset(input: { email: string; code: string; password: string }): Promise<{ passwordUpdated: boolean; sessionsRevoked: boolean }> {
+export function confirmPasswordReset(input: { email: string; challengeId: string; code: string; password: string }): Promise<{ passwordUpdated: boolean; sessionsRevoked: boolean }> {
   return request('/api/v1/auth/password-reset/confirm', input);
 }
