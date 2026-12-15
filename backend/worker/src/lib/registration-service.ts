@@ -44,7 +44,10 @@ export class RegistrationService {
     }
     try {
       await emailProvider.send({ channel: "EMAIL", purpose: "REGISTRATION", destination: registration.email, code: emailCode, expiresAt: challengeExpiresAt });
-    } catch {
+    } catch (error) {
+      console.error("Registration email delivery error:", error instanceof Error
+        ? { name: error.name, message: error.message }
+        : String(error));
       await this.repository.invalidateRegistration(pending.id, this.now());
       throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Email verification delivery failed. The registration attempt was invalidated; please try again later.");
     }

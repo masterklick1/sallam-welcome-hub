@@ -37,8 +37,19 @@ export class ResendEmailVerificationProvider implements VerificationDeliveryProv
         },
         body: JSON.stringify({ from: this.from, to: [message.destination], subject, text, html }),
       });
-      if (!response.ok) throw new Error("Resend rejected the email request.");
-    } catch {
+      if (!response.ok) {
+        const errorText = (await response.text()).slice(0, 2000);
+        console.error("Resend API rejected email:", JSON.stringify({
+          status: response.status,
+          statusText: response.statusText,
+          response: errorText,
+        }));
+        throw new Error(`Resend error (${response.status}): ${errorText}`);
+      }
+    } catch (error) {
+      console.error("Resend email request failed:", error instanceof Error
+        ? { name: error.name, message: error.message }
+        : String(error));
       throw new ApiError(503, "EMAIL_DELIVERY_FAILED", "We could not send the verification email. Please try again later.");
     }
   }
