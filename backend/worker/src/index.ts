@@ -137,8 +137,11 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
     } else if (path === "/api/v1/receipts/read" && request.method === "POST") {
       data = await service.markRead(await readJsonBody(request));
     } else {
+      const syncMatch = path.match(/^\/api\/v1\/conversations\/([0-9a-f-]{36})\/sync$/i);
       const messagesMatch = path.match(/^\/api\/v1\/conversations\/([0-9a-f-]{36})\/messages$/i);
-      if (messagesMatch && request.method === "GET") {
+      if (syncMatch && request.method === "GET") {
+        data = await service.syncMessages(syncMatch[1], url.searchParams.get("after") ?? undefined);
+      } else if (messagesMatch && request.method === "GET") {
         data = await service.listMessages(messagesMatch[1], url.searchParams.get("before") ?? undefined);
       } else {
         throw new ApiError(404, "NOT_FOUND", "Route not found.");
@@ -337,7 +340,7 @@ export default {
         url.pathname === "/api/v1/conversations" ||
         url.pathname === "/api/v1/messages" ||
         url.pathname === "/api/v1/receipts/read" ||
-        /^\/api\/v1\/conversations\/[0-9a-f-]{36}\/messages$/i.test(url.pathname)
+        /^\/api\/v1\/conversations\/[0-9a-f-]{36}\/(messages|sync)$/i.test(url.pathname)
       ) {
         const response = await handleChat(request, env);
         const responseHeaders = new Headers(response.headers);
