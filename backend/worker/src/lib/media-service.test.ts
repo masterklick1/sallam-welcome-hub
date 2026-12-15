@@ -54,6 +54,41 @@ describe("SALLAM private media", () => {
     expect(bucket.put).not.toHaveBeenCalled();
   });
 
+  it("associates an owned staged upload with a message in the same conversation", async () => {
+    const { bucket } = fakeBucket();
+    const created = {
+      id: "00000000-0000-4000-8000-000000000002",
+      fileName: "photo.png",
+      mimeType: "image/png",
+      sizeBytes: 9n,
+    };
+    const create = vi.fn().mockResolvedValue(created);
+    const db = {
+      message: {
+        findFirst: vi.fn().mockResolvedValue({ id: "00000000-0000-4000-8000-000000000003", conversationId: "conversation-1" }),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      conversationMember: { findFirst: vi.fn().mockResolvedValue({ id: "membership" }) },
+      attachment: { findUnique: vi.fn().mockResolvedValue(null), create },
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        attachment: { create },
+        message: { update: db.message.update },
+      })),
+    };
+    const service = new MediaService(db as never, bucket, "user-1");
+    const uploaded = await service.upload(new Request("https://sallam.test/api/v1/media/upload", {
+      method: "POST",
+      headers: { "content-type": "image/png", "x-file-name": "photo.png" },
+      body: png,
+    }));
+    const result = await service.attach("00000000-0000-4000-8000-000000000003", uploaded.uploadId);
+    expect(result).toMatchObject({ id: created.id, fileName: "photo.png", mimeType: "image/png", sizeBytes: 9 });
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ messageId: "00000000-0000-4000-8000-000000000003", storageKey: `attachments/${uploaded.uploadId}` }),
+    }));
+    expect(bucket.delete).toHaveBeenCalledWith(`staging/user-1/${uploaded.uploadId}`);
+  });
+
   it("does not return an attachment to a user outside its conversation", async () => {
     const { bucket } = fakeBucket();
     const db = {
