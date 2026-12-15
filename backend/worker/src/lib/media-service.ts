@@ -143,7 +143,16 @@ export class MediaService {
         return created;
       });
     } catch (error) {
-      await this.bucket.delete(finalKey);
+      const concurrent = await this.db.attachment.findUnique({
+        where: { storageKey: finalKey },
+        select: { id: true, messageId: true, fileName: true, mimeType: true, sizeBytes: true },
+      });
+      if (concurrent?.messageId === messageId) {
+        await this.bucket.delete(storageKey);
+        return { id: concurrent.id, fileName: concurrent.fileName, mimeType: concurrent.mimeType, sizeBytes: Number(concurrent.sizeBytes) };
+      }
+      if (!concurrent) await this.bucket.delete(finalKey);
+      if (concurrent) throw new ApiError(409, "CONFLICT", "Upload has already been attached to another message.");
       throw error;
     }
     await this.bucket.delete(storageKey);
