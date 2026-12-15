@@ -1,89 +1,224 @@
 import type { PrismaClient } from "../generated/prisma/client";
 import { ApiError } from "./api-error";
-import { generateOpaqueToken, hashOpaqueToken, signAccessToken, verifyAccessToken, verifyPassword } from "./auth-crypto";
+import {
+  generateOpaqueToken,
+  hashOpaqueToken,
+  signAccessToken,
+  verifyAccessToken,
+  verifyPassword,
+} from "./auth-crypto";
 import { normalizeSallamGoLoginNumber, validateDeviceInput } from "./validation";
 
 const ACCESS_TTL_SECONDS = 15 * 60;
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-type LoginInput = { identifier: string; password: string; device: unknown };
-function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
+
+type LoginInput = {
+  identifier: string;
+  password: string;
+  device: unknown;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function parseLoginInput(value: unknown): LoginInput {
   if (!isRecord(value)) throw new ApiError(422, "VALIDATION_FAILED", "Login details are invalid.");
   const identifier = typeof value.identifier === "string" ? value.identifier.trim() : "";
   const password = typeof value.password === "string" ? value.password : "";
-  if (identifier.length < 3 || identifier.length > 254 || password.length < 1 || password.length > 128) throw new ApiError(422, "VALIDATION_FAILED", "Login details are invalid.");
+  if (identifier.length < 3 || identifier.length > 254 || password.length < 1 || password.length > 128) {
+    throw new ApiError(422, "VALIDATION_FAILED", "Login details are invalid.");
+  }
   const device = validateDeviceInput(value.device);
-  if (!device.success) throw new ApiError(422, "VALIDATION_FAILED", "Device details are invalid.", { details: { issues: device.issues } });
+  if (!device.success) {
+    throw new ApiError(422, "VALIDATION_FAILED", "Device details are invalid.", { details: { issues: device.issues } });
+  }
   return { identifier, password, device: device.value };
 }
-function normalizeIdentifier(identifier: string): string { return identifier.trim().toLowerCase(); }
+
+function normalizeIdentifier(identifier: string): string {
+  return identifier.trim().toLowerCase();
+}
 
 export class AuthService {
-  constructor(private readonly prisma: PrismaClient, private readonly accessSecret: string, private readonly now: () => Date = () => new Date()) {
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly accessSecret: string,
+    private readonly now: () => Date = () => new Date(),
+  ) {
     if (accessSecret.length < 32) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Authentication is not configured.");
   }
+
   private async issueAccessToken(userId: string, sessionId: string): Promise<string> {
     const issuedAt = Math.floor(this.now().getTime() / 1000);
-    return signAccessToken(this.accessSecret, { sub: userId, sid: sessionId, iat: issuedAt, exp: issuedAt + ACCESS_TTL_SECONDS, iss: "sallam-api", aud: "sallam-clients" });
+    return signAccessToken(this.accessSecret, {
+      sub: userId,
+      sid: sessionId,
+      iat: issuedAt,
+      exp: issuedAt + ACCESS_TTL_SECONDS,
+      iss: "sallam-api",
+      aud: "sallam-clients",
+    });
   }
+
   private async createSession(userId: string, deviceId: string, familyId: string) {
     const refreshToken = generateOpaqueToken();
-    const session = await this.prisma.session.create({ data: { userId, deviceId, familyId, refreshTokenHash: await hashOpaqueToken(refreshToken), expiresAt: new Date(this.now().getTime() + REFRESH_TTL_MS) }, select: { id: true } });
-    return { accessToken: await this.issueAccessToken(userId, session.id), refreshToken, tokenType: "Bearer" as const, expiresIn: ACCESS_TTL_SECONDS };
+    const session = await this.prisma.session.create({
+      data: {
+        userId,
+        deviceId,
+        familyId,
+        refreshTokenHash: await hashOpaqueToken(refreshToken),
+        expiresAt: new Date(this.now().getTime() + REFRESH_TTL_MS),
+      },
+      select: { id: true },
+    });
+    return {
+      accessToken: await this.issueAccessToken(userId, session.id),
+      refreshToken,
+      tokenType: "Bearer" as const,
+      expiresIn: ACCESS_TTL_SECONDS,
+    };
   }
+
   async login(value: unknown) {
     const input = parseLoginInput(value);
     const identifier = normalizeIdentifier(input.identifier);
     const sallamGoNumber = normalizeSallamGoLoginNumber(input.identifier);
     const user = await this.prisma.user.findFirst({
-      where: { OR: [
-        { username: identifier }, { email: identifier },
-        { phone: input.identifier.trim(), phoneVerifiedAt: { not: null } },
-        ...(sallamGoNumber ? [{ sallamGoNumber }] : []),
-      ] },
-      select: { id: true, passwordHash: true, isActive: true, emailVerifiedAt: true, phoneVerifiedAt: true },
+      where: {
+        OR: [
+          { username: identifier },
+          { email: identifier },
+          { phone: input.identifier.trim(), phoneVerifiedAt: { not: null } },
+          ...(sallamGoNumber ? [{ sallamGoNumber }] : []),
+        ],
+      },
+      select: {
+        id: true,
+        passwordHash: true,
+        isActive: true,
+        emailVerifiedAt: true,
+        phoneVerifiedAt: true,
+      },
     });
-    if (!user || !user.isActive || !user.emailVerifiedAt || !(await verifyPassword(input.password, user.passwordHash))) {
+
+    if (!user || !user.isActive || !user.emailVerifiedAt ||
+        !(await verifyPassword(input.password, user.passwordHash))) {
       throw new ApiError(401, "INVALID_CREDENTIALS", "Username, email, verified phone, SALLAM-GO number or password is incorrect.");
     }
-    const deviceInput = input.device as { platform: "WEB" | "ANDROID" | "WINDOWS"; installationId: string; name?: string; appVersion?: string };
+
+    const deviceInput = input.device as {
+      platform: "WEB" | "ANDROID" | "WINDOWS";
+      installationId: string;
+      name?: string;
+      appVersion?: string;
+    };
     const device = await this.prisma.device.upsert({
       where: { userId_installationId: { userId: user.id, installationId: deviceInput.installationId } },
-      create: { userId: user.id, installationId: deviceInput.installationId, platform: deviceInput.platform, ...(deviceInput.name ? { name: deviceInput.name } : {}), ...(deviceInput.appVersion ? { appVersion: deviceInput.appVersion } : {}), lastActiveAt: this.now() },
-      update: { platform: deviceInput.platform, ...(deviceInput.name ? { name: deviceInput.name } : {}), ...(deviceInput.appVersion ? { appVersion: deviceInput.appVersion } : {}), lastActiveAt: this.now() },
+      create: {
+        userId: user.id,
+        installationId: deviceInput.installationId,
+        platform: deviceInput.platform,
+        ...(deviceInput.name ? { name: deviceInput.name } : {}),
+        ...(deviceInput.appVersion ? { appVersion: deviceInput.appVersion } : {}),
+        lastActiveAt: this.now(),
+      },
+      update: {
+        platform: deviceInput.platform,
+        ...(deviceInput.name ? { name: deviceInput.name } : {}),
+        ...(deviceInput.appVersion ? { appVersion: deviceInput.appVersion } : {}),
+        lastActiveAt: this.now(),
+      },
       select: { id: true },
     });
-    const tokens = await this.createSession(user.id, device.id, crypto.randomUUID());
+
+    const familyId = crypto.randomUUID();
+    const tokens = await this.createSession(user.id, device.id, familyId);
     return { userId: user.id, ...tokens };
   }
+
   async refresh(value: unknown) {
-    if (!isRecord(value) || typeof value.refreshToken !== "string" || value.refreshToken.length < 32 || value.refreshToken.length > 256) throw new ApiError(422, "VALIDATION_FAILED", "Refresh token is invalid.");
+    if (!isRecord(value) || typeof value.refreshToken !== "string" ||
+        value.refreshToken.length < 32 || value.refreshToken.length > 256) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Refresh token is invalid.");
+    }
     const oldHash = await hashOpaqueToken(value.refreshToken);
     const now = this.now();
+
     const rotated = await this.prisma.$transaction(async (tx) => {
-      const old = await tx.session.findUnique({ where: { refreshTokenHash: oldHash }, select: { id: true, userId: true, deviceId: true, familyId: true, expiresAt: true, revokedAt: true } });
+      const old = await tx.session.findUnique({
+        where: { refreshTokenHash: oldHash },
+        select: {
+          id: true, userId: true, deviceId: true, familyId: true,
+          expiresAt: true, revokedAt: true,
+        },
+      });
       if (!old) return null;
-      if (old.revokedAt) { await tx.session.updateMany({ where: { familyId: old.familyId, revokedAt: null }, data: { revokedAt: now } }); return null; }
+
+      if (old.revokedAt) {
+        await tx.session.updateMany({
+          where: { familyId: old.familyId, revokedAt: null },
+          data: { revokedAt: now },
+        });
+        return null;
+      }
       if (old.expiresAt <= now) return null;
-      const claimed = await tx.session.updateMany({ where: { id: old.id, refreshTokenHash: oldHash, revokedAt: null, expiresAt: { gt: now } }, data: { revokedAt: now, rotatedAt: now, lastUsedAt: now } });
+
+      const claimed = await tx.session.updateMany({
+        where: { id: old.id, refreshTokenHash: oldHash, revokedAt: null, expiresAt: { gt: now } },
+        data: { revokedAt: now, rotatedAt: now, lastUsedAt: now },
+      });
       if (claimed.count !== 1) return null;
+
       const refreshToken = generateOpaqueToken();
-      const session = await tx.session.create({ data: { userId: old.userId, deviceId: old.deviceId, familyId: old.familyId, refreshTokenHash: await hashOpaqueToken(refreshToken), expiresAt: new Date(now.getTime() + REFRESH_TTL_MS) }, select: { id: true } });
+      const session = await tx.session.create({
+        data: {
+          userId: old.userId,
+          deviceId: old.deviceId,
+          familyId: old.familyId,
+          refreshTokenHash: await hashOpaqueToken(refreshToken),
+          expiresAt: new Date(now.getTime() + REFRESH_TTL_MS),
+        },
+        select: { id: true },
+      });
       return { userId: old.userId, sessionId: session.id, refreshToken };
     });
+
     if (!rotated) throw new ApiError(401, "INVALID_REFRESH_TOKEN", "Refresh token is invalid or expired.");
-    return { userId: rotated.userId, accessToken: await this.issueAccessToken(rotated.userId, rotated.sessionId), refreshToken: rotated.refreshToken, tokenType: "Bearer" as const, expiresIn: ACCESS_TTL_SECONDS };
+    return {
+      userId: rotated.userId,
+      accessToken: await this.issueAccessToken(rotated.userId, rotated.sessionId),
+      refreshToken: rotated.refreshToken,
+      tokenType: "Bearer" as const,
+      expiresIn: ACCESS_TTL_SECONDS,
+    };
   }
+
   async authenticate(authorization: string | null) {
     if (!authorization?.startsWith("Bearer ")) throw new ApiError(401, "UNAUTHORIZED", "Authentication is required.");
     const claims = await verifyAccessToken(this.accessSecret, authorization.slice(7));
     if (!claims) throw new ApiError(401, "UNAUTHORIZED", "Access token is invalid or expired.");
-    const session = await this.prisma.session.findFirst({ where: { id: claims.sid, userId: claims.sub, revokedAt: null, expiresAt: { gt: this.now() }, user: { is: { isActive: true } } }, select: { id: true, userId: true } });
+
+    const session = await this.prisma.session.findFirst({
+      where: {
+        id: claims.sid,
+        userId: claims.sub,
+        revokedAt: null,
+        expiresAt: { gt: this.now() },
+        user: { is: { isActive: true } },
+      },
+      select: { id: true, userId: true },
+    });
     if (!session) throw new ApiError(401, "UNAUTHORIZED", "Session is no longer active.");
     return { userId: session.userId, sessionId: session.id };
   }
+
   async logout(sessionId: string, userId: string) {
-    await this.prisma.session.updateMany({ where: { id: sessionId, userId, revokedAt: null }, data: { revokedAt: this.now(), lastUsedAt: this.now() } });
+    await this.prisma.session.updateMany({
+      where: { id: sessionId, userId, revokedAt: null },
+      data: { revokedAt: this.now(), lastUsedAt: this.now() },
+    });
     return { signedOut: true };
   }
 }
