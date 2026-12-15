@@ -142,9 +142,9 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
       data = await service.sendMessage(await readJsonBody(request));
     } else if (path === "/api/v1/receipts/read" && request.method === "POST") {
       data = await service.markRead(await readJsonBody(request));
-    } else if (/^\\/api\\/v1\\/messages\\/[0-9a-f-]{36}$/i.test(path) && request.method === "PATCH") {
+    } else if (/^\/api\/v1\/messages\/[0-9a-f-]{36}$/i.test(path) && request.method === "PATCH") {
       data = await messageMutations.editMessage(path.split("/").pop(), await readJsonBody(request));
-    } else if (/^\\/api\\/v1\\/messages\\/[0-9a-f-]{36}$/i.test(path) && request.method === "DELETE") {
+    } else if (/^\/api\/v1\/messages\/[0-9a-f-]{36}$/i.test(path) && request.method === "DELETE") {
       data = await messageMutations.deleteMessage(path.split("/").pop());
     } else {
       const typingMatch = path.match(/^\/api\/v1\/conversations\/([0-9a-f-]{36})\/typing$/i);
@@ -354,7 +354,7 @@ export default {
         url.pathname === "/api/v1/contacts" ||
         url.pathname === "/api/v1/conversations" ||
         url.pathname === "/api/v1/messages" ||
-        /^\\/api\\/v1\\/messages\\/[0-9a-f-]{36}$/i.test(url.pathname) ||
+        /^\/api\/v1\/messages\/[0-9a-f-]{36}$/i.test(url.pathname) ||
         url.pathname === "/api/v1/receipts/read" ||
         /^\/api\/v1\/conversations\/[0-9a-f-]{36}\/(messages|sync|typing)$/i.test(url.pathname)
       ) {
