@@ -12,6 +12,7 @@ enum DevicePlatform {
   WEB
   ANDROID
   WINDOWS
+  IOS
 }
 
 enum VerificationChannel {
@@ -279,4 +280,18 @@ model MessageReceipt {
 
   @@unique([messageId, userId])
   @@index([userId, status, updatedAt])
+}
+
+
+model DeviceLinkChallenge {
+  id                String   @id @default(uuid()) @db.Uuid
+  secretHash        String   @unique
+  expiresAt         DateTime
+  approvedByUserId  String?  @db.Uuid
+  approvedAt        DateTime?
+  consumedAt        DateTime?
+  createdAt         DateTime @default(now())
+
+  @@index([expiresAt])
+  @@index([approvedByUserId, consumedAt])
 }
