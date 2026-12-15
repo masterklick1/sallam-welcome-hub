@@ -79,6 +79,7 @@ model User {
   memberships       ConversationMember[]
   sentMessages      Message[]             @relation("MessageSender")
   receipts          MessageReceipt[]
+  typingStates      TypingState[]
 
   @@index([createdAt])
 }
@@ -201,6 +202,7 @@ model Conversation {
 
   members           ConversationMember[]
   messages          Message[]
+  typingStates      TypingState[]
 
   @@index([lastMessageAt])
 }
@@ -282,6 +284,19 @@ model MessageReceipt {
   @@index([userId, status, updatedAt])
 }
 
+
+model TypingState {
+  id             String       @id @default(uuid()) @db.Uuid
+  conversationId String       @db.Uuid
+  userId         String       @db.Uuid
+  expiresAt      DateTime
+  updatedAt      DateTime     @updatedAt
+  conversation  Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([conversationId, userId])
+  @@index([conversationId, expiresAt])
+  @@index([userId, expiresAt])
+}
 
 model DeviceLinkChallenge {
   id                String   @id @default(uuid()) @db.Uuid
