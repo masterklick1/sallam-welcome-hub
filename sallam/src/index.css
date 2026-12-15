@@ -101,3 +101,104 @@
   .dark .rich-editor code { background: rgba(255,255,255,0.12); }
   .dark .rich-editor a { color: #818cf8; }
 }
+
+
+/* SALLAM GO authentication: isolated, responsive visual system */
+.sgo-auth {
+  position: relative !important;
+  isolation: isolate !important;
+  min-height: 100vh !important;
+  min-height: 100dvh !important;
+  width: 100% !important;
+  overflow-x: hidden !important;
+  color: #f7f9ff !important;
+  background: #070b1b !important;
+  background-image:
+    radial-gradient(ellipse at 12% 18%, rgba(42, 104, 220, .25), transparent 38%),
+    radial-gradient(ellipse at 82% 12%, rgba(115, 60, 210, .23), transparent 34%),
+    radial-gradient(ellipse at 55% 100%, rgba(17, 155, 190, .13), transparent 42%),
+    linear-gradient(135deg, #070b1b 0%, #0b1230 52%, #10102a 100%) !important;
+  font-family: Inter, system-ui, sans-serif !important;
+}
+.sgo-auth * { box-sizing: border-box !important; }
+.sgo-brand-panel {
+  display: flex !important;
+  flex: 0 0 52% !important;
+  width: 52% !important;
+  min-width: 0 !important;
+  min-height: 100vh !important;
+  min-height: 100dvh !important;
+  padding: clamp(28px, 4vw, 64px) !important;
+  border-right: 1px solid rgba(255,255,255,.09) !important;
+}
+.sgo-form-panel {
+  display: flex !important;
+  flex: 1 1 48% !important;
+  width: 48% !important;
+  min-width: 0 !important;
+  min-height: 100vh !important;
+  min-height: 100dvh !important;
+  padding: 40px clamp(22px, 5vw, 76px) !important;
+  background: rgba(255,255,255,.018) !important;
+}
+.sgo-form-wrap { width: 100% !important; max-width: 480px !important; margin: auto !important; }
+.sgo-card {
+  width: 100% !important;
+  padding: clamp(24px, 3vw, 42px) !important;
+  color: #f7f9ff !important;
+  background: linear-gradient(145deg, rgba(28,39,75,.78), rgba(15,21,48,.72)) !important;
+  border: 1px solid rgba(174,204,255,.2) !important;
+  border-radius: 28px !important;
+  box-shadow: 0 28px 90px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.12) !important;
+  backdrop-filter: blur(28px) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(145%) !important;
+}
+.sgo-auth h1, .sgo-auth h2, .sgo-auth p, .sgo-auth label { color: inherit; }
+.sgo-card h2 { color: #fff !important; font-size: clamp(26px, 2.2vw, 34px) !important; line-height: 1.2 !important; }
+.sgo-card p { color: rgba(224,233,255,.72) !important; }
+.sgo-card label { display: block !important; margin-bottom: 8px !important; color: rgba(225,235,255,.78) !important; font-size: 13px !important; }
+.sgo-card input {
+  display: block !important;
+  width: 100% !important;
+  height: 54px !important;
+  padding: 0 16px !important;
+  color: #fff !important;
+  background: rgba(255,255,255,.07) !important;
+  border: 1px solid rgba(196,214,255,.2) !important;
+  border-radius: 14px !important;
+  font: inherit !important;
+  font-size: 15px !important;
+  outline: none !important;
+}
+.sgo-card input::placeholder { color: rgba(220,230,255,.42) !important; }
+.sgo-card input:focus { border-color: rgba(102,214,255,.8) !important; box-shadow: 0 0 0 4px rgba(68,174,255,.12) !important; }
+.sgo-card button[type="submit"] {
+  width: 100% !important;
+  min-height: 54px !important;
+  color: #fff !important;
+  background: linear-gradient(105deg, #27b9e8, #5368f5 54%, #8954dc) !important;
+  border: 1px solid rgba(255,255,255,.25) !important;
+  border-radius: 14px !important;
+  box-shadow: 0 10px 32px rgba(67,103,240,.28) !important;
+  font-weight: 700 !important;
+  font-size: 15px !important;
+}
+.sgo-auth a, .sgo-auth button { cursor: pointer; }
+.sgo-mobile-brand { display: none !important; }
+@media (max-width: 1023px) {
+  .sgo-auth { display: flex !important; flex-direction: column !important; justify-content: center !important; padding: max(22px, env(safe-area-inset-top)) 18px max(22px, env(safe-area-inset-bottom)) !important; }
+  .sgo-brand-panel { display: none !important; }
+  .sgo-form-panel { display: flex !important; flex: 1 1 auto !important; width: 100% !important; min-height: auto !important; padding: 0 !important; align-items: center !important; justify-content: center !important; background: transparent !important; }
+  .sgo-form-wrap { max-width: 480px !important; }
+  .sgo-mobile-brand { display: flex !important; margin: 0 auto 26px !important; }
+  .sgo-card { padding: 26px 22px !important; border-radius: 24px !important; }
+}
+@media (max-width: 420px) {
+  .sgo-auth { padding-left: 14px !important; padding-right: 14px !important; }
+  .sgo-card { padding: 22px 18px !important; }
+  .sgo-mobile-brand { margin-bottom: 20px !important; }
+}
+@media (max-height: 700px) and (min-width: 1024px) {
+  .sgo-brand-panel, .sgo-form-panel { min-height: 100vh !important; padding-top: 24px !important; padding-bottom: 24px !important; }
+  .sgo-brand-panel > div:nth-child(2) { transform: scale(.88); transform-origin: left center; }
+}
