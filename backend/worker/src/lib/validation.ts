@@ -1,5 +1,5 @@
 export function normalizeSallamGoLoginNumber(identifier: string): string | null {
-  const compact = identifier.trim().replace(/[\\s()-]/g, "");
+  const compact = identifier.trim().replace(/[\s()-]/g, "");
   const digits = compact.replace(/^\\+/, "");
   return /^999[0-9]{9}$/.test(digits) ? "+" + digits : null;
 }
