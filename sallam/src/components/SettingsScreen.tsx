@@ -45,7 +45,7 @@ export default function SettingsScreen() {
     emojiStyle,
     setEmojiStyle,
   } = useChatStore()
-  const { logout, displayName, avatar, userId } = useAuthStore()
+  const { logout, displayName, avatar, userId, sallamGoNumber } = useAuthStore()
   const {
     notificationsEnabled,
     chatNotificationsEnabled,
@@ -223,7 +223,13 @@ export default function SettingsScreen() {
               </button>
             </div>
             <input ref={fileInputRef} type="file" accept="image/*" onChange={onAvatarSelected} className="hidden" />
-            {userId && <p className="text-xs text-gray-500 dark:text-gray-400 mt-3 font-mono">ID: {userId}</p>}
+            {sallamGoNumber && (
+              <div className="mt-3 rounded-xl bg-brand/10 border border-brand/20 px-4 py-2.5 text-center">
+                <p className="text-[11px] uppercase tracking-wider font-semibold text-brand">Sallam-Go номер</p>
+                <p className="text-base font-semibold text-gray-900 dark:text-gray-100 font-mono tracking-wide">{sallamGoNumber}</p>
+              </div>
+            )}
+            {userId && <p className="text-xs text-gray-500 dark:text-gray-400 mt-2 font-mono">ID: {userId}</p>}
           </div>
 
           <div className="space-y-3">

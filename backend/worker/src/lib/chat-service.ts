@@ -10,6 +10,15 @@ const cleanString = (value: unknown, max: number) =>
 export class ChatService {
   constructor(private readonly db: Db, private readonly userId: string) {}
 
+  async getMyProfile() {
+    const user = await this.db.user.findFirst({
+      where: { id: this.userId, isActive: true },
+      select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, bio: true },
+    });
+    if (!user) throw new ApiError(404, "NOT_FOUND", "User profile not found.");
+    return user;
+  }
+
   private async requireMembership(conversationId: string) {
     const member = await this.db.conversationMember.findFirst({
       where: { conversationId, userId: this.userId, leftAt: null },
