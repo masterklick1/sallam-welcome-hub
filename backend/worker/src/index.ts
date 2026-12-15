@@ -144,7 +144,7 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
       const messagesMatch = path.match(/^\/api\/v1\/conversations\/([0-9a-f-]{36})\/messages$/i);
       if (typingMatch && request.method === "POST") {
         const body = await readJsonBody(request);
-        data = await service.setTyping(typingMatch[1], body?.typing);
+        data = await service.setTyping(typingMatch[1], typeof body === "object" && body !== null && "typing" in body ? body.typing : undefined);
       } else if (syncMatch && request.method === "GET") {
         data = await service.syncMessages(syncMatch[1], url.searchParams.get("after") ?? undefined);
       } else if (messagesMatch && request.method === "GET") {
