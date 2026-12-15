@@ -62,6 +62,7 @@ export function mapSallamMessageToMessage(message: SallamMessage, currentUserId:
     text: message.deletedAt ? 'Сообщение удалено' : (message.text?.trim() || (message.kind === 'TEXT' ? '' : messageKindLabel(message.kind))),
     edited: !!message.editedAt,
     deleted: !!message.deletedAt,
+    attachments: message.attachments?.map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
     ts: new Date(message.createdAt),
     read: isOwnMessage && deliveryStatus === 'READ',
     deliveryStatus: isOwnMessage ? deliveryStatus : undefined,
