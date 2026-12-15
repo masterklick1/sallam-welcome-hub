@@ -43,7 +43,7 @@ describe("PrismaRegistrationRepository.createPendingRegistration", () => {
         phone: "",
         passwordHash: "hashed-password",
         challenges: { create: [{
-          id: input.challenges[0].id,
+          id: emailChallenge.id,
           target: "user@example.com",
           channel: "EMAIL",
           purpose: "REGISTRATION",
