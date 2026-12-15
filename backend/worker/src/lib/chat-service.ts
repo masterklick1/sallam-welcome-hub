@@ -280,13 +280,14 @@ export class ChatService {
           id: true, conversationId: true, senderId: true, kind: true, text: true, deletedAt: true,
           sender: { select: { id: true, username: true, displayName: true } },
         } },
-        attachments: { select: { id: true, storageKey: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
+        attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
         receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
       },
     });
     return rows.reverse().map((message) => ({
       ...message,
       replyTo: message.replyTo?.conversationId === conversationId ? message.replyTo : null,
+      attachments: message.attachments.map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
     }));
   }
 
@@ -336,7 +337,7 @@ export class ChatService {
           id: true, conversationId: true, senderId: true, kind: true, text: true, deletedAt: true,
           sender: { select: { id: true, username: true, displayName: true } },
         } },
-        attachments: { select: { id: true, storageKey: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
+        attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
         receipts: { where: { userId: this.userId }, select: { status: true, deliveredAt: true, readAt: true } },
       },
     });
@@ -345,6 +346,7 @@ export class ChatService {
     const safeMessages = messages.map((message) => ({
       ...message,
       replyTo: message.replyTo?.conversationId === conversationId ? message.replyTo : null,
+      attachments: message.attachments.map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
     }));
     const last = messages[messages.length - 1];
     // Receipt state changes independently of message creation, so return a
