@@ -368,7 +368,7 @@ export default {
         url.pathname === "/api/v1/conversations" ||
         url.pathname === "/api/v1/messages" ||
         url.pathname === "/api/v1/media/upload" ||
-        /^\\/api\\/v1\\/media\\/[0-9a-f-]{36}$/i.test(url.pathname) ||
+        /^\/api\/v1\/media\/[0-9a-f-]{36}$/i.test(url.pathname) ||
         /^\\/api\\/v1\\/messages\\/[0-9a-f-]{36}\\/attachments$/i.test(url.pathname) ||
         /^\/api\/v1\/messages\/[0-9a-f-]{36}$/i.test(url.pathname) ||
         url.pathname === "/api/v1/receipts/read" ||
