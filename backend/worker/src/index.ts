@@ -201,25 +201,42 @@ async function handleRegistration(request: Request, env: Env): Promise<Response>
 
 
 async function handleLinkedDevices(request: Request, env: Env): Promise<Response> {
-  if (request.method !== "POST") throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
-  if (!env.DATABASE_URL || !env.SALLAM_ACCESS_TOKEN_SECRET || env.SALLAM_ACCESS_TOKEN_SECRET.length < 32) {
+  const accessTokenSecret = env.SALLAM_ACCESS_TOKEN_SECRET;
+  if (!env.DATABASE_URL || !accessTokenSecret || accessTokenSecret.length < 32) {
     throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Device linking is not configured.");
   }
-  const body = await readJsonBody(request);
+  const path = new URL(request.url).pathname;
+  const isPublicPairing = path === "/api/v1/devices/link/request" || path === "/api/v1/devices/link/claim";
+  if (isPublicPairing && request.method !== "POST") throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
+  if (!isPublicPairing && !["GET", "DELETE", "POST"].includes(request.method)) {
+    throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
+  }
+  const body = request.method === "POST" ? await readJsonBody(request) : null;
   const prisma = createDatabase(env);
   try {
-    const service = new LinkedDeviceService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
-    const path = new URL(request.url).pathname;
+    const service = new LinkedDeviceService(prisma, accessTokenSecret);
     if (path === "/api/v1/devices/link/request") {
       return json({ success: true, data: await service.createChallenge(body), error: null }, 201);
     }
     if (path === "/api/v1/devices/link/claim") {
       return json({ success: true, data: await service.claimApprovedDevice(body), error: null });
     }
-    if (path === "/api/v1/devices/link/approve") {
-      const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
-      const session = await auth.authenticate(request.headers.get("authorization"));
+    const auth = new AuthService(prisma, accessTokenSecret);
+    const session = await auth.authenticate(request.headers.get("authorization"));
+    if (path === "/api/v1/devices/link/approve" && request.method === "POST") {
       return json({ success: true, data: await service.approveChallenge(session.userId, body), error: null });
+    }
+    if (path === "/api/v1/devices" && request.method === "GET") {
+      return json({ success: true, data: await service.listDevices(session.userId, session.sessionId), error: null });
+    }
+    const revokeMatch = path.match(/^\/api\/v1\/devices\/([0-9a-f-]{36})$/i);
+    const deviceId = revokeMatch?.[1];
+    if (deviceId && request.method === "DELETE") {
+      const result = await service.revokeDevice(session.userId, session.sessionId, deviceId);
+      if (result.currentSessionRevoked) {
+        return json({ success: true, data: result, error: null });
+      }
+      return json({ success: true, data: result, error: null });
     }
     throw new ApiError(404, "NOT_FOUND", "Route not found.");
   } finally {
@@ -337,11 +354,10 @@ export default {
         return new Response(response.body, { status: response.status, headers: responseHeaders });
       }
 
-      if ([
-        "/api/v1/devices/link/request",
-        "/api/v1/devices/link/approve",
-        "/api/v1/devices/link/claim",
-      ].includes(url.pathname)) {
+      if (
+        ["/api/v1/devices/link/request", "/api/v1/devices/link/approve", "/api/v1/devices/link/claim", "/api/v1/devices"].includes(url.pathname) ||
+        /^\/api\/v1\/devices\/[0-9a-f-]{36}$/i.test(url.pathname)
+      ) {
         const response = await handleLinkedDevices(request, env);
         const responseHeaders = new Headers(response.headers);
         cors.forEach((value, key) => responseHeaders.set(key, value));

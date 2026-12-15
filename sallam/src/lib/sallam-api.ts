@@ -231,3 +231,35 @@ export function claimLinkedWebDevice(input: {
 }): Promise<{ status: 'pending' } | AuthTokens> {
   return request('/api/v1/devices/link/claim', input);
 }
+
+
+export type SallamDevice = {
+  id: string;
+  platform: 'WEB' | 'ANDROID' | 'WINDOWS' | 'IOS';
+  name: string;
+  lastActiveAt: string | null;
+  createdAt: string;
+  sessions: Array<{ id: string; createdAt: string; lastUsedAt: string | null; current: boolean }>;
+};
+
+export function listSallamDevices(): Promise<SallamDevice[]> {
+  return get('/api/v1/devices', requireAccessToken());
+}
+
+export function revokeSallamDevice(deviceId: string): Promise<{
+  deviceId: string; revokedSessions: number; currentSessionRevoked: boolean;
+}> {
+  const token = requireAccessToken();
+  return fetch(`${API_BASE}/api/v1/devices/${encodeURIComponent(deviceId)}`, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${token}` },
+  }).then(async (response) => {
+    const payload = await response.json().catch(() => null) as ApiEnvelope<{
+      deviceId: string; revokedSessions: number; currentSessionRevoked: boolean;
+    }> | null;
+    if (!response.ok || !payload?.success || payload.data === null) {
+      throw new Error(payload?.error?.message || `Ошибка сервера SALLAM (${response.status})`);
+    }
+    return payload.data;
+  });
+}

@@ -61,6 +61,61 @@ export class LinkedDeviceService {
     return { approved: true };
   }
 
+  async listDevices(userId: string, currentSessionId: string) {
+    const devices = await this.db.device.findMany({
+      where: { userId },
+      orderBy: [{ lastActiveAt: "desc" }, { createdAt: "desc" }],
+      select: {
+        id: true,
+        platform: true,
+        name: true,
+        lastActiveAt: true,
+        createdAt: true,
+        sessions: {
+          where: { revokedAt: null, expiresAt: { gt: this.now() } },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, createdAt: true, lastUsedAt: true },
+        },
+      },
+    });
+    return devices.map((device) => ({
+      id: device.id,
+      platform: device.platform,
+      name: device.name || "SALLAM GO",
+      lastActiveAt: device.lastActiveAt,
+      createdAt: device.createdAt,
+      sessions: device.sessions.map((session) => ({
+        id: session.id,
+        createdAt: session.createdAt,
+        lastUsedAt: session.lastUsedAt,
+        current: session.id === currentSessionId,
+      })),
+    }));
+  }
+
+  async revokeDevice(userId: string, currentSessionId: string, deviceId: string) {
+    if (!/^[0-9a-f-]{36}$/i.test(deviceId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Device identifier is invalid.");
+    }
+    const now = this.now();
+    const result = await this.db.$transaction(async (tx) => {
+      const device = await tx.device.findFirst({
+        where: { id: deviceId, userId },
+        select: { id: true },
+      });
+      if (!device) return null;
+      const sessions = await tx.session.updateMany({
+        where: { deviceId, userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      return { revokedSessions: sessions.count, currentSessionRevoked: await tx.session.count({
+        where: { id: currentSessionId, deviceId, userId, revokedAt: now },
+      }) > 0 };
+    });
+    if (!result) throw new ApiError(404, "NOT_FOUND", "Device was not found.");
+    return { deviceId, revokedSessions: result.revokedSessions, currentSessionRevoked: result.currentSessionRevoked };
+  }
+
   async claimApprovedDevice(value: unknown) {
     if (!isRecord(value) ||
         typeof value.challengeId !== "string" ||

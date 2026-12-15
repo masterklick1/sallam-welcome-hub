@@ -4,6 +4,7 @@ import { useAuthStore } from '@/store/auth'
 import { changePassword, updateProfile } from '@/lib/email-auth'
 import { useUserSettingsStore, type AccentColor } from '@/store/userSettingsStore'
 import BotsScreen from './BotsScreen'
+import { listSallamDevices, revokeSallamDevice, type SallamDevice } from '@/lib/sallam-api'
 import {
   ArrowLeft,
   Bell,
@@ -24,6 +25,9 @@ import {
   Bot,
   Camera,
   Check,
+  MonitorSmartphone,
+  RefreshCw,
+  Trash2,
 } from 'lucide-react'
 import {
   SettingsSection,
@@ -32,7 +36,7 @@ import {
   SettingsDivider,
 } from './settings/SettingsItem'
 
-type DetailView = 'none' | 'privacy' | 'security' | 'appearance' | 'accent' | 'language' | 'storage' | 'about' | 'bots'
+type DetailView = 'none' | 'privacy' | 'security' | 'appearance' | 'accent' | 'language' | 'storage' | 'about' | 'bots' | 'devices'
 
 export default function SettingsScreen() {
   const {
@@ -71,6 +75,10 @@ export default function SettingsScreen() {
 
   const [detailView, setDetailView] = useState<DetailView>('none')
   const [savingProfile, setSavingProfile] = useState(false)
+  const [devices, setDevices] = useState<SallamDevice[]>([])
+  const [devicesLoading, setDevicesLoading] = useState(false)
+  const [devicesError, setDevicesError] = useState('')
+  const [revokingDeviceId, setRevokingDeviceId] = useState<string | null>(null)
   const [profileError, setProfileError] = useState('')
   const [profileSuccess, setProfileSuccess] = useState('')
   const [passwordBusy, setPasswordBusy] = useState(false)
@@ -119,6 +127,40 @@ export default function SettingsScreen() {
     : mediaAutoload === 'wifi'
       ? 'Только Wi‑Fi'
       : 'Выключено'
+
+  const loadDevices = async () => {
+    setDevicesLoading(true)
+    setDevicesError('')
+    try {
+      setDevices(await listSallamDevices())
+    } catch (error) {
+      setDevicesError(error instanceof Error ? error.message : 'Не удалось загрузить устройства')
+    } finally {
+      setDevicesLoading(false)
+    }
+  }
+
+  const handleRevokeDevice = async (device: SallamDevice) => {
+    if (!window.confirm(`Отключить устройство «${device.name}»? Его активные сеансы будут завершены.`)) return
+    setRevokingDeviceId(device.id)
+    setDevicesError('')
+    try {
+      const result = await revokeSallamDevice(device.id)
+      if (result.currentSessionRevoked) {
+        await logout()
+        return
+      }
+      await loadDevices()
+    } catch (error) {
+      setDevicesError(error instanceof Error ? error.message : 'Не удалось отключить устройство')
+    } finally {
+      setRevokingDeviceId(null)
+    }
+  }
+
+  useEffect(() => {
+    if (detailView === 'devices') void loadDevices()
+  }, [detailView])
 
   const handleBack = () => {
     if (detailView !== 'none') {
@@ -350,6 +392,40 @@ export default function SettingsScreen() {
       )
     }
 
+    if (detailView === 'devices') {
+      return (
+        <div className="pt-4 px-4 space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">Подключённые устройства</h2>
+              <p className="text-sm text-gray-500 dark:text-gray-400">Управляйте активными сеансами своего аккаунта.</p>
+            </div>
+            <button onClick={() => void loadDevices()} disabled={devicesLoading} aria-label="Обновить список" className="w-10 h-10 rounded-xl glass dark:glass-dark flex items-center justify-center disabled:opacity-50">
+              <RefreshCw size={18} className={devicesLoading ? 'animate-spin' : ''} />
+            </button>
+          </div>
+          {devicesError && <p role="alert" className="text-sm text-red-500">{devicesError}</p>}
+          {devicesLoading && devices.length === 0 && <p className="text-sm text-gray-500">Загружаем устройства…</p>}
+          {!devicesLoading && devices.length === 0 && !devicesError && <div className="rounded-2xl border border-dashed border-black/10 dark:border-white/10 p-5 text-center text-sm text-gray-500">Подключённых устройств пока нет.</div>}
+          {devices.map((device) => (
+            <div key={device.id} className="glass dark:glass-dark rounded-2xl p-4 flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-brand/10 text-brand flex items-center justify-center shrink-0"><MonitorSmartphone size={21} /></div>
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-sm text-gray-900 dark:text-gray-100 truncate">{device.name}</p>
+                <p className="text-xs text-gray-500 mt-1">{device.platform} · {device.sessions.length} активных сеансов</p>
+                <p className="text-xs text-gray-500 mt-1">Последняя активность: {device.lastActiveAt ? new Date(device.lastActiveAt).toLocaleString() : 'неизвестно'}</p>
+                {device.sessions.some((session) => session.current) && <span className="inline-block mt-2 text-xs font-medium text-emerald-600">Это устройство</span>}
+              </div>
+              <button onClick={() => void handleRevokeDevice(device)} disabled={revokingDeviceId === device.id} className="w-10 h-10 rounded-xl text-red-500 hover:bg-red-500/10 flex items-center justify-center disabled:opacity-50" aria-label={`Отключить ${device.name}`}>
+                {revokingDeviceId === device.id ? <RefreshCw size={17} className="animate-spin" /> : <Trash2 size={17} />}
+              </button>
+            </div>
+          ))}
+          <p className="text-xs text-gray-500">Отключение завершает все активные сеансы выбранного устройства. Для повторного входа потребуется авторизация.</p>
+        </div>
+      )
+    }
+
     if (detailView === 'accent') {
       return (
         <div className="pt-4">
@@ -548,6 +624,13 @@ export default function SettingsScreen() {
           />
           <SettingsDivider />
           <SettingsItem
+            icon={<MonitorSmartphone size={18} />}
+            label="Подключённые устройства"
+            description="Сеансы и безопасность аккаунта"
+            onClick={() => setDetailView('devices')}
+          />
+          <SettingsDivider />
+          <SettingsItem
             icon={<Bot size={18} />}
             label="Чат-боты"
             description="Создание и API ключи"
@@ -714,6 +797,8 @@ export default function SettingsScreen() {
                 ? 'О приложении'
                 : detailView === 'bots'
                   ? 'Чат-боты'
+                  : detailView === 'devices'
+                    ? 'Устройства'
               : 'Настройки'
 
   return (
