@@ -164,7 +164,8 @@ export class ChatService {
         conversation: {
           select: {
             id: true, type: true, title: true, avatarKey: true, createdAt: true, lastMessageAt: true,
-            members: { where: { leftAt: null }, select: { user: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, devices: { select: { lastActiveAt: true } } } } } },\n            typingStates: { where: { expiresAt: { gt: new Date() } }, select: { userId: true } },
+            members: { where: { leftAt: null }, select: { user: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, devices: { select: { lastActiveAt: true } } } } } },
+            typingStates: { where: { expiresAt: { gt: new Date() } }, select: { userId: true } },
             messages: { orderBy: { createdAt: "desc" }, take: 1, select: { id: true, senderId: true, kind: true, text: true, createdAt: true } },
           },
         },
