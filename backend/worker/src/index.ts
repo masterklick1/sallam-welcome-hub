@@ -124,6 +124,8 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
       data = await service.heartbeat();
     } else if (path === "/api/v1/users/me" && request.method === "GET") {
       data = await service.getMyProfile();
+    } else if (path === "/api/v1/users/me" && request.method === "PATCH") {
+      data = await service.updateMyProfile(await readJsonBody(request));
     } else if (path === "/api/v1/users/search" && request.method === "GET") {
       data = await service.searchUsers(url.searchParams.get("q"));
     } else if (path === "/api/v1/contacts" && request.method === "GET") {

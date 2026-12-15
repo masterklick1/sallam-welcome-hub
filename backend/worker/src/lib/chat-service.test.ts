@@ -219,3 +219,49 @@ describe("ChatService cursor synchronization", () => {
     expect(findMany).not.toHaveBeenCalled();
   });
 });
+
+
+describe("ChatService profile updates", () => {
+  it("trims and persists only supported profile fields", async () => {
+    const profile = {
+      id: "current-user",
+      username: "alice",
+      displayName: "Alice",
+      sallamGoNumber: "+999123456789",
+      avatarKey: null,
+      bio: "Hello",
+    };
+    const update = vi.fn().mockResolvedValue(profile);
+    const service = new ChatService({ user: { update } } as never, "current-user");
+
+    await expect(service.updateMyProfile({ displayName: "  Alice  ", bio: "  Hello  " }))
+      .resolves.toEqual(profile);
+
+    expect(update).toHaveBeenCalledWith({
+      where: { id: "current-user" },
+      data: { displayName: "Alice", bio: "Hello" },
+      select: {
+        id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, bio: true,
+      },
+    });
+  });
+
+  it("allows clearing the bio with null or an empty string", async () => {
+    const update = vi.fn().mockResolvedValue({ bio: null });
+    const service = new ChatService({ user: { update } } as never, "current-user");
+
+    await service.updateMyProfile({ bio: "   " });
+
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: { bio: null } }));
+  });
+
+  it("rejects unsupported fields and invalid display names before writing", async () => {
+    const update = vi.fn();
+    const service = new ChatService({ user: { update } } as never, "current-user");
+
+    await expect(service.updateMyProfile({ username: "takeover" })).rejects.toMatchObject({ status: 422 });
+    await expect(service.updateMyProfile({ displayName: "   " })).rejects.toMatchObject({ status: 422 });
+    await expect(service.updateMyProfile({ bio: "x".repeat(501) })).rejects.toMatchObject({ status: 422 });
+    expect(update).not.toHaveBeenCalled();
+  });
+});

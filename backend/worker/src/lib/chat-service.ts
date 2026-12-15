@@ -50,6 +50,45 @@ export class ChatService {
     return user;
   }
 
+  async updateMyProfile(value: unknown) {
+    if (!isRecord(value)) throw new ApiError(422, "VALIDATION_FAILED", "Profile details are invalid.");
+    const allowedFields = new Set(["displayName", "bio"]);
+    if (Object.keys(value).some((key) => !allowedFields.has(key))) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Profile contains unsupported fields.");
+    }
+
+    const data: { displayName?: string; bio?: string | null } = {};
+    if ("displayName" in value) {
+      if (typeof value.displayName !== "string") {
+        throw new ApiError(422, "VALIDATION_FAILED", "Display name must be text.");
+      }
+      const displayName = value.displayName.trim();
+      if (displayName.length < 1 || displayName.length > 80) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Display name must contain 1–80 characters.");
+      }
+      data.displayName = displayName;
+    }
+    if ("bio" in value) {
+      if (value.bio !== null && typeof value.bio !== "string") {
+        throw new ApiError(422, "VALIDATION_FAILED", "Bio must be text or null.");
+      }
+      const bio = typeof value.bio === "string" ? value.bio.trim() : "";
+      if (bio.length > 500) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Bio must not exceed 500 characters.");
+      }
+      data.bio = bio || null;
+    }
+    if (Object.keys(data).length === 0) {
+      throw new ApiError(422, "VALIDATION_FAILED", "At least one profile field is required.");
+    }
+
+    return this.db.user.update({
+      where: { id: this.userId },
+      data,
+      select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, bio: true },
+    });
+  }
+
   private async requireMembership(conversationId: string) {
     const member = await this.db.conversationMember.findFirst({
       where: { conversationId, userId: this.userId, leftAt: null },

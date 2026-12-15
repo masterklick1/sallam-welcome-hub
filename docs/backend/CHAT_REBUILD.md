@@ -6,7 +6,7 @@ Build SALLAM as an independent, production-grade messenger for web and mobile we
 
 ## Safety rules
 
-- This work happens only on branch `sallam/rebuild-chat-core`.
+- Phase 1 work happens on branch `sallam/rebuild-chat-core-phase-1`; subsequent phases use separate branches based on the latest `main`.
 - Keep `main`, the current Lovable deployment, the current Tinode service, and existing user data untouched during development.
 - Do not deploy the Worker, run production migrations, alter Cloudflare bindings/secrets, or publish Lovable changes without explicit approval.
 - Do not remove Tinode dependencies or legacy adapters until feature parity is demonstrated and migration is explicitly approved.
@@ -19,8 +19,8 @@ Build SALLAM as an independent, production-grade messenger for web and mobile we
 - Current auth store and chat store call `getTinode()`; chat list, subscriptions, message history, sending, media upload, profile metadata, search, and logout are Tinode-backed.
 - Current frontend dependency includes `tinode-sdk`.
 - Backend: `backend/worker/`, Cloudflare Worker with Prisma/PostgreSQL adapter.
-- Implemented Worker routes currently cover registration start/verify, login, refresh, logout, health, and readiness.
-- Other `/api/v1/*` paths return 501; chat, contacts, conversation, message, attachment, realtime, and call APIs are not yet implemented in the Worker.
+- Implemented Worker routes cover registration start/verify, login, refresh, logout, password reset, linked-device pairing/list/revoke, authenticated profile read/update, presence heartbeat, user search, contacts list/add, direct conversation list/create, message send/history/sync, typing state, and read receipts.
+- Unimplemented areas include group conversation management, contact removal/block management, message edit/delete/reactions, attachment upload/download, server-pushed realtime/WebSockets, push delivery, and call signaling.
 - Prisma schema already defines User, Device, Session, Contact, UserBlock, Conversation, ConversationMember, Message, Attachment, MessageReceipt, RegistrationAttempt, and VerificationChallenge.
 - Resend email provider exists in the Worker code. Runtime configuration and database connectivity must be verified separately before any deployment.
 
@@ -68,9 +68,16 @@ Build SALLAM as an independent, production-grade messenger for web and mobile we
 - Operational: database backup/restore plan, migrations tested against isolated database, health/readiness and logs verified.
 - No production deployment until the user explicitly approves.
 
-## Immediate next engineering tasks
+## Current phase 1 status
 
-1. Complete route/schema/runtime audit and map every existing UI action to a target API contract.
-2. Verify Worker bindings and runtime configuration by read-only inspection; never reveal secret values.
-3. Design migration-safe API contracts and tests before implementing chat endpoints.
-4. Implement the first backend vertical slice on this branch, starting with authenticated profile/device and direct-conversation operations.
+- Existing backend already implements authenticated profile read, linked-device operations, and direct-conversation list/create with membership checks and pair-scoped advisory locking.
+- Phase 1 adds the missing authenticated profile update contract for display name and bio; username and avatar storage remain outside this endpoint.
+- The frontend API client exposes the profile update operation, but existing Tinode-backed screens are not switched over in this phase.
+- The Worker is deployed separately from GitHub code changes. Any merge to `main` that changes `backend/worker/**` triggers the deployment workflow; do not merge or deploy until the user explicitly approves.
+
+## Remaining phase 1 acceptance tasks
+
+1. Run backend typecheck, unit tests, and Prisma validation in CI.
+2. Verify profile update route authentication, field validation, and response contract.
+3. Complete read-only runtime binding/configuration review without exposing secret values.
+4. Add isolated-database integration coverage for profile, device, and direct-conversation flows before migrating the UI away from Tinode.

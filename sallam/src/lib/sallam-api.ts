@@ -296,6 +296,10 @@ export function getMySallamProfile(): Promise<SallamUser> {
   return get('/api/v1/users/me', requireAccessToken());
 }
 
+export function updateMySallamProfile(input: { displayName?: string; bio?: string | null }): Promise<SallamUser> {
+  return request('/api/v1/users/me', input, requireAccessToken());
+}
+
 export function requestPasswordReset(email: string): Promise<{ accepted: boolean; message: string; challengeId: string }> {
   return request('/api/v1/auth/password-reset/request', { email });
 }
