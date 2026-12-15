@@ -90,14 +90,8 @@ export default function App() {
       try {
         await useChatStore.getState().initFromSallam()
       } catch (error) {
-        console.warn('SALLAM chat loading failed; trying the Tinode fallback:', error)
         if (cancelled || !useAuthStore.getState().isAuthenticated) return
-
-        try {
-          await useChatStore.getState().initFromTinode()
-        } catch (fallbackError) {
-          console.error('Both SALLAM and Tinode chat initialization failed:', fallbackError)
-        }
+        console.error('SALLAM chat initialization failed; keeping the current SALLAM session active:', error)
       }
     }
 
