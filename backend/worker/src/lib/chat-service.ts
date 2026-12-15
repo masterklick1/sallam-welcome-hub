@@ -61,15 +61,31 @@ export class ChatService {
   }
 
   async searchUsers(queryValue: unknown) {
-    const query = cleanString(queryValue, 80).replace(/^@/, "").toLowerCase().replace(/[\s-]/g, "");
-    if (query.length < 2) throw new ApiError(422, "VALIDATION_FAILED", "Search query must contain at least 2 characters.");
+    const rawQuery = cleanString(queryValue, 80);
+    const usernameQuery = rawQuery.replace(/^@/, "").trim().toLowerCase();
+    const digits = rawQuery.replace(/\D/g, "");
+    if (usernameQuery.length < 2 && digits.length < 2) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Search query must contain at least 2 characters.");
+    }
+
+    // SALLAM-GO numbers are stored as +999XXXXXXXXX. Search must also work
+    // when users paste spaces, dashes, parentheses, or omit +999.
+    const numberTerms = digits.length >= 2
+      ? Array.from(new Set([
+          digits,
+          `+${digits}`,
+          ...(digits.length === 9 ? [`+999${digits}`] : []),
+          ...(digits.startsWith("999") ? [`+${digits}`] : []),
+        ]))
+      : [];
+
     return this.db.user.findMany({
       where: {
         id: { not: this.userId }, isActive: true,
         OR: [
-          { username: { contains: query, mode: "insensitive" } },
-          { displayName: { contains: query, mode: "insensitive" } },
-          { sallamGoNumber: { contains: query, mode: "insensitive" } },
+          { username: { contains: usernameQuery, mode: "insensitive" } },
+          { displayName: { contains: rawQuery, mode: "insensitive" } },
+          ...numberTerms.map((term) => ({ sallamGoNumber: { contains: term, mode: "insensitive" as const } })),
         ],
         NOT: {
           OR: [
