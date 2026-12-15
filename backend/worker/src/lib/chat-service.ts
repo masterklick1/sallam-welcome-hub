@@ -172,7 +172,14 @@ export class ChatService {
     });
     return rows.map(({ conversation }) => ({
       ...conversation,
-      members: conversation.members.map((m) => m.user),
+      members: conversation.members.map((m) => {
+        const devices = m.user.devices ?? [];
+        const dates = devices.map((device) => device.lastActiveAt).filter((value): value is Date => value !== null);
+        const lastSeenAt = dates.length ? new Date(Math.max(...dates.map((value) => value.getTime()))) : null;
+        const online = !!lastSeenAt && Date.now() - lastSeenAt.getTime() < 60000;
+        const { devices: _devices, ...user } = m.user;
+        return { ...user, online, lastSeenAt: lastSeenAt?.toISOString() ?? null, typing: (conversation.typingStates ?? []).some((state) => state.userId === m.user.id) };
+      }),
       lastMessage: conversation.messages[0] ?? null,
       messages: undefined,
     }));
