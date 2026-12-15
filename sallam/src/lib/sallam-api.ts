@@ -12,6 +12,9 @@ export type SallamUser = {
   sallamGoNumber: string;
   avatarKey?: string | null;
   bio?: string | null;
+  online?: boolean;
+  lastSeenAt?: string | null;
+  typing?: boolean;
 };
 
 export type SallamContact = SallamUser & {
@@ -245,6 +248,14 @@ export function listSallamContacts(query?: string): Promise<SallamContact[]> {
 
 export function addSallamContact(userId: string, alias?: string): Promise<SallamContact> {
   return request('/api/v1/contacts', { userId, alias }, requireAccessToken());
+}
+
+export function heartbeatSallamPresence(): Promise<{ lastActiveAt: string }> {
+  return request('/api/v1/presence/heartbeat', {}, requireAccessToken());
+}
+
+export function setSallamTyping(conversationId: string, typing: boolean): Promise<{ typing: boolean }> {
+  return request('/api/v1/conversations/' + encodeURIComponent(conversationId) + '/typing', { typing }, requireAccessToken());
 }
 
 export function listSallamConversations(): Promise<SallamConversation[]> {
