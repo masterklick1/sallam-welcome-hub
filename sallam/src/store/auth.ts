@@ -10,6 +10,7 @@ interface AuthState {
   isAuthenticated: boolean
   userId: string | null
   displayName: string | null
+  username: string | null
   avatar: string | null
   sallamGoNumber: string | null
   isLoading: boolean
@@ -18,13 +19,14 @@ interface AuthState {
   loginForVerification: string | null
   passwordForVerification: string | null
   displayNameForVerification: string | null
+  usernameForVerification: string | null
   registrationId: string | null
   challengeId: string | null
   verificationStep: 'none' | 'email-sent' | 'verified'
   login: (login: string, password: string) => Promise<void>
   checkLogin: (login: string) => Promise<boolean>
   registerWithProfile: (login: string, password: string, email: string, phone: string, displayName: string) => Promise<void>
-  sendRegistrationEmail: (email: string, password: string) => Promise<void>
+  sendRegistrationEmail: (email: string, password: string, username: string, displayName: string) => Promise<void>
   verifyRegistrationEmail: (code: string) => Promise<void>
   logout: () => Promise<void>
   deleteAccount: () => Promise<void>
@@ -53,6 +55,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   loginForVerification: null,
   passwordForVerification: null,
   displayNameForVerification: null,
+  usernameForVerification: null,
   registrationId: null,
   challengeId: null,
   verificationStep: 'none',
@@ -60,7 +63,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   loadProfile: async () => {
     try {
       const profile = await getMySallamProfile()
-      set({ displayName: profile.displayName, sallamGoNumber: profile.sallamGoNumber })
+      set({ displayName: profile.displayName, username: profile.username, sallamGoNumber: profile.sallamGoNumber })
     } catch (error) {
       console.warn('Could not load SALLAM profile details:', error)
     }
@@ -80,11 +83,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   checkLogin: async (login) => /^[a-z0-9_]{3,32}$/.test(login.trim().toLowerCase()),
 
-  sendRegistrationEmail: async (email, password) => {
+  sendRegistrationEmail: async (email, password, username, displayName) => {
     set({ isLoading: true, error: null })
     try {
       const normalizedEmail = normalizeEmail(email)
-      const result = await startRegistration({ email: normalizedEmail, password })
+      const normalizedUsername = username.trim().toLowerCase()\n      const normalizedDisplayName = displayName.trim()\n      const result = await startRegistration({ email: normalizedEmail, password, username: normalizedUsername, displayName: normalizedDisplayName })
       set({
         isLoading: false, error: null,
         emailForVerification: normalizedEmail,
@@ -129,7 +132,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     useChatStore.getState().cleanup()
     clearSallamSession()
     set({
-      isAuthenticated: false, userId: null, displayName: null, avatar: null, sallamGoNumber: null,
+      isAuthenticated: false, userId: null, displayName: null, username: null, avatar: null, sallamGoNumber: null,
       isLoading: false, error: null, emailForVerification: null, loginForVerification: null,
       passwordForVerification: null, displayNameForVerification: null, registrationId: null, challengeId: null, verificationStep: 'none',
     })
