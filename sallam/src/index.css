@@ -123,35 +123,48 @@
 .sgo-auth * { box-sizing: border-box !important; }
 .sgo-brand-panel {
   display: flex !important;
-  flex: 0 0 52% !important;
-  width: 52% !important;
+  flex: 0 0 50% !important;
+  width: 50% !important;
   min-width: 0 !important;
   min-height: 100vh !important;
   min-height: 100dvh !important;
   padding: clamp(28px, 4vw, 64px) !important;
   border-right: 1px solid rgba(255,255,255,.09) !important;
+  background: radial-gradient(ellipse at 50% 42%, rgba(34,103,230,.13), transparent 58%) !important;
 }
 .sgo-form-panel {
   display: flex !important;
-  flex: 1 1 48% !important;
-  width: 48% !important;
+  flex: 0 0 50% !important;
+  width: 50% !important;
   min-width: 0 !important;
   min-height: 100vh !important;
   min-height: 100dvh !important;
-  padding: 40px clamp(22px, 5vw, 76px) !important;
-  background: rgba(255,255,255,.018) !important;
+  padding: 40px clamp(22px, 4vw, 68px) !important;
+  background: radial-gradient(ellipse at 50% 50%, rgba(67,82,180,.11), transparent 70%) !important;
 }
-.sgo-form-wrap { width: 100% !important; max-width: 480px !important; margin: auto !important; }
+.sgo-form-wrap { width: 100% !important; max-width: 580px !important; margin: auto !important; }
 .sgo-card {
   width: 100% !important;
-  padding: clamp(24px, 3vw, 42px) !important;
   color: #f7f9ff !important;
-  background: linear-gradient(145deg, rgba(28,39,75,.78), rgba(15,21,48,.72)) !important;
-  border: 1px solid rgba(174,204,255,.2) !important;
-  border-radius: 28px !important;
-  box-shadow: 0 28px 90px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.12) !important;
-  backdrop-filter: blur(28px) saturate(145%) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(145%) !important;
+  background: linear-gradient(145deg, rgba(31,45,88,.82), rgba(13,20,49,.78)) !important;
+  border: 1px solid rgba(169,203,255,.42) !important;
+  border-radius: 34px !important;
+  box-shadow: 0 0 0 1px rgba(125,177,255,.10), 0 0 34px rgba(75,139,255,.22), 0 30px 100px rgba(0,0,0,.48), inset 0 1px 0 rgba(255,255,255,.24) !important;
+  backdrop-filter: blur(30px) saturate(155%) !important;
+  -webkit-backdrop-filter: blur(30px) saturate(155%) !important;
+}
+.sgo-card::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(135deg, rgba(119,221,255,.8), rgba(255,255,255,.12) 32%, rgba(179,111,255,.7) 72%, rgba(92,218,255,.8));
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  opacity: .78;
 }
 .sgo-auth h1, .sgo-auth h2, .sgo-auth p, .sgo-auth label { color: inherit; }
 .sgo-card h2 { color: #fff !important; font-size: clamp(26px, 2.2vw, 34px) !important; line-height: 1.2 !important; }
@@ -185,7 +198,25 @@
 }
 .sgo-auth a, .sgo-auth button { cursor: pointer; }
 .sgo-mobile-brand { display: none !important; }
-@media (max-width: 1023px) {
+.sgo-auth-divider span {
+  height: 1px;
+  flex: 1;
+  background: linear-gradient(90deg, transparent, rgba(210,225,255,.55));
+}
+.sgo-auth-divider span:last-child {
+  background: linear-gradient(90deg, rgba(210,225,255,.55), transparent);
+}
+.sgo-primary-button { position: relative; overflow: hidden; }
+.sgo-primary-button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 20%, rgba(255,255,255,.24) 48%, transparent 76%);
+  transform: translateX(-120%);
+  transition: transform .7s ease;
+}
+.sgo-primary-button:hover::after { transform: translateX(120%); }
+@media (max-width: 1279px) {
   .sgo-auth { display: flex !important; flex-direction: column !important; justify-content: center !important; padding: max(22px, env(safe-area-inset-top)) 18px max(22px, env(safe-area-inset-bottom)) !important; }
   .sgo-brand-panel { display: none !important; }
   .sgo-form-panel { display: flex !important; flex: 1 1 auto !important; width: 100% !important; min-height: auto !important; padding: 0 !important; align-items: center !important; justify-content: center !important; background: transparent !important; }
