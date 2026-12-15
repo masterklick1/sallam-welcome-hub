@@ -32,6 +32,7 @@ export interface Message {
   text: string
   ts: Date
   read?: boolean
+  deliveryStatus?: 'SENT' | 'DELIVERED' | 'READ'
   edited?: boolean
   // Reply
   replyTo?: {
