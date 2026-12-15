@@ -8,6 +8,7 @@ import { ResendEmailVerificationProvider } from "./lib/resend-email-provider";
 import { ChatService } from "./lib/chat-service";
 import { PasswordResetService } from "./lib/password-reset-service";
 import { LinkedDeviceService } from "./lib/linked-device-service";
+import { MessageMutationService } from "./lib/message-mutation-service";
 
 export interface Env {
   APP_ENV: string;
@@ -117,6 +118,7 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
     const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
     const session = await auth.authenticate(request.headers.get("authorization"));
     const service = new ChatService(prisma, session.userId, session.sessionId);
+    const messageMutations = new MessageMutationService(prisma, session.userId);
     const url = new URL(request.url);
     const path = url.pathname;
     let data: unknown;
@@ -140,6 +142,10 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
       data = await service.sendMessage(await readJsonBody(request));
     } else if (path === "/api/v1/receipts/read" && request.method === "POST") {
       data = await service.markRead(await readJsonBody(request));
+    } else if (/^\\/api\\/v1\\/messages\\/[0-9a-f-]{36}$/i.test(path) && request.method === "PATCH") {
+      data = await messageMutations.editMessage(path.split("/").pop(), await readJsonBody(request));
+    } else if (/^\\/api\\/v1\\/messages\\/[0-9a-f-]{36}$/i.test(path) && request.method === "DELETE") {
+      data = await messageMutations.deleteMessage(path.split("/").pop());
     } else {
       const typingMatch = path.match(/^\/api\/v1\/conversations\/([0-9a-f-]{36})\/typing$/i);
       const syncMatch = path.match(/^\/api\/v1\/conversations\/([0-9a-f-]{36})\/sync$/i);
@@ -348,6 +354,7 @@ export default {
         url.pathname === "/api/v1/contacts" ||
         url.pathname === "/api/v1/conversations" ||
         url.pathname === "/api/v1/messages" ||
+        /^\\/api\\/v1\\/messages\\/[0-9a-f-]{36}$/i.test(url.pathname) ||
         url.pathname === "/api/v1/receipts/read" ||
         /^\/api\/v1\/conversations\/[0-9a-f-]{36}\/(messages|sync|typing)$/i.test(url.pathname)
       ) {
