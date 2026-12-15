@@ -1371,7 +1371,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           sent = await sendSallamMessage({
             conversationId: activeChatId,
             text: safeText,
-            kind: 'IMAGE',
+            kind: imageFile.type.startsWith('image/') ? 'IMAGE' : 'FILE',
             clientMessageId,
           })
           attachment = await attachSallamFile(sent.id, uploaded.uploadId)
