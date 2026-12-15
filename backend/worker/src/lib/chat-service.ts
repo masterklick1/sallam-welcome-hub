@@ -38,14 +38,14 @@ export class ChatService {
       take: 200,
       select: {
         id: true, alias: true, createdAt: true,
-        target: { select: { id: true, username: true, displayName: true, avatarKey: true, bio: true } },
+        target: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, bio: true } },
       },
     });
     return contacts
-      .filter((item) => !query || [item.alias, item.target.username, item.target.displayName]
+      .filter((item) => !query || [item.alias, item.target.username, item.target.displayName, item.target.sallamGoNumber]
         .some((value) => value?.toLowerCase().includes(query)))
       .map((item) => ({
-        id: item.id, userId: item.target.id, username: item.target.username,
+        id: item.id, userId: item.target.id, username: item.target.username, sallamGoNumber: item.target.sallamGoNumber,
         displayName: item.alias || item.target.displayName,
         avatarKey: item.target.avatarKey, bio: item.target.bio, createdAt: item.createdAt,
       }));
@@ -60,6 +60,7 @@ export class ChatService {
         OR: [
           { username: { contains: query, mode: "insensitive" } },
           { displayName: { contains: query, mode: "insensitive" } },
+          { sallamGoNumber: { contains: query, mode: "insensitive" } },
         ],
         NOT: {
           OR: [
@@ -70,7 +71,7 @@ export class ChatService {
       },
       take: 30,
       orderBy: { username: "asc" },
-      select: { id: true, username: true, displayName: true, avatarKey: true, bio: true },
+      select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, bio: true },
     });
   }
 
@@ -93,9 +94,9 @@ export class ChatService {
       where: { ownerId_targetUserId: { ownerId: this.userId, targetUserId } },
       create: { ownerId: this.userId, targetUserId, ...(alias ? { alias } : {}) },
       update: { alias: alias || null },
-      select: { id: true, alias: true, createdAt: true, target: { select: { id: true, username: true, displayName: true, avatarKey: true, bio: true } } },
+      select: { id: true, alias: true, createdAt: true, target: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, bio: true } } },
     });
-    return { id: item.id, userId: item.target.id, username: item.target.username, displayName: item.alias || item.target.displayName, avatarKey: item.target.avatarKey, bio: item.target.bio, createdAt: item.createdAt };
+    return { id: item.id, userId: item.target.id, username: item.target.username, sallamGoNumber: item.target.sallamGoNumber, displayName: item.alias || item.target.displayName, avatarKey: item.target.avatarKey, bio: item.target.bio, createdAt: item.createdAt };
   }
 
   async listConversations() {
