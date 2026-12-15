@@ -230,8 +230,9 @@ async function handleLinkedDevices(request: Request, env: Env): Promise<Response
       return json({ success: true, data: await service.listDevices(session.userId, session.sessionId), error: null });
     }
     const revokeMatch = path.match(/^\/api\/v1\/devices\/([0-9a-f-]{36})$/i);
-    if (revokeMatch && request.method === "DELETE") {
-      const result = await service.revokeDevice(session.userId, session.sessionId, revokeMatch[1]);
+    const deviceId = revokeMatch?.[1];
+    if (deviceId && request.method === "DELETE") {
+      const result = await service.revokeDevice(session.userId, session.sessionId, deviceId);
       if (result.currentSessionRevoked) {
         return json({ success: true, data: result, error: null });
       }
