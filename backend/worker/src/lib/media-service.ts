@@ -9,7 +9,7 @@ const ALLOWED_TYPES = new Set([
 ]);
 
 function safeFileName(value: string): string {
-  const name = value.normalize("NFKC").replace(/[\\/\\0-\\x1f\\x7f]/g, "_").trim().slice(0, 180);
+  const name = value.normalize("NFKC").replace(/[\/\\\x00-\x1f\x7f]/g, "_").trim().slice(0, 180);
   return name || "file";
 }
 
