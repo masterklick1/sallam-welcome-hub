@@ -10,6 +10,7 @@ export default function SearchScreen() {
     setSearchQuery,
     searchUsers,
     searchResults,
+    searchError,
     isSearching,
     setActiveChat,
     openSallamUserChat,
@@ -68,6 +69,12 @@ export default function SearchScreen() {
       </div>
 
       <div className="flex-1 overflow-y-auto overscroll-contain">
+        {searchError && searchQuery.trim().length >= 2 && (
+          <div className="mx-4 my-2 rounded-xl border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+            Ошибка поиска SALLAM: {searchError}
+          </div>
+        )}
+
         {isSearching && (
           <div className="px-4 py-2 text-sm text-gray-500 dark:text-gray-400">Поиск...</div>
         )}
