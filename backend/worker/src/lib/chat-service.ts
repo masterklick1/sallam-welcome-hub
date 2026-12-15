@@ -8,7 +8,7 @@ const cleanString = (value: unknown, max: number) =>
   typeof value === "string" ? value.trim().slice(0, max) : "";
 
 export class ChatService {
-  constructor(private readonly db: Db, private readonly userId: string, private readonly sessionId: string) {}
+  constructor(private readonly db: Db, private readonly userId: string, private readonly sessionId = '') {}
 
   async heartbeat() {
     const session = await this.db.session.findFirst({
