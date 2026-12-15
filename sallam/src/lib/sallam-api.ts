@@ -30,6 +30,8 @@ export type SallamMessage = {
   kind: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE' | 'FILE';
   text?: string | null;
   createdAt: string;
+  editedAt?: string | null;
+  deletedAt?: string | null;
   sender: SallamUser;
   attachments?: Array<{
     id: string; storageKey: string; fileName: string; mimeType: string;
@@ -124,7 +126,7 @@ async function parseResponse<T>(response: Response): Promise<T> {
   return payload.data;
 }
 
-async function sendJson(path: string, body: unknown, accessToken?: string, method: 'POST' | 'PATCH' = 'POST'): Promise<Response> {
+async function sendJson(path: string, body: unknown, accessToken?: string, method: 'POST' | 'PATCH' | 'DELETE' = 'POST'): Promise<Response> {
   try {
     return await fetch(`${API_BASE}${path}`, {
       method,
@@ -139,7 +141,7 @@ async function sendJson(path: string, body: unknown, accessToken?: string, metho
   }
 }
 
-async function request<T>(path: string, body: unknown, accessToken?: string, method: 'POST' | 'PATCH' = 'POST'): Promise<T> {
+async function request<T>(path: string, body: unknown, accessToken?: string, method: 'POST' | 'PATCH' | 'DELETE' = 'POST'): Promise<T> {
   const response = await sendJson(path, body, accessToken, method);
   if (response.status === 401 && accessToken) {
     const session = readSallamSession();
@@ -285,6 +287,16 @@ export function sendSallamMessage(input: {
     clientMessageId: input.clientMessageId || crypto.randomUUID(),
     kind: input.kind || 'TEXT',
   }, requireAccessToken());
+}
+
+export function editSallamMessage(messageId: string, text: string): Promise<{ id: string; conversationId: string; senderId: string; kind: 'TEXT'; text: string; editedAt: string | null; deletedAt: string | null; createdAt: string; updatedAt: string }> {
+  return request(`/api/v1/messages/${encodeURIComponent(messageId)}`, { text }, requireAccessToken(), 'PATCH');
+}
+
+export function deleteSallamMessage(messageId: string): Promise<{
+  id: string; conversationId: string; senderId: string; deletedAt: string;
+}> {
+  return request(`/api/v1/messages/${encodeURIComponent(messageId)}`, {}, requireAccessToken(), 'DELETE');
 }
 
 export function markSallamConversationRead(conversationId: string): Promise<{ conversationId: string; readAt: string }> {

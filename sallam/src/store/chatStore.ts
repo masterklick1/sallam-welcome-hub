@@ -3,7 +3,7 @@ import type { Chat, Message, Reaction, StickerPack } from '@/types'
 import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createImageDrafty, uploadFile, getFileUrl } from '@/lib/tinode-client'
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
 import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
-import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, readSallamSession, searchSallamUsers, sendSallamMessage } from '@/lib/sallam-api'
+import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage } from '@/lib/sallam-api'
 import { mapSallamConversationToChat, mapSallamMessageToMessage } from '@/lib/sallam-chat-adapter'
 
 // в”Ђв”Ђв”Ђ Mock Data (removed - using real Tinode data only) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
@@ -1638,8 +1638,38 @@ export const useChatStore = create<ChatState>((set, get) => ({
   startEdit: (messageId) => set({ editingMessageId: messageId }),
 
   editMessage: async (messageId, newText, draftyContent) => {
-    const { activeChatId, messages } = get()
+    const { activeChatId, messages, sallamConversationIds } = get()
     if (!activeChatId || !newText.trim()) return
+
+    if (sallamConversationIds.includes(activeChatId)) {
+      const msg = messages[activeChatId]?.find((m) => m.id === messageId)
+      if (!msg || msg.deleted || msg.id.startsWith('pending:')) return
+      const previousText = msg.text
+      set((state) => ({
+        messages: {
+          ...state.messages,
+          [activeChatId]: state.messages[activeChatId]?.map((m) =>
+            m.id === messageId ? { ...m, text: newText.trim(), edited: true } : m
+          ) || [],
+        },
+        editingMessageId: null,
+      }))
+      try {
+        await editSallamMessage(messageId, newText.trim())
+      } catch (error) {
+        set((state) => ({
+          messages: {
+            ...state.messages,
+            [activeChatId]: state.messages[activeChatId]?.map((m) =>
+              m.id === messageId ? { ...m, text: previousText, edited: msg.edited } : m
+            ) || [],
+          },
+          editingMessageId: messageId,
+        }))
+        throw error
+      }
+      return
+    }
 
     const msg = messages[activeChatId]?.find((m) => m.id === messageId)
     if (!msg || !msg.seq) return
@@ -1672,8 +1702,23 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   deleteMessage: async (messageId, hard = false) => {
-    const { activeChatId, messages } = get()
+    const { activeChatId, messages, sallamConversationIds } = get()
     if (!activeChatId) return
+
+    if (sallamConversationIds.includes(activeChatId)) {
+      const msg = messages[activeChatId]?.find((m) => m.id === messageId)
+      if (!msg || msg.deleted || msg.id.startsWith('pending:')) return
+      await deleteSallamMessage(messageId)
+      set((state) => ({
+        messages: {
+          ...state.messages,
+          [activeChatId]: state.messages[activeChatId]?.map((m) =>
+            m.id === messageId ? { ...m, text: 'Сообщение удалено', deleted: true, edited: false } : m
+          ) || [],
+        },
+      }))
+      return
+    }
 
     const msg = messages[activeChatId]?.find((m) => m.id === messageId)
     if (!msg || !msg.seq) return

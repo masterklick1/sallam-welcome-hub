@@ -34,6 +34,7 @@ export interface Message {
   read?: boolean
   deliveryStatus?: 'SENT' | 'DELIVERED' | 'READ'
   edited?: boolean
+  deleted?: boolean
   // Reply
   replyTo?: {
     seq: number
