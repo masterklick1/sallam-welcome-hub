@@ -158,21 +158,28 @@ export class ChatService {
       select: { id: true },
     });
     if (blocked) throw new ApiError(403, "UNAUTHORIZED", "Conversation cannot be created.");
-    const existing = await this.db.conversation.findFirst({
-      where: { type: "DIRECT", AND: [
-        { members: { some: { userId: this.userId, leftAt: null } } },
-        { members: { some: { userId: targetUserId, leftAt: null } } },
-      ] },
-      select: { id: true },
+    // Serialize creation for this unordered user pair. This prevents two
+    // simultaneous requests (e.g. both users opening each other) from making
+    // duplicate DIRECT conversations without requiring a destructive data migration.
+    const pairKey = [this.userId, targetUserId].sort().join(":");
+    return this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${pairKey}, 0))`;
+      const existing = await tx.conversation.findFirst({
+        where: { type: "DIRECT", AND: [
+          { members: { some: { userId: this.userId, leftAt: null } } },
+          { members: { some: { userId: targetUserId, leftAt: null } } },
+        ] },
+        select: { id: true },
+      });
+      if (existing) return { id: existing.id, created: false };
+      const conversation = await tx.conversation.create({
+        data: { type: "DIRECT", members: { create: [
+          { userId: this.userId, role: "OWNER" }, { userId: targetUserId, role: "MEMBER" },
+        ] } },
+        select: { id: true },
+      });
+      return { id: conversation.id, created: true };
     });
-    if (existing) return { id: existing.id, created: false };
-    const conversation = await this.db.conversation.create({
-      data: { type: "DIRECT", members: { create: [
-        { userId: this.userId, role: "OWNER" }, { userId: targetUserId, role: "MEMBER" },
-      ] } },
-      select: { id: true },
-    });
-    return { id: conversation.id, created: true };
   }
 
   async listMessages(conversationIdValue: unknown, beforeValue?: unknown) {
