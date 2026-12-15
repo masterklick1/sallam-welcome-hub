@@ -130,6 +130,8 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
     let data: unknown;
     if (path === "/api/v1/media/upload" && request.method === "POST" && media) {
       data = await media.upload(request);
+    } else if (/^\/api\/v1\/media\/upload\/[0-9a-f-]{36}$/i.test(path) && request.method === "DELETE" && media) {
+      data = await media.discardUpload(path.split("/").pop()!);
     } else if (/^\/api\/v1\/media\/[0-9a-f-]{36}$/i.test(path) && request.method === "GET" && media) {
       return await media.download(path.split("/").pop()!);
     } else if (/^\/api\/v1\/messages\/[0-9a-f-]{36}\/attachments$/i.test(path) && request.method === "POST" && media) {
@@ -368,6 +370,7 @@ export default {
         url.pathname === "/api/v1/conversations" ||
         url.pathname === "/api/v1/messages" ||
         url.pathname === "/api/v1/media/upload" ||
+        /^\/api\/v1\/media\/upload\/[0-9a-f-]{36}$/i.test(url.pathname) ||
         /^\/api\/v1\/media\/[0-9a-f-]{36}$/i.test(url.pathname) ||
         /^\/api\/v1\/messages\/[0-9a-f-]{36}\/attachments$/i.test(url.pathname) ||
         /^\/api\/v1\/messages\/[0-9a-f-]{36}$/i.test(url.pathname) ||
