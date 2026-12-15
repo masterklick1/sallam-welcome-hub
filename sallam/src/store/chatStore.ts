@@ -3,7 +3,7 @@ import type { Chat, Message, Reaction, StickerPack } from '@/types'
 import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createImageDrafty, uploadFile, getFileUrl } from '@/lib/tinode-client'
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
 import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
-import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage } from '@/lib/sallam-api'
+import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, attachSallamFile } from '@/lib/sallam-api'
 import { mapSallamConversationToChat, mapSallamMessageToMessage } from '@/lib/sallam-chat-adapter'
 
 // в”Ђв”Ђв”Ђ Mock Data (removed - using real Tinode data only) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
@@ -1336,7 +1336,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     const safeText = text.trim()
     if (sallamConversationIds.includes(activeChatId)) {
-      if (imageFile || stickerId || !safeText) return
+      if (stickerId || (!safeText && !imageFile)) return
       // A per-conversation lock prevents rapid taps from creating duplicate sends.
       if (sallamSendInFlight.has(activeChatId)) return
       sallamSendInFlight.add(activeChatId)
@@ -1364,16 +1364,30 @@ export const useChatStore = create<ChatState>((set, get) => ({
         ),
       }))
       try {
-        const sent = await sendSallamMessage({
-          conversationId: activeChatId,
-          text: safeText,
-          kind: 'TEXT',
-          clientMessageId,
-        })
+        let sent: Awaited<ReturnType<typeof sendSallamMessage>>
+        let attachment: Awaited<ReturnType<typeof attachSallamFile>> | null = null
+        if (imageFile) {
+          const uploaded = await uploadSallamFile(imageFile)
+          sent = await sendSallamMessage({
+            conversationId: activeChatId,
+            text: safeText,
+            kind: 'IMAGE',
+            clientMessageId,
+          })
+          attachment = await attachSallamFile(sent.id, uploaded.uploadId)
+        } else {
+          sent = await sendSallamMessage({
+            conversationId: activeChatId,
+            text: safeText,
+            kind: 'TEXT',
+            clientMessageId,
+          })
+        }
         const confirmedMessage: Message = {
           ...optimisticMessage,
           id: sent.id,
-          text: sent.text ?? safeText,
+          text: sent.text ?? (attachment ? '' : safeText),
+          attachments: attachment ? [attachment] : undefined,
           ts: new Date(sent.createdAt),
         }
         set((state) => ({
