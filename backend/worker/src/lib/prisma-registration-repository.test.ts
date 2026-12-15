@@ -19,6 +19,8 @@ describe("PrismaRegistrationRepository.createPendingRegistration", () => {
     }],
   };
 
+  const emailChallenge = input.challenges[0]!;
+
   it("persists the attempt and nested challenge in one atomic Prisma create without opening an interactive transaction", async () => {
     const prisma = {
       registrationAttempt: { create: vi.fn().mockResolvedValue({ id: input.registrationId }) },
@@ -29,7 +31,7 @@ describe("PrismaRegistrationRepository.createPendingRegistration", () => {
     await expect(repository.createPendingRegistration(input)).resolves.toEqual({
       id: input.registrationId,
       expiresAt: input.registrationExpiresAt,
-      emailChallengeId: input.challenges[0].id,
+      emailChallengeId: emailChallenge.id,
     });
 
     expect(prisma.registrationAttempt.create).toHaveBeenCalledOnce();
@@ -46,7 +48,7 @@ describe("PrismaRegistrationRepository.createPendingRegistration", () => {
           channel: "EMAIL",
           purpose: "REGISTRATION",
           codeMac: "mac",
-          expiresAt: input.challenges[0].expiresAt,
+          expiresAt: emailChallenge.expiresAt,
         }] },
       }),
     });
