@@ -340,7 +340,7 @@ export default {
       }
 
       if (
-        url.pathname === "/api/v1/presence/heartbeat" ||\n        url.pathname === "/api/v1/presence/heartbeat" ||
+        url.pathname === "/api/v1/presence/heartbeat" ||
         url.pathname === "/api/v1/users/me" ||
         url.pathname === "/api/v1/users/search" ||
         url.pathname === "/api/v1/contacts" ||
