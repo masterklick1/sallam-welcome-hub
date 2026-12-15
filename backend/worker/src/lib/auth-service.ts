@@ -1,7 +1,7 @@
 import type { PrismaClient } from "../generated/prisma/client";
 import { ApiError } from "./api-error";
 import { generateOpaqueToken, hashOpaqueToken, signAccessToken, verifyAccessToken, verifyPassword } from "./auth-crypto";
-import { validateDeviceInput } from "./validation";
+import { normalizeSallamGoLoginNumber, validateDeviceInput } from "./validation";
 
 const ACCESS_TTL_SECONDS = 15 * 60;
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -17,13 +17,6 @@ function parseLoginInput(value: unknown): LoginInput {
   return { identifier, password, device: device.value };
 }
 function normalizeIdentifier(identifier: string): string { return identifier.trim().toLowerCase(); }
-
-// SALLAM-GO is +999 plus the complete 9-digit sequence. Partial numbers are not login IDs.
-export function normalizeSallamGoLoginNumber(identifier: string): string | null {
-  const compact = identifier.trim().replace(/[\s()-]/g, "");
-  const digits = compact.replace(/^\+/, "");
-  return /^999[0-9]{9}$/.test(digits) ? `+${digits}` : null;
-}
 
 export class AuthService {
   constructor(private readonly prisma: PrismaClient, private readonly accessSecret: string, private readonly now: () => Date = () => new Date()) {
