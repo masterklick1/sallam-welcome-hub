@@ -124,10 +124,10 @@ async function parseResponse<T>(response: Response): Promise<T> {
   return payload.data;
 }
 
-async function sendPost(path: string, body: unknown, accessToken?: string): Promise<Response> {
+async function sendJson(path: string, body: unknown, accessToken?: string, method: 'POST' | 'PATCH' = 'POST'): Promise<Response> {
   try {
     return await fetch(`${API_BASE}${path}`, {
-      method: 'POST',
+      method,
       headers: {
         'content-type': 'application/json',
         ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
@@ -139,14 +139,14 @@ async function sendPost(path: string, body: unknown, accessToken?: string): Prom
   }
 }
 
-async function request<T>(path: string, body: unknown, accessToken?: string): Promise<T> {
-  const response = await sendPost(path, body, accessToken);
+async function request<T>(path: string, body: unknown, accessToken?: string, method: 'POST' | 'PATCH' = 'POST'): Promise<T> {
+  const response = await sendJson(path, body, accessToken, method);
   if (response.status === 401 && accessToken) {
     const session = readSallamSession();
     if (!session?.refreshToken) throw new SallamApiError('Сессия SALLAM не найдена.', 401, 'INVALID_REFRESH_TOKEN');
     try {
       const tokens = await refreshAndPersist(session.refreshToken);
-      return parseResponse<T>(await sendPost(path, body, tokens.accessToken));
+      return parseResponse<T>(await sendJson(path, body, tokens.accessToken, method));
     } catch (error) {
       if (error instanceof SallamApiError && error.code === 'INVALID_REFRESH_TOKEN') clearSessionIfRefreshTokenMatches(session.refreshToken);
       throw error;
@@ -297,7 +297,7 @@ export function getMySallamProfile(): Promise<SallamUser> {
 }
 
 export function updateMySallamProfile(input: { displayName?: string; bio?: string | null }): Promise<SallamUser> {
-  return request('/api/v1/users/me', input, requireAccessToken());
+  return request('/api/v1/users/me', input, requireAccessToken(), 'PATCH');
 }
 
 export function requestPasswordReset(email: string): Promise<{ accepted: boolean; message: string; challengeId: string }> {
