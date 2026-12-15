@@ -19,6 +19,7 @@ const userDisplayNameCache = new Map<string, string>()
 const previewHydrationInFlight = new Set<string>()
 const CHAT_PREVIEW_CACHE_KEY = 'lastochka.chatPreviewCache.v1'
 const REACTION_CACHE_KEY = 'lastochka.reactionCache.v1'
+let searchRequestSequence = 0
 
 type ChatPreviewCacheEntry = {
   lastMessage?: string
@@ -358,6 +359,7 @@ interface ChatState {
   activeChatId: string | null
   searchQuery: string
   searchResults: Chat[]
+  searchError: string | null
   isSearching: boolean
   darkMode: boolean
   emojiStyle: 'classic' | 'minimal'
@@ -481,6 +483,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   activeChatId: null,
   searchQuery: '',
   searchResults: [],
+  searchError: null,
   isSearching: false,
   darkMode: false,
   emojiStyle: 'classic',
@@ -802,6 +805,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   setSearchQuery: (query) => set({
     searchQuery: query,
+    searchError: null,
     ...(query.trim() ? {} : { searchResults: [], isSearching: false }),
   }),
 
@@ -812,10 +816,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
       return
     }
 
-    set({ isSearching: true })
+    const requestId = ++searchRequestSequence
+    set({ isSearching: true, searchError: null })
     const q = normalizedQuery.toLowerCase()
     const localMatches = get().chats.filter((chat) => doesChatMatchQuery(chat, q))
     const sallamMatches: Chat[] = []
+    let searchError: string | null = null
 
     // Search SALLAM by display name, username, or Sallam-Go number.
     // A failed SALLAM request must not disable the legacy Tinode search.
@@ -833,6 +839,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           })
         }
       } catch (err) {
+        searchError = err instanceof Error ? err.message : 'Не удалось выполнить поиск SALLAM.'
         console.warn('SALLAM user search unavailable; keeping Tinode search active:', err)
       }
     }
@@ -895,7 +902,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
     }
 
-    set({ searchResults: merged, isSearching: false })
+    if (requestId === searchRequestSequence) {
+      set({ searchResults: merged, searchError, isSearching: false })
+    }
   },
 
   openSallamUserChat: async (userId) => {
