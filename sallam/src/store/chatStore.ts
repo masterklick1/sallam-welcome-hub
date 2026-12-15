@@ -803,20 +803,23 @@ export const useChatStore = create<ChatState>((set, get) => ({
     },
   })),
 
-  setSearchQuery: (query) => set({
+  setSearchQuery: (query) => {
+    searchRequestSequence += 1
+    set({
     searchQuery: query,
     searchError: null,
     ...(query.trim() ? {} : { searchResults: [], isSearching: false }),
-  }),
+    })
+  },
 
   searchUsers: async (query) => {
+    const requestId = ++searchRequestSequence
     const normalizedQuery = query.trim()
     if (normalizedQuery.length < 2) {
-      set({ searchResults: [], isSearching: false })
+      set({ searchResults: [], searchError: null, isSearching: false })
       return
     }
 
-    const requestId = ++searchRequestSequence
     set({ isSearching: true, searchError: null })
     const q = normalizedQuery.toLowerCase()
     const localMatches = get().chats.filter((chat) => doesChatMatchQuery(chat, q))
@@ -844,13 +847,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
     }
 
-    const tn = getTinode()
-    const fnd = tn.getFndTopic()
     const remoteMatches: Chat[] = []
     const remoteSeen = new Set<string>()
     const botMatches: Chat[] = []
 
     try {
+      const tn = getTinode()
+      const fnd = tn.getFndTopic()
       if (!fnd.isSubscribed()) {
         await fnd.subscribe(fnd.startMetaQuery().withSub().build())
       }
