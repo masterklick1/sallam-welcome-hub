@@ -84,18 +84,24 @@ export class PrismaRegistrationRepository implements RegistrationRepository {
       });
       if (completed.count !== 1) return { result: "ALREADY_USED" as const };
 
+      // Allocate inside the account transaction; PostgreSQL sequence handles concurrent signups.
+      const allocated = await tx.$queryRaw<Array<{ value: string }>>`SELECT nextval('sallam_go_number_seq')::text AS value`;
+      const sequenceValue = allocated[0]?.value;
+      if (!sequenceValue || !/^[0-9]{9}$/.test(sequenceValue)) throw new Error("SALLAM-Go number sequence is exhausted or misconfigured.");
+      const sallamGoNumber = `+999${sequenceValue}`;
       const user = await tx.user.create({
         data: {
           username: registration.username,
           displayName: registration.displayName,
           email: registration.email,
+          sallamGoNumber,
           ...(registration.phone ? { phone: registration.phone } : {}),
           passwordHash: registration.passwordHash,
           emailVerifiedAt: registration.emailVerifiedAt,
         },
-        select: { id: true },
+        select: { id: true, sallamGoNumber: true },
       });
-      return { result: "VERIFIED" as const, emailVerified: true, phoneVerified: false, accountCreated: true, userId: user.id };
+      return { result: "VERIFIED" as const, emailVerified: true, phoneVerified: false, accountCreated: true, userId: user.id, sallamGoNumber: user.sallamGoNumber };
     });
   }
 

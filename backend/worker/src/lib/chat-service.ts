@@ -38,21 +38,21 @@ export class ChatService {
       take: 200,
       select: {
         id: true, alias: true, createdAt: true,
-        target: { select: { id: true, username: true, displayName: true, avatarKey: true, bio: true } },
+        target: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, bio: true } },
       },
     });
     return contacts
-      .filter((item) => !query || [item.alias, item.target.username, item.target.displayName]
+      .filter((item) => !query || [item.alias, item.target.username, item.target.displayName, item.target.sallamGoNumber]
         .some((value) => value?.toLowerCase().includes(query)))
       .map((item) => ({
-        id: item.id, userId: item.target.id, username: item.target.username,
+        id: item.id, userId: item.target.id, username: item.target.username, sallamGoNumber: item.target.sallamGoNumber,
         displayName: item.alias || item.target.displayName,
         avatarKey: item.target.avatarKey, bio: item.target.bio, createdAt: item.createdAt,
       }));
   }
 
   async searchUsers(queryValue: unknown) {
-    const query = cleanString(queryValue, 80).replace(/^@/, "").toLowerCase();
+    const query = cleanString(queryValue, 80).replace(/^@/, "").toLowerCase().replace(/[\s-]/g, "");
     if (query.length < 2) throw new ApiError(422, "VALIDATION_FAILED", "Search query must contain at least 2 characters.");
     return this.db.user.findMany({
       where: {
@@ -60,6 +60,7 @@ export class ChatService {
         OR: [
           { username: { contains: query, mode: "insensitive" } },
           { displayName: { contains: query, mode: "insensitive" } },
+          { sallamGoNumber: { contains: query, mode: "insensitive" } },
         ],
         NOT: {
           OR: [
@@ -70,7 +71,7 @@ export class ChatService {
       },
       take: 30,
       orderBy: { username: "asc" },
-      select: { id: true, username: true, displayName: true, avatarKey: true, bio: true },
+      select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, bio: true },
     });
   }
 
@@ -93,9 +94,9 @@ export class ChatService {
       where: { ownerId_targetUserId: { ownerId: this.userId, targetUserId } },
       create: { ownerId: this.userId, targetUserId, ...(alias ? { alias } : {}) },
       update: { alias: alias || null },
-      select: { id: true, alias: true, createdAt: true, target: { select: { id: true, username: true, displayName: true, avatarKey: true, bio: true } } },
+      select: { id: true, alias: true, createdAt: true, target: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, bio: true } } },
     });
-    return { id: item.id, userId: item.target.id, username: item.target.username, displayName: item.alias || item.target.displayName, avatarKey: item.target.avatarKey, bio: item.target.bio, createdAt: item.createdAt };
+    return { id: item.id, userId: item.target.id, username: item.target.username, sallamGoNumber: item.target.sallamGoNumber, displayName: item.alias || item.target.displayName, avatarKey: item.target.avatarKey, bio: item.target.bio, createdAt: item.createdAt };
   }
 
   async listConversations() {
@@ -107,7 +108,7 @@ export class ChatService {
         conversation: {
           select: {
             id: true, type: true, title: true, avatarKey: true, createdAt: true, lastMessageAt: true,
-            members: { where: { leftAt: null }, select: { user: { select: { id: true, username: true, displayName: true, avatarKey: true } } } },
+            members: { where: { leftAt: null }, select: { user: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } } } },
             messages: { orderBy: { createdAt: "desc" }, take: 1, select: { id: true, senderId: true, kind: true, text: true, createdAt: true } },
           },
         },
@@ -159,7 +160,7 @@ export class ChatService {
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 50,
       include: {
-        sender: { select: { id: true, username: true, displayName: true, avatarKey: true } },
+        sender: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } },
         attachments: { select: { id: true, storageKey: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
         receipts: { where: { userId: this.userId }, select: { status: true, deliveredAt: true, readAt: true } },
       },

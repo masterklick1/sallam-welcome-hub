@@ -9,6 +9,7 @@ export type SallamUser = {
   id: string;
   username: string;
   displayName: string;
+  sallamGoNumber: string;
   avatarKey?: string | null;
   bio?: string | null;
 };
@@ -107,7 +108,7 @@ export function startRegistration(input: {
 
 export function verifyRegistration(input: {
   registrationId: string; challengeId: string; code: string;
-}): Promise<{ emailVerified: boolean; phoneVerified: boolean; accountCreated: boolean; userId?: string }> {
+}): Promise<{ emailVerified: boolean; phoneVerified: boolean; accountCreated: boolean; userId?: string; sallamGoNumber?: string }> {
   return request('/api/v1/auth/register/verify', { ...input, channel: 'EMAIL' });
 }
 
