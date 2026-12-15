@@ -9,7 +9,7 @@ import BotsScreen from '@/components/BotsScreen'
 import FullscreenImageViewer from '@/components/FullscreenImageViewer'
 import { MessageCircle } from 'lucide-react'
 import LoginScreen from '@/components/auth/LoginScreen'
-import { readSallamSession } from '@/lib/sallam-api'
+import { heartbeatSallamPresence, readSallamSession } from '@/lib/sallam-api'
 
 export default function App() {
   const { view, darkMode, fullscreenImage, activeChatId } = useChatStore()
@@ -30,6 +30,28 @@ export default function App() {
     window.addEventListener('online', restoreWhenOnline)
     return () => window.removeEventListener('online', restoreWhenOnline)
   }, [tryAutoLogin])
+
+  // Heartbeat the active device so online/last-seen reflects real activity.
+  useEffect(() => {
+    if (!isAuthenticated) return
+    let sending = false
+    const heartbeat = async () => {
+      if (sending || document.visibilityState !== 'visible' || !navigator.onLine) return
+      sending = true
+      try { await heartbeatSallamPresence() }
+      catch (error) { console.warn('SALLAM presence heartbeat failed:', error) }
+      finally { sending = false }
+    }
+    void heartbeat()
+    const timer = window.setInterval(() => { void heartbeat() }, 20000)
+    window.addEventListener('online', heartbeat)
+    document.addEventListener('visibilitychange', heartbeat)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('online', heartbeat)
+      document.removeEventListener('visibilitychange', heartbeat)
+    }
+  }, [isAuthenticated])
 
   // Keep the SALLAM inbox fresh when another user starts a conversation.
   // The API currently uses cursor-based polling rather than a realtime socket.

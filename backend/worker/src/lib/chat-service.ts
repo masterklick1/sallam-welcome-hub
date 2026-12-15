@@ -8,7 +8,38 @@ const cleanString = (value: unknown, max: number) =>
   typeof value === "string" ? value.trim().slice(0, max) : "";
 
 export class ChatService {
-  constructor(private readonly db: Db, private readonly userId: string) {}
+  constructor(private readonly db: Db, private readonly userId: string, private readonly sessionId = '') {}
+
+  async heartbeat() {
+    const session = await this.db.session.findFirst({
+      where: { id: this.sessionId, userId: this.userId, revokedAt: null },
+      select: { deviceId: true },
+    });
+    if (!session) throw new ApiError(401, "UNAUTHORIZED", "Session is no longer active.");
+    const now = new Date();
+    await this.db.device.updateMany({
+      where: { id: session.deviceId, userId: this.userId },
+      data: { lastActiveAt: now },
+    });
+    return { lastActiveAt: now.toISOString() };
+  }
+
+  async setTyping(conversationIdValue: unknown, typingValue: unknown) {
+    const conversationId = cleanString(conversationIdValue, 64);
+    if (!conversationId) throw new ApiError(422, "VALIDATION_FAILED", "Conversation ID is required.");
+    await this.requireMembership(conversationId);
+    const now = new Date();
+    if (typingValue === true) {
+      await this.db.typingState.upsert({
+        where: { conversationId_userId: { conversationId, userId: this.userId } },
+        create: { conversationId, userId: this.userId, expiresAt: new Date(now.getTime() + 7000) },
+        update: { expiresAt: new Date(now.getTime() + 7000) },
+      });
+    } else {
+      await this.db.typingState.deleteMany({ where: { conversationId, userId: this.userId } });
+    }
+    return { typing: typingValue === true };
+  }
 
   async getMyProfile() {
     const user = await this.db.user.findFirst({
@@ -133,7 +164,8 @@ export class ChatService {
         conversation: {
           select: {
             id: true, type: true, title: true, avatarKey: true, createdAt: true, lastMessageAt: true,
-            members: { where: { leftAt: null }, select: { user: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } } } },
+            members: { where: { leftAt: null }, select: { user: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, devices: { select: { lastActiveAt: true } } } } } },
+            typingStates: { where: { expiresAt: { gt: new Date() } }, select: { userId: true } },
             messages: { orderBy: { createdAt: "desc" }, take: 1, select: { id: true, senderId: true, kind: true, text: true, createdAt: true } },
           },
         },
@@ -141,7 +173,14 @@ export class ChatService {
     });
     return rows.map(({ conversation }) => ({
       ...conversation,
-      members: conversation.members.map((m) => m.user),
+      members: conversation.members.map((m) => {
+        const devices = m.user.devices ?? [];
+        const dates = devices.map((device) => device.lastActiveAt).filter((value): value is Date => value !== null);
+        const lastSeenAt = dates.length ? new Date(Math.max(...dates.map((value) => value.getTime()))) : null;
+        const online = !!lastSeenAt && Date.now() - lastSeenAt.getTime() < 60000;
+        const { devices: _devices, ...user } = m.user;
+        return { ...user, online, lastSeenAt: lastSeenAt?.toISOString() ?? null, typing: (conversation.typingStates ?? []).some((state) => state.userId === m.user.id) };
+      }),
       lastMessage: conversation.messages[0] ?? null,
       messages: undefined,
     }));
