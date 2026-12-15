@@ -116,11 +116,11 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
   try {
     const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
     const session = await auth.authenticate(request.headers.get("authorization"));
-    const service = new ChatService(prisma, session.userId);
+    const service = new ChatService(prisma, session.userId, session.sessionId);
     const url = new URL(request.url);
     const path = url.pathname;
     let data: unknown;
-    if (path === "/api/v1/users/me" && request.method === "GET") {
+    if (path === "/api/v1/presence/heartbeat" && request.method === "POST") {\n      data = await service.heartbeat();\n    } else if (path === "/api/v1/users/me" && request.method === "GET") {
       data = await service.getMyProfile();
     } else if (path === "/api/v1/users/search" && request.method === "GET") {
       data = await service.searchUsers(url.searchParams.get("q"));
@@ -139,7 +139,7 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
     } else {
       const syncMatch = path.match(/^\/api\/v1\/conversations\/([0-9a-f-]{36})\/sync$/i);
       const messagesMatch = path.match(/^\/api\/v1\/conversations\/([0-9a-f-]{36})\/messages$/i);
-      if (syncMatch && request.method === "GET") {
+      if (typingMatch && request.method === "POST") {\n        const body = await readJsonBody(request);\n        data = await service.setTyping(typingMatch[1], body?.typing);\n      } else if (syncMatch && request.method === "GET") {
         data = await service.syncMessages(syncMatch[1], url.searchParams.get("after") ?? undefined);
       } else if (messagesMatch && request.method === "GET") {
         data = await service.listMessages(messagesMatch[1], url.searchParams.get("before") ?? undefined);
@@ -334,7 +334,7 @@ export default {
       }
 
       if (
-        url.pathname === "/api/v1/users/me" ||
+        url.pathname === "/api/v1/presence/heartbeat" ||\n        url.pathname === "/api/v1/users/me" ||
         url.pathname === "/api/v1/users/search" ||
         url.pathname === "/api/v1/contacts" ||
         url.pathname === "/api/v1/conversations" ||
