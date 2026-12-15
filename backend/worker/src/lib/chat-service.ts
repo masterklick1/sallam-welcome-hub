@@ -63,13 +63,17 @@ export class ChatService {
   async searchUsers(queryValue: unknown) {
     const query = cleanString(queryValue, 80).replace(/^@/, "").toLowerCase().replace(/[\s-]/g, "");
     if (query.length < 2) throw new ApiError(422, "VALIDATION_FAILED", "Search query must contain at least 2 characters.");
+    const numberDigits = query.replace(/\\D/g, "");
+    const numberTerms = numberDigits.length >= 2
+      ? Array.from(new Set([query, numberDigits, `+${numberDigits}`]))
+      : [query];
     return this.db.user.findMany({
       where: {
         id: { not: this.userId }, isActive: true,
         OR: [
           { username: { contains: query, mode: "insensitive" } },
           { displayName: { contains: query, mode: "insensitive" } },
-          { sallamGoNumber: { contains: query, mode: "insensitive" } },
+          ...numberTerms.map((term) => ({ sallamGoNumber: { contains: term, mode: "insensitive" as const } })),
         ],
         NOT: {
           OR: [
