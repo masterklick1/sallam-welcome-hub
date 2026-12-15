@@ -3,7 +3,7 @@ import type { Chat, Message, Reaction, StickerPack } from '@/types'
 import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createImageDrafty, uploadFile, getFileUrl } from '@/lib/tinode-client'
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
 import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
-import { createSallamDirectConversation, listSallamConversations, listSallamMessages, markSallamConversationRead, readSallamSession, searchSallamUsers, sendSallamMessage } from '@/lib/sallam-api'
+import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, readSallamSession, searchSallamUsers, sendSallamMessage } from '@/lib/sallam-api'
 import { mapSallamConversationToChat, mapSallamMessageToMessage } from '@/lib/sallam-chat-adapter'
 
 // в”Ђв”Ђв”Ђ Mock Data (removed - using real Tinode data only) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
@@ -22,6 +22,34 @@ const REACTION_CACHE_KEY = 'lastochka.reactionCache.v1'
 let searchRequestSequence = 0
 const sallamSendInFlight = new Set<string>()
 const sallamMessageLoadsInFlight = new Set<string>()
+
+const SALLAM_SYNC_CURSOR_KEY = 'sallam.syncCursors.v1'
+
+function readSallamSyncCursor(userId: string, conversationId: string): string | null {
+  try {
+    const cursors = JSON.parse(localStorage.getItem(SALLAM_SYNC_CURSOR_KEY) || '{}') as Record<string, string>
+    return cursors[`${userId}:${conversationId}`] || null
+  } catch {
+    return null
+  }
+}
+
+function writeSallamSyncCursor(userId: string, conversationId: string, cursor: string | null) {
+  try {
+    const cursors = JSON.parse(localStorage.getItem(SALLAM_SYNC_CURSOR_KEY) || '{}') as Record<string, string>
+    const key = `${userId}:${conversationId}`
+    if (cursor) cursors[key] = cursor
+    else delete cursors[key]
+    localStorage.setItem(SALLAM_SYNC_CURSOR_KEY, JSON.stringify(cursors))
+  } catch {
+    // Cursor persistence is an optimization; server history remains authoritative.
+  }
+}
+
+function cursorFromSallamMessage(message: { id: string; createdAt: string }): string {
+  return `${message.createdAt}~${message.id}`
+}
+
 
 type ChatPreviewCacheEntry = {
   lastMessage?: string
@@ -1066,20 +1094,45 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (sallamMessageLoadsInFlight.has(conversationId)) return
     sallamMessageLoadsInFlight.add(conversationId)
     try {
-      const messages = await listSallamMessages(conversationId)
-      // Ignore a late response from a session that has already been cleared or replaced.
-      if (readSallamSession()?.accessToken !== session.accessToken) return
+      const cursor = readSallamSyncCursor(session.userId, conversationId)
+      let incoming: Awaited<ReturnType<typeof listSallamMessages>> = []
+      let nextCursor = cursor
 
-      const mappedMessages = messages
+      if (!cursor) {
+        // First open or a new device: hydrate the recent history once, then continue incrementally.
+        incoming = await listSallamMessages(conversationId)
+        const last = incoming[incoming.length - 1]
+        nextCursor = last ? cursorFromSallamMessage(last) : null
+      } else {
+        const sync = await syncSallamMessages(conversationId, cursor)
+        incoming = sync.messages
+        nextCursor = sync.nextCursor || cursor
+        // Drain bounded pages so a device that was offline for a long time catches up.
+        let hasMore = sync.hasMore
+        let pageCursor = nextCursor
+        let pages = 1
+        while (hasMore && pageCursor && pages < 5) {
+          const page = await syncSallamMessages(conversationId, pageCursor)
+          incoming = incoming.concat(page.messages)
+          pageCursor = page.nextCursor || pageCursor
+          hasMore = page.hasMore
+          pages += 1
+        }
+        nextCursor = pageCursor
+      }
+
+      if (readSallamSession()?.accessToken !== session.accessToken) return
+      if (nextCursor) writeSallamSyncCursor(session.userId, conversationId, nextCursor)
+
+      const mappedMessages = incoming
         .map((message) => mapSallamMessageToMessage(message, session.userId))
         .sort((a, b) => a.ts.getTime() - b.ts.getTime())
 
       set((state) => {
-        const localPending = (state.messages[conversationId] || []).filter((message) => message.id.startsWith('pending:'))
-        const merged = [...mappedMessages]
-        for (const pending of localPending) {
-          if (!merged.some((message) => message.text === pending.text && message.senderId === pending.senderId)) merged.push(pending)
-        }
+        const current = state.messages[conversationId] || []
+        const mergedById = new Map(current.map((message) => [message.id, message]))
+        for (const message of mappedMessages) mergedById.set(message.id, message)
+        const merged = Array.from(mergedById.values())
         merged.sort((a, b) => a.ts.getTime() - b.ts.getTime())
         return {
           messages: { ...state.messages, [conversationId]: merged },
@@ -1093,10 +1146,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
         }
       })
 
-      // Do not block the visible message list on the read-receipt round trip.
-      void markSallamConversationRead(conversationId).catch((error) => {
-        console.warn('SALLAM read receipt could not be updated:', error)
-      })
+      if (incoming.length > 0 || !cursor) {
+        void markSallamConversationRead(conversationId).catch((error) => {
+          console.warn('SALLAM read receipt could not be updated:', error)
+        })
+      }
+    } catch (error) {
+      console.warn('SALLAM incremental sync failed; existing messages were kept:', error)
     } finally {
       sallamMessageLoadsInFlight.delete(conversationId)
     }
