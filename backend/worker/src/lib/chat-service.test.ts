@@ -1,6 +1,26 @@
 import { describe, expect, it, vi } from "vitest";
 import { ChatService } from "./chat-service";
 
+describe("ChatService receipt synchronization", () => {
+  it("marks messages delivered to the current recipient and returns outgoing receipt updates", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 2 });
+    const outgoing = [{ id: "sent-message", receipts: [{ userId: "peer", status: "READ" }] }];
+    const db = {
+      conversationMember: { findFirst: vi.fn().mockResolvedValue({ id: "membership", role: "MEMBER" }) },
+      messageReceipt: { updateMany },
+      message: { findMany: vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce(outgoing) },
+    };
+    const service = new ChatService(db as never, "current-user");
+    const result = await service.syncMessages("conversation-id");
+
+    expect(updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ userId: "current-user", status: "SENT" }),
+      data: expect.objectContaining({ status: "DELIVERED", deliveredAt: expect.any(Date) }),
+    }));
+    expect(result.receiptUpdates).toEqual([{ messageId: "sent-message", receipts: outgoing[0]!.receipts }]);
+  });
+});
+
 describe("ChatService block enforcement", () => {
   it("returns the complete original message for an idempotent retry", async () => {
     const original = {
