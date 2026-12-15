@@ -8,7 +8,20 @@ function fakeBucket() {
       let bytes: Uint8Array;
       if (value instanceof Uint8Array) bytes = value;
       else if (value instanceof ArrayBuffer) bytes = new Uint8Array(value);
-      else bytes = new Uint8Array();
+      else if (value instanceof ReadableStream) {
+        const reader = value.getReader();
+        const parts: Uint8Array[] = [];
+        let total = 0;
+        while (true) {
+          const { done, value: part } = await reader.read();
+          if (done) break;
+          parts.push(part);
+          total += part.byteLength;
+        }
+        bytes = new Uint8Array(total);
+        let offset = 0;
+        for (const part of parts) { bytes.set(part, offset); offset += part.byteLength; }
+      } else bytes = new Uint8Array();
       objects.set(key, { bytes, customMetadata: options?.customMetadata || {}, ...(options?.httpMetadata ? { httpMetadata: options.httpMetadata } : {}) });
       return {} as R2Object;
     }),
@@ -55,7 +68,7 @@ describe("SALLAM private media", () => {
   });
 
   it("associates an owned staged upload with a message in the same conversation", async () => {
-    const { bucket } = fakeBucket();
+    const { bucket, objects } = fakeBucket();
     const created = {
       id: "00000000-0000-4000-8000-000000000002",
       fileName: "photo.png",
@@ -88,6 +101,7 @@ describe("SALLAM private media", () => {
       data: expect.objectContaining({ messageId: "00000000-0000-4000-8000-000000000003", storageKey: `attachments/${uploaded.uploadId}` }),
     }));
     expect(bucket.delete).toHaveBeenCalledWith(`staging/user-1/${uploaded.uploadId}`);
+    expect(Array.from(objects.get(`attachments/${uploaded.uploadId}`)?.bytes || [])).toEqual(Array.from(png));
   });
 
   it("does not return an attachment to a user outside its conversation", async () => {
