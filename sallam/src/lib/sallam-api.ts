@@ -141,7 +141,7 @@ async function sendJson(path: string, body: unknown, accessToken?: string, metho
   }
 }
 
-async function request<T>(path: string, body: unknown, accessToken?: string, method: 'POST' | 'PATCH' = 'POST'): Promise<T> {
+async function request<T>(path: string, body: unknown, accessToken?: string, method: 'POST' | 'PATCH' | 'DELETE' = 'POST'): Promise<T> {
   const response = await sendJson(path, body, accessToken, method);
   if (response.status === 401 && accessToken) {
     const session = readSallamSession();
@@ -289,7 +289,7 @@ export function sendSallamMessage(input: {
   }, requireAccessToken());
 }
 
-export function editSallamMessage(messageId: string, text: string): Promise<SallamMessage> {
+export function editSallamMessage(messageId: string, text: string): Promise<{ id: string; conversationId: string; senderId: string; kind: 'TEXT'; text: string; editedAt: string | null; deletedAt: string | null; createdAt: string; updatedAt: string }> {
   return request(`/api/v1/messages/${encodeURIComponent(messageId)}`, { text }, requireAccessToken(), 'PATCH');
 }
 
