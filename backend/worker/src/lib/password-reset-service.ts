@@ -76,7 +76,17 @@ export class PasswordResetService {
     }
     const now = this.now();
     const candidateMac = await createVerificationCodeMac(this.secret, challengeId, code);
+    // Keep the CPU-heavy PBKDF2 derivation outside the interactive transaction.
     const passwordHash = await hashPassword(password);
+    // Resolve the verified active account before opening the transaction. Re-check
+    // those predicates in the transactional update to preserve the security guard.
+    const user = await this.prisma.user.findFirst({
+      where: { email, emailVerifiedAt: { not: null }, isActive: true },
+      select: { id: true },
+    });
+    if (!user) {
+      throw new ApiError(400, "BAD_REQUEST", "Код неверный, истёк или уже использован.");
+    }
     const result = await this.prisma.$transaction(async (tx) => {
       const challenge = await tx.verificationChallenge.findFirst({
         where: { id: challengeId, target: email, channel: "EMAIL", purpose: "PASSWORD_RESET" },
@@ -96,18 +106,16 @@ export class PasswordResetService {
       });
       if (consumed.count !== 1) return "INVALID";
       const updated = await tx.user.updateMany({
-        where: { email, emailVerifiedAt: { not: null }, isActive: true },
+        where: { id: user.id, email, emailVerifiedAt: { not: null }, isActive: true },
         data: { passwordHash },
       });
       if (updated.count !== 1) return "INVALID";
-      const user = await tx.user.findUnique({ where: { email }, select: { id: true } });
-      if (!user) return "INVALID";
       await tx.session.updateMany({
         where: { userId: user.id, revokedAt: null },
         data: { revokedAt: now, lastUsedAt: now },
       });
       return "OK";
-    });
+    }, { maxWait: 10_000, timeout: 20_000 });
     if (result === "LOCKED") throw new ApiError(429, "RATE_LIMITED", "Слишком много попыток. Запросите новый код.");
     if (result !== "OK") throw new ApiError(400, "BAD_REQUEST", "Код неверный, истёк или уже использован.");
     return { passwordUpdated: true, sessionsRevoked: true };
