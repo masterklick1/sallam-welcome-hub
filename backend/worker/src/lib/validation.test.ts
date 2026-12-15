@@ -65,7 +65,11 @@ describe("SALLAM request validation", () => {
         appVersion: "1.2.3",
       },
     });
-    expect(validateDeviceInput({ platform: "IOS", installationId: "abc" }).success).toBe(false);
+    expect(validateDeviceInput({ platform: "IOS", installationId: "ios-install-1234", name: "iPhone" })).toEqual({
+      success: true,
+      value: { platform: "IOS", installationId: "ios-install-1234", name: "iPhone" },
+    });
+    expect(validateDeviceInput({ platform: "UNKNOWN", installationId: "install-123456" }).success).toBe(false);
   });
 
   it("reports malformed JSON without throwing", () => {

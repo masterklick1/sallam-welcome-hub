@@ -7,6 +7,7 @@ import { UnconfiguredVerificationProvider } from "./lib/verification-delivery";
 import { ResendEmailVerificationProvider } from "./lib/resend-email-provider";
 import { ChatService } from "./lib/chat-service";
 import { PasswordResetService } from "./lib/password-reset-service";
+import { LinkedDeviceService } from "./lib/linked-device-service";
 
 export interface Env {
   APP_ENV: string;
@@ -199,6 +200,33 @@ async function handleRegistration(request: Request, env: Env): Promise<Response>
 }
 
 
+async function handleLinkedDevices(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "POST") throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
+  if (!env.DATABASE_URL || !env.SALLAM_ACCESS_TOKEN_SECRET || env.SALLAM_ACCESS_TOKEN_SECRET.length < 32) {
+    throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Device linking is not configured.");
+  }
+  const body = await readJsonBody(request);
+  const prisma = createDatabase(env);
+  try {
+    const service = new LinkedDeviceService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
+    const path = new URL(request.url).pathname;
+    if (path === "/api/v1/devices/link/request") {
+      return json({ success: true, data: await service.createChallenge(body), error: null }, 201);
+    }
+    if (path === "/api/v1/devices/link/claim") {
+      return json({ success: true, data: await service.claimApprovedDevice(body), error: null });
+    }
+    if (path === "/api/v1/devices/link/approve") {
+      const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
+      const session = await auth.authenticate(request.headers.get("authorization"));
+      return json({ success: true, data: await service.approveChallenge(session.userId, body), error: null });
+    }
+    throw new ApiError(404, "NOT_FOUND", "Route not found.");
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
 async function handlePasswordReset(request: Request, env: Env): Promise<Response> {
   if (request.method !== "POST") throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
   if (!env.DATABASE_URL || !env.SALLAM_VERIFICATION_SECRET || env.SALLAM_VERIFICATION_SECRET.length < 32) {
@@ -303,6 +331,18 @@ export default {
 
       if (url.pathname === "/api/v1/auth/register/start" || url.pathname === "/api/v1/auth/register/verify") {
         const response = await handleRegistration(request, env);
+        const responseHeaders = new Headers(response.headers);
+        cors.forEach((value, key) => responseHeaders.set(key, value));
+        responseHeaders.set("x-request-id", id);
+        return new Response(response.body, { status: response.status, headers: responseHeaders });
+      }
+
+      if ([
+        "/api/v1/devices/link/request",
+        "/api/v1/devices/link/approve",
+        "/api/v1/devices/link/claim",
+      ].includes(url.pathname)) {
+        const response = await handleLinkedDevices(request, env);
         const responseHeaders = new Headers(response.headers);
         cors.forEach((value, key) => responseHeaders.set(key, value));
         responseHeaders.set("x-request-id", id);

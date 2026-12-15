@@ -206,3 +206,28 @@ export function requestPasswordReset(email: string): Promise<{ accepted: boolean
 export function confirmPasswordReset(input: { email: string; challengeId: string; code: string; password: string }): Promise<{ passwordUpdated: boolean; sessionsRevoked: boolean }> {
   return request('/api/v1/auth/password-reset/confirm', input);
 }
+
+export type DeviceLinkChallenge = {
+  challengeId: string;
+  secret: string;
+  expiresAt: string;
+  deviceName: string;
+  qrPayload: string;
+};
+
+export function requestDeviceLinkChallenge(deviceName = 'SALLAM GO Web'): Promise<DeviceLinkChallenge> {
+  return request('/api/v1/devices/link/request', { deviceName });
+}
+
+export function approveDeviceLink(challenge: { challengeId: string; secret: string }): Promise<{ approved: boolean }> {
+  return request('/api/v1/devices/link/approve', challenge, requireAccessToken());
+}
+
+export function claimLinkedWebDevice(input: {
+  challengeId: string;
+  secret: string;
+  installationId: string;
+  deviceName?: string;
+}): Promise<{ status: 'pending' } | AuthTokens> {
+  return request('/api/v1/devices/link/claim', input);
+}
