@@ -105,6 +105,15 @@ export class MediaService {
       select: { id: true },
     });
     if (!member) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
+    const finalKey = `attachments/${uploadId}`;
+    const existing = await this.db.attachment.findUnique({
+      where: { storageKey: finalKey },
+      select: { id: true, messageId: true, fileName: true, mimeType: true, sizeBytes: true },
+    });
+    if (existing) {
+      if (existing.messageId !== messageId) throw new ApiError(409, "CONFLICT", "Upload has already been attached to another message.");
+      return { id: existing.id, fileName: existing.fileName, mimeType: existing.mimeType, sizeBytes: Number(existing.sizeBytes) };
+    }
     const storageKey = `staging/${this.userId}/${uploadId}`;
     const staged = await this.bucket.head(storageKey);
     if (!staged || staged.customMetadata?.ownerId !== this.userId) throw new ApiError(404, "NOT_FOUND", "Uploaded file not found.");
@@ -116,7 +125,6 @@ export class MediaService {
     }
     const stagedObject = await this.bucket.get(storageKey);
     if (!stagedObject) throw new ApiError(404, "NOT_FOUND", "Uploaded file not found.");
-    const finalKey = `attachments/${uploadId}`;
     await this.bucket.put(finalKey, stagedObject.body, {
       httpMetadata: { contentType: mimeType, cacheControl: "private, no-store" },
       customMetadata: { ownerId: this.userId, fileName, mimeType, sizeBytes: String(sizeBytes) },
