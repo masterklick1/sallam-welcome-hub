@@ -137,6 +137,7 @@ export default function MessageBubble({
   const [showReactionPicker, setShowReactionPicker] = useState(false)
   const [copiedCodeIndex, setCopiedCodeIndex] = useState<number | null>(null)
   const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({})
+  const attachmentIdsKey = (message.attachments || []).filter((item) => item.mimeType.startsWith('image/')).map((item) => item.id).join('|')
 
   useEffect(() => {
     let cancelled = false
@@ -160,7 +161,7 @@ export default function MessageBubble({
       cancelled = true
       created.forEach((url) => URL.revokeObjectURL(url))
     }
-  }, [message.attachments])
+  }, [attachmentIdsKey])
 
   const copyText = async (value: string) => {
     if (navigator.clipboard?.writeText) {
