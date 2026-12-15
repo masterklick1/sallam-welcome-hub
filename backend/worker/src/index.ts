@@ -6,6 +6,7 @@ import { RegistrationService } from "./lib/registration-service";
 import { UnconfiguredVerificationProvider } from "./lib/verification-delivery";
 import { ResendEmailVerificationProvider } from "./lib/resend-email-provider";
 import { ChatService } from "./lib/chat-service";
+import { PasswordResetService } from "./lib/password-reset-service";
 
 export interface Env {
   APP_ENV: string;
@@ -197,6 +198,34 @@ async function handleRegistration(request: Request, env: Env): Promise<Response>
   }
 }
 
+
+async function handlePasswordReset(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "POST") throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
+  if (!env.DATABASE_URL || !env.SALLAM_VERIFICATION_SECRET || env.SALLAM_VERIFICATION_SECRET.length < 32) {
+    throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Password recovery is not configured.");
+  }
+  if (!env.RESEND_API_KEY) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Email delivery is not configured.");
+  const body = await readJsonBody(request);
+  const prisma = createDatabase(env);
+  try {
+    const service = new PasswordResetService(
+      prisma,
+      new ResendEmailVerificationProvider(env.RESEND_API_KEY, env.RESEND_FROM_EMAIL || "SALLAM <auth@sallam.masterklick.co>"),
+      env.SALLAM_VERIFICATION_SECRET,
+    );
+    const path = new URL(request.url).pathname;
+    if (path === "/api/v1/auth/password-reset/request") {
+      return json({ success: true, data: await service.requestCode(body), error: null }, 202);
+    }
+    if (path === "/api/v1/auth/password-reset/confirm") {
+      return json({ success: true, data: await service.confirm(body), error: null });
+    }
+    throw new ApiError(404, "NOT_FOUND", "Route not found.");
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -274,6 +303,14 @@ export default {
 
       if (url.pathname === "/api/v1/auth/register/start" || url.pathname === "/api/v1/auth/register/verify") {
         const response = await handleRegistration(request, env);
+        const responseHeaders = new Headers(response.headers);
+        cors.forEach((value, key) => responseHeaders.set(key, value));
+        responseHeaders.set("x-request-id", id);
+        return new Response(response.body, { status: response.status, headers: responseHeaders });
+      }
+
+      if (url.pathname === "/api/v1/auth/password-reset/request" || url.pathname === "/api/v1/auth/password-reset/confirm") {
+        const response = await handlePasswordReset(request, env);
         const responseHeaders = new Headers(response.headers);
         cors.forEach((value, key) => responseHeaders.set(key, value));
         responseHeaders.set("x-request-id", id);
