@@ -30,6 +30,7 @@ export function mapSallamConversationToChat(
       ? (conversation.title?.trim() || 'Группа')
       : (peer?.displayName || peer?.username || 'Пользователь'),
     login: peer?.username,
+    sallamGoNumber: peer?.sallamGoNumber,
     description: peer?.bio || undefined,
     isGroup: conversation.type === 'GROUP',
     membersCount: conversation.type === 'GROUP' ? conversation.members.length : undefined,
