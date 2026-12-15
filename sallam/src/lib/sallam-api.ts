@@ -193,3 +193,8 @@ export function sendSallamMessage(input: {
 export function markSallamConversationRead(conversationId: string): Promise<{ conversationId: string; readAt: string }> {
   return request('/api/v1/receipts/read', { conversationId }, requireAccessToken());
 }
+
+
+export function getMySallamProfile(): Promise<SallamUser> {
+  return get('/api/v1/users/me', requireAccessToken());
+}
