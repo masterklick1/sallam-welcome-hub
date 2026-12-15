@@ -38,6 +38,7 @@ describe("SALLAM authentication cryptography", () => {
     const first = await hashPassword("correct horse battery staple");
     const second = await hashPassword("correct horse battery staple");
     expect(first).not.toBe(second);
+    expect(first.split("$")[1]).toBe("100000");
     await expect(verifyPassword("correct horse battery staple", first)).resolves.toBe(true);
     await expect(verifyPassword("wrong password", first)).resolves.toBe(false);
     await expect(verifyPassword("correct horse battery staple", "invalid")).resolves.toBe(false);
