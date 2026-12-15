@@ -9,6 +9,7 @@ import BotsScreen from '@/components/BotsScreen'
 import FullscreenImageViewer from '@/components/FullscreenImageViewer'
 import { MessageCircle } from 'lucide-react'
 import LoginScreen from '@/components/auth/LoginScreen'
+import { readSallamSession } from '@/lib/sallam-api'
 
 export default function App() {
   const { view, darkMode, fullscreenImage, activeChatId } = useChatStore()
@@ -21,6 +22,13 @@ export default function App() {
 
   useEffect(() => {
     void tryAutoLogin()
+    const restoreWhenOnline = () => {
+      if (!useAuthStore.getState().isAuthenticated && readSallamSession()) {
+        void tryAutoLogin()
+      }
+    }
+    window.addEventListener('online', restoreWhenOnline)
+    return () => window.removeEventListener('online', restoreWhenOnline)
   }, [tryAutoLogin])
 
   useEffect(() => {
