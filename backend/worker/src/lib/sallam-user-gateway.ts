@@ -92,13 +92,20 @@ export class SallamUserGateway {
       this.sendError(socket, command.requestId, "UNAUTHORIZED", "Realtime session is missing."); return;
     }
 
+    const eventStartedAt = performance.now();
+    const timing: Record<string, number | string> = { operation: command.type, outcome: "ok" };
+    const prismaStartedAt = performance.now();
     const prisma = createDatabase(this.env as Parameters<typeof createDatabase>[0]);
+    timing.clientCreateMs = Math.round((performance.now() - prismaStartedAt) * 10) / 10;
     try {
+      const sessionStartedAt = performance.now();
       const activeSession = await prisma.session.findFirst({
         where: { id: identity.sessionId, userId: identity.userId, revokedAt: null, expiresAt: { gt: new Date() }, user: { is: { isActive: true } } },
         select: { id: true },
       });
+      timing.sessionLookupMs = Math.round((performance.now() - sessionStartedAt) * 10) / 10;
       if (!activeSession) {
+        timing.outcome = "inactive_session";
         this.sendError(socket, command.requestId, "UNAUTHORIZED", "Session is no longer active.");
         try { socket.close(1008, "Session expired"); } catch { /* already closing */ }
         return;
@@ -110,6 +117,7 @@ export class SallamUserGateway {
           (command.replyToId !== undefined && (typeof command.replyToId !== "string" || command.replyToId.length > 64))) {
           this.sendError(socket, command.requestId, "VALIDATION_FAILED", "Text message details are invalid."); return;
         }
+        const writeStartedAt = performance.now();
         const message = await service.sendMessage({
           conversationId: command.conversationId,
           clientMessageId: command.clientMessageId,
@@ -117,9 +125,12 @@ export class SallamUserGateway {
           kind: "TEXT",
           ...(command.replyToId ? { replyToId: command.replyToId } : {}),
         });
+        timing.messageWriteMs = Math.round((performance.now() - writeStartedAt) * 10) / 10;
         // The message is already committed by ChatService. Acknowledge the sender
         // immediately; recipient fan-out must not delay the sender's UI.
+        const ackStartedAt = performance.now();
         socket.send(JSON.stringify({ type: "command_ack", requestId: command.requestId, result: message }));
+        timing.ackSendMs = Math.round((performance.now() - ackStartedAt) * 10) / 10;
         const receiptUserIds = Array.isArray((message as { receipts?: unknown }).receipts)
           ? (message as { receipts: Array<{ userId?: unknown }> }).receipts
             .map((receipt) => typeof receipt.userId === "string" ? receipt.userId : "")
@@ -128,9 +139,14 @@ export class SallamUserGateway {
         const payload: RealtimeEvent = { event: "message_created", conversationId: command.conversationId, message: message as unknown as Record<string, unknown> };
         // The persisted receipt rows already identify every active recipient;
         // avoid a second participant lookup after the message transaction.
+        timing.recipientCount = receiptUserIds.length;
+        const fanoutStartedAt = performance.now();
         await this.broadcastToUsers([...receiptUserIds, identity.userId], payload, identity.userId);
+        timing.fanoutMs = Math.round((performance.now() - fanoutStartedAt) * 10) / 10;
       } else {
+        const writeStartedAt = performance.now();
         const result = await service.markRead({ conversationId: command.conversationId });
+        timing.messageWriteMs = Math.round((performance.now() - writeStartedAt) * 10) / 10;
         const payload: RealtimeEvent = {
           event: "receipts_updated",
           conversationId: command.conversationId,
@@ -149,15 +165,25 @@ export class SallamUserGateway {
         // Their IDs are already present in the read-result snapshot.
         const recipientIds = [...new Set(result.receiptUpdates.map((item) => item.senderId))];
         // Persisted read state is authoritative; return its ACK before remote fan-out.
+        const ackStartedAt = performance.now();
         socket.send(JSON.stringify({ type: "command_ack", requestId: command.requestId, result }));
+        timing.ackSendMs = Math.round((performance.now() - ackStartedAt) * 10) / 10;
+        timing.recipientCount = recipientIds.length;
+        const fanoutStartedAt = performance.now();
         await this.broadcastToUsers([...recipientIds, identity.userId], payload, identity.userId);
+        timing.fanoutMs = Math.round((performance.now() - fanoutStartedAt) * 10) / 10;
       }
     } catch (error) {
       const candidate = error as { status?: number; code?: string; message?: string };
+      timing.outcome = candidate.code || "request_failed";
       this.sendError(socket, command.requestId, candidate.code || "REQUEST_FAILED",
         candidate.status && candidate.status < 500 ? candidate.message || "Request failed." : "Realtime request failed.");
     } finally {
+      const disconnectStartedAt = performance.now();
       await prisma.$disconnect().catch(() => undefined);
+      timing.disconnectMs = Math.round((performance.now() - disconnectStartedAt) * 10) / 10;
+      timing.totalMs = Math.round((performance.now() - eventStartedAt) * 10) / 10;
+      console.log("[SALLAM_RT_TIMING]", JSON.stringify(timing));
     }
   }
 
