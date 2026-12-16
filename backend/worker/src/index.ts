@@ -32,7 +32,6 @@ type HealthPayload = {
   timestamp: string;
 };
 
-export { SallamUserGateway };
 function json(data: unknown, status = 200, headers?: HeadersInit): Response {
   const responseHeaders = new Headers(headers);
   responseHeaders.set("content-type", "application/json; charset=utf-8");
@@ -514,3 +513,4 @@ export default {
     }
   },
 };
+export { SallamUserGateway };
