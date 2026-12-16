@@ -436,7 +436,7 @@ export class ChatService {
             receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
           },
         });
-        if (!fullMessage) throw new ApiError(500, "MESSAGE_CREATE_FAILED", "Created message could not be loaded.");
+        if (!fullMessage) throw new ApiError(500, "INTERNAL_ERROR", "Created message could not be loaded.");
         return {
           ...fullMessage,
           replyTo: fullMessage.replyTo?.conversationId === conversationId ? fullMessage.replyTo : null,
