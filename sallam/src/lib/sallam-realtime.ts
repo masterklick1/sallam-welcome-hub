@@ -17,6 +17,24 @@ let reconnectAttempt = 0
 let generation = 0
 let stopped = true
 let connected = false
+const readReceiptInFlight = new Set<string>()
+const readReceiptPending = new Set<string>()
+
+async function flushReadReceipt(conversationId: string) {
+  if (readReceiptInFlight.has(conversationId)) {
+    readReceiptPending.add(conversationId)
+    return
+  }
+  readReceiptInFlight.add(conversationId)
+  try {
+    await markSallamConversationRead(conversationId)
+  } catch (error) {
+    console.warn('SALLAM realtime read receipt failed; HTTP sync will recover it:', error)
+  } finally {
+    readReceiptInFlight.delete(conversationId)
+    if (readReceiptPending.delete(conversationId)) void flushReadReceipt(conversationId)
+  }
+}
 
 function notifyConnectionChange(next: boolean) {
   if (connected === next) return
@@ -65,9 +83,7 @@ async function connect(currentGeneration: number): Promise<void> {
         if (state.activeChatId === frame.conversationId && state.sallamConversationIds.includes(frame.conversationId)) {
           state.appendIncomingSallamMessage(frame.message)
           if (frame.message.senderId !== session.userId) {
-            void markSallamConversationRead(frame.conversationId).catch((error) => {
-              console.warn('SALLAM realtime read receipt failed; HTTP sync will recover it:', error)
-            })
+            void flushReadReceipt(frame.conversationId)
           }
         } else {
           void state.initFromSallam().catch((error) => console.warn('SALLAM realtime inbox refresh failed:', error))
