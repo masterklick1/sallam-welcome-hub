@@ -365,12 +365,34 @@ export class ChatService {
     };
   }
 
+  private async loadFullMessage(id: string, conversationId: string) {
+    const message = await this.db.message.findUnique({
+      where: { id },
+      include: {
+        sender: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } },
+        replyTo: { select: {
+          id: true, conversationId: true, senderId: true, kind: true, text: true, deletedAt: true,
+          sender: { select: { id: true, username: true, displayName: true } },
+        } },
+        attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
+        receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
+      },
+    });
+    if (!message) return null;
+    return {
+      ...message,
+      replyTo: message.replyTo?.conversationId === conversationId ? message.replyTo : null,
+      attachments: (message.attachments ?? []).map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
+    };
+  }
+
   async sendMessage(value: unknown) {
     if (!isRecord(value)) throw new ApiError(422, "VALIDATION_FAILED", "Message details are invalid.");
     const conversationId = cleanString(value.conversationId, 64);
     const clientMessageId = cleanString(value.clientMessageId, 128);
     const text = typeof value.text === "string" ? value.text.trim() : "";
     const replyToId = cleanString(value.replyToId, 64);
+    if (text.length > 4000) throw new ApiError(422, "VALIDATION_FAILED", "Message text must not exceed 4000 characters.");
     if (!conversationId || !clientMessageId || (!text && value.kind !== "IMAGE" && value.kind !== "FILE")) {
       throw new ApiError(422, "VALIDATION_FAILED", "Message details are invalid.");
     }
@@ -402,9 +424,14 @@ export class ChatService {
 
     const existing = await this.db.message.findUnique({
       where: { senderId_clientMessageId: { senderId: this.userId, clientMessageId } },
-      select: { id: true, conversationId: true, senderId: true, kind: true, text: true, createdAt: true },
+      select: { id: true, conversationId: true },
     });
-    if (existing) return { ...existing, duplicate: true };
+    if (existing) {
+      if (existing.conversationId !== conversationId) throw new ApiError(409, "CONFLICT", "This message ID was already used in another conversation.");
+      const duplicate = await this.loadFullMessage(existing.id, conversationId);
+      if (!duplicate) throw new ApiError(500, "INTERNAL_ERROR", "Previously sent message could not be loaded.");
+      return { ...duplicate, duplicate: true };
+    }
     if (replyToId) {
       const reply = await this.db.message.findFirst({ where: { id: replyToId, conversationId }, select: { id: true } });
       if (!reply) throw new ApiError(422, "VALIDATION_FAILED", "Reply target is invalid.");
@@ -452,13 +479,15 @@ export class ChatService {
       if (!isUniqueConflict) throw error;
       const duplicate = await this.db.message.findUnique({
         where: { senderId_clientMessageId: { senderId: this.userId, clientMessageId } },
-        select: { id: true, conversationId: true, senderId: true, kind: true, text: true, createdAt: true },
+        select: { id: true, conversationId: true },
       });
       if (!duplicate) throw error;
       if (duplicate.conversationId !== conversationId) {
         throw new ApiError(409, "CONFLICT", "This message ID was already used in another conversation.");
       }
-      return { ...duplicate, duplicate: true };
+      const fullDuplicate = await this.loadFullMessage(duplicate.id, conversationId);
+      if (!fullDuplicate) throw error;
+      return { ...fullDuplicate, duplicate: true };
     }
   }
 
