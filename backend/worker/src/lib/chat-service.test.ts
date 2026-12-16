@@ -40,7 +40,7 @@ describe("ChatService block enforcement", () => {
     };
     const db = {
       conversationMember: { findFirst: vi.fn().mockResolvedValue({ id: "membership", role: "MEMBER" }) },
-      conversation: { findFirst: vi.fn().mockResolvedValue({ type: "GROUP", members: [] }) },
+      conversation: { findFirst: vi.fn().mockResolvedValue({ type: "GROUP", members: [{ userId: "peer-user" }] }) },
       message: {
         findUnique: vi.fn()
           .mockResolvedValueOnce({ id: original.id, conversationId: original.conversationId })
@@ -303,17 +303,14 @@ describe("ChatService realtime message payloads", () => {
       attachments: [],
       receipts: [{ userId: "peer-user", status: "SENT", deliveredAt: null, readAt: null }],
     };
+    const createMessage = vi.fn().mockResolvedValue(fullMessage);
     const tx = {
-      message: {
-        create: vi.fn().mockResolvedValue(created),
-        findUnique: vi.fn().mockResolvedValue(fullMessage),
-      },
-      conversationMember: { findMany: vi.fn().mockResolvedValue([]) },
+      message: { create: createMessage },
       conversation: { update: vi.fn().mockResolvedValue({}) },
     };
     const db = {
       conversationMember: { findFirst: vi.fn().mockResolvedValue({ id: "membership", role: "MEMBER" }) },
-      conversation: { findFirst: vi.fn().mockResolvedValue({ type: "GROUP", members: [] }) },
+      conversation: { findFirst: vi.fn().mockResolvedValue({ type: "GROUP", members: [{ userId: "peer-user" }] }) },
       userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
       message: { findUnique: vi.fn().mockResolvedValue(null) },
       $transaction: vi.fn(async (callback: (value: typeof tx) => unknown) => callback(tx)),
@@ -327,8 +324,10 @@ describe("ChatService realtime message payloads", () => {
       kind: "TEXT",
     })).resolves.toEqual({ ...fullMessage, duplicate: false });
 
-    expect(tx.message.findUnique).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: "message-1" },
+    expect(createMessage).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        receipts: { create: [{ userId: "peer-user", status: "SENT" }] },
+      }),
       include: expect.objectContaining({
         sender: expect.any(Object),
         receipts: expect.any(Object),
