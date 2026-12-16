@@ -314,7 +314,7 @@ export function deleteSallamMessage(messageId: string): Promise<{
 
 export function markSallamConversationRead(conversationId: string): Promise<{
   conversationId: string; readAt: string;
-  receiptUpdates: Array<{ messageId: string; receipts: Array<{ userId: string; status: 'SENT' | 'DELIVERED' | 'READ'; deliveredAt?: string | null; readAt?: string | null }> }>;
+  receiptUpdates: Array<{ messageId: string; senderId: string; receipts: Array<{ userId: string; status: 'SENT' | 'DELIVERED' | 'READ'; deliveredAt?: string | null; readAt?: string | null }> }>;
 }> {
   return request('/api/v1/receipts/read', { conversationId }, requireAccessToken());
 }
