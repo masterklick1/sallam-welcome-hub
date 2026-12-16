@@ -250,12 +250,12 @@ export default function DeviceLinkPanel({ mode, onBack }: Props) {
   }
 
   return (
-    <div className="space-y-4 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+    <div className="space-y-4 rounded-2xl border border-black/10 bg-white/80 p-4 text-gray-900 shadow-sm dark:border-white/10 dark:bg-white/[0.04] dark:text-white">
       <div className="flex items-start gap-3">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-300/10 text-cyan-200"><ShieldCheck size={21} /></div>
         <div>
-          <h3 className="font-semibold text-white">Подтвердить вход на другом устройстве</h3>
-          <p className="mt-1 text-sm leading-5 text-white/65">Отсканируйте QR-код на экране нового устройства. Подключение будет подтверждено только после вашего согласия.</p>
+          <h3 className="font-semibold text-gray-900 dark:text-white">Подтвердить вход на другом устройстве</h3>
+          <p className="mt-1 text-sm leading-5 text-gray-600 dark:text-white/65">Отсканируйте QR-код на экране нового устройства. Подключение будет подтверждено только после вашего согласия.</p>
         </div>
       </div>
       {approved ? (
@@ -265,22 +265,22 @@ export default function DeviceLinkPanel({ mode, onBack }: Props) {
       ) : (
         <>
           <button type="button" onClick={() => void startCamera()} disabled={cameraBusy || Boolean(pairing)}
-            className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-cyan-500/15 font-semibold text-cyan-100 hover:bg-cyan-500/25 disabled:opacity-50">
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-cyan-500/15 font-semibold text-cyan-800 hover:bg-cyan-500/25 disabled:opacity-50 dark:text-cyan-100">
             <Camera size={18} /> {cameraBusy ? 'Камера включена — наведите на QR' : 'Сканировать QR камерой'}
           </button>
-          {cameraBusy && <div className="overflow-hidden rounded-xl bg-black"><video ref={videoRef} autoPlay playsInline muted className="max-h-64 w-full object-contain" /></div>}
+          <div className="overflow-hidden rounded-xl bg-black" style={{ display: cameraBusy ? "block" : "none" }}><video ref={videoRef} autoPlay playsInline muted className="max-h-64 w-full object-contain" /></div>
           <div className="space-y-2">
-            <label className="block text-xs font-medium text-white/65" htmlFor="sallam-device-link-payload">Или вставьте содержимое QR-кода</label>
+            <label className="block text-xs font-medium text-gray-600 dark:text-white/65" htmlFor="sallam-device-link-payload">Или вставьте содержимое QR-кода</label>
             <textarea id="sallam-device-link-payload" value={manualPayload} onChange={(event) => setManualPayload(event.target.value)}
-              rows={3} placeholder="Код подключения SALLAM" className="w-full resize-none rounded-xl border border-white/15 bg-slate-950/50 px-3 py-2 text-xs text-white outline-none focus:border-cyan-300/60" />
+              rows={3} placeholder="Код подключения SALLAM" className="w-full resize-none rounded-xl border border-black/10 bg-white px-3 py-2 text-xs text-gray-900 outline-none focus:border-cyan-300/60 dark:border-white/15 dark:bg-slate-950/50 dark:text-white" />
             <button type="button" onClick={acceptManualPayload} disabled={!manualPayload.trim() || Boolean(pairing)}
-              className="w-full rounded-xl border border-white/15 px-4 py-2.5 text-sm font-medium text-white/85 disabled:opacity-40">Проверить код</button>
+              className="w-full rounded-xl border border-black/10 px-4 py-2.5 text-sm font-medium text-gray-700 disabled:opacity-40 dark:border-white/15 dark:text-white/85">Проверить код</button>
           </div>
           {pairing && (
             <div className="space-y-3 rounded-xl border border-cyan-200/20 bg-cyan-300/10 p-4">
-              <p className="text-sm text-white">Запрос на вход с устройства:</p>
-              <p className="font-semibold text-cyan-100">{pairing.deviceName}</p>
-              <p className="text-xs text-white/60">Подтверждайте только если сами начали вход на этом устройстве.</p>
+              <p className="text-sm text-gray-700 dark:text-white">Запрос на вход с устройства:</p>
+              <p className="font-semibold text-cyan-800 dark:text-cyan-100">{pairing.deviceName}</p>
+              <p className="text-xs text-gray-600 dark:text-white/60">Подтверждайте только если сами начали вход на этом устройстве.</p>
               <button type="button" onClick={() => void confirmPairing()} disabled={approving}
                 className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-400 to-violet-600 font-semibold text-white disabled:opacity-60">
                 {approving ? <LoaderCircle size={18} className="animate-spin" /> : <ShieldCheck size={18} />}
@@ -291,7 +291,7 @@ export default function DeviceLinkPanel({ mode, onBack }: Props) {
         </>
       )}
       {error && <p role="alert" className="rounded-xl border border-rose-300/20 bg-rose-400/10 px-3 py-2 text-sm text-rose-100">{error}</p>}
-      {cameraBusy && <button type="button" onClick={stopCamera} className="w-full py-1 text-xs text-white/60">Выключить камеру</button>}
+      {cameraBusy && <button type="button" onClick={stopCamera} className="w-full py-1 text-xs text-gray-500 dark:text-white/60">Выключить камеру</button>}
     </div>
   )
 }
