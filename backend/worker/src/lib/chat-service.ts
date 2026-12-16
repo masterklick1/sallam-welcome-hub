@@ -398,9 +398,16 @@ export class ChatService {
     }
     if (!/^[a-zA-Z0-9._:-]{8,128}$/.test(clientMessageId)) throw new ApiError(422, "VALIDATION_FAILED", "Client message ID is invalid.");
 
+    const timingStartedAt = performance.now();
+    const timing: Record<string, number | string> = { operation: "send_message" };
+    const recordTiming = () => console.log("[SALLAM_CHAT_QUERY_TIMING]", JSON.stringify({
+      ...timing, totalMs: Math.round((performance.now() - timingStartedAt) * 10) / 10,
+    }));
+
     // Load membership and every active recipient once. Reuse that snapshot
     // for block checks and receipt creation instead of querying members again
     // inside the write transaction.
+    const conversationStartedAt = performance.now();
     const conversation = await this.db.conversation.findFirst({
       where: {
         id: conversationId,
@@ -414,9 +421,11 @@ export class ChatService {
         },
       },
     });
+    timing.conversationLookupMs = Math.round((performance.now() - conversationStartedAt) * 10) / 10;
     if (!conversation) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
     const recipientIds = conversation.members.map((member) => member.userId);
     if (conversation.type === "DIRECT" && recipientIds.length) {
+      const blockStartedAt = performance.now();
       const block = await this.db.userBlock.findFirst({
         where: {
           OR: recipientIds.flatMap((peerId) => [
@@ -426,25 +435,38 @@ export class ChatService {
         },
         select: { id: true },
       });
+      timing.blockLookupMs = Math.round((performance.now() - blockStartedAt) * 10) / 10;
       if (block) throw new ApiError(403, "UNAUTHORIZED", "This conversation is unavailable.");
+    } else {
+      timing.blockLookupMs = 0;
     }
 
+    const duplicateLookupStartedAt = performance.now();
     const existing = await this.db.message.findUnique({
       where: { senderId_clientMessageId: { senderId: this.userId, clientMessageId } },
       select: { id: true, conversationId: true },
     });
+    timing.duplicateLookupMs = Math.round((performance.now() - duplicateLookupStartedAt) * 10) / 10;
     if (existing) {
       if (existing.conversationId !== conversationId) throw new ApiError(409, "CONFLICT", "This message ID was already used in another conversation.");
+      const duplicateLoadStartedAt = performance.now();
       const duplicate = await this.loadFullMessage(existing.id, conversationId);
+      timing.duplicateLoadMs = Math.round((performance.now() - duplicateLoadStartedAt) * 10) / 10;
       if (!duplicate) throw new ApiError(500, "INTERNAL_ERROR", "Previously sent message could not be loaded.");
+      timing.outcome = "duplicate";
+      recordTiming();
       return { ...duplicate, duplicate: true };
     }
     if (replyToId) {
+      const replyStartedAt = performance.now();
       const reply = await this.db.message.findFirst({ where: { id: replyToId, conversationId }, select: { id: true } });
+      timing.replyLookupMs = Math.round((performance.now() - replyStartedAt) * 10) / 10;
       if (!reply) throw new ApiError(422, "VALIDATION_FAILED", "Reply target is invalid.");
     }
+    if (!replyToId) timing.replyLookupMs = 0;
     const kind = ["TEXT", "IMAGE", "VIDEO", "AUDIO", "VOICE", "FILE"].includes(String(value.kind)) ? value.kind as "TEXT" | "IMAGE" | "VIDEO" | "AUDIO" | "VOICE" | "FILE" : "TEXT";
     try {
+      const transactionStartedAt = performance.now();
       const created = await this.db.$transaction(async (tx) => {
         // Nested receipt creation and relation loading are folded into the
         // message INSERT. This removes the member lookup, createMany and
@@ -480,6 +502,8 @@ export class ChatService {
           attachments: (fullMessage.attachments ?? []).map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
         };
       });
+      timing.transactionMs = Math.round((performance.now() - transactionStartedAt) * 10) / 10;
+      recordTiming();
       return { ...created, duplicate: false };
     } catch (error) {
       // Two retries can race past the initial lookup. The unique sender/client
@@ -495,8 +519,12 @@ export class ChatService {
       if (duplicate.conversationId !== conversationId) {
         throw new ApiError(409, "CONFLICT", "This message ID was already used in another conversation.");
       }
+      const duplicateLoadStartedAt = performance.now();
       const fullDuplicate = await this.loadFullMessage(duplicate.id, conversationId);
+      timing.duplicateLoadMs = Math.round((performance.now() - duplicateLoadStartedAt) * 10) / 10;
       if (!fullDuplicate) throw error;
+      timing.outcome = "duplicate_race";
+      recordTiming();
       return { ...fullDuplicate, duplicate: true };
     }
   }
@@ -505,8 +533,13 @@ export class ChatService {
     if (!isRecord(value)) throw new ApiError(422, "VALIDATION_FAILED", "Read receipt details are invalid.");
     const conversationId = cleanString(value.conversationId, 64);
     if (!conversationId) throw new ApiError(422, "VALIDATION_FAILED", "Conversation ID is required.");
+    const timingStartedAt = performance.now();
+    const timing: Record<string, number | string> = { operation: "mark_read" };
+    const membershipStartedAt = performance.now();
     await this.requireMembership(conversationId);
+    timing.membershipLookupMs = Math.round((performance.now() - membershipStartedAt) * 10) / 10;
     const now = new Date();
+    const transactionStartedAt = performance.now();
     await this.db.$transaction([
       this.db.conversationMember.updateMany({ where: { conversationId, userId: this.userId, leftAt: null }, data: { lastReadAt: now } }),
       this.db.messageReceipt.updateMany({
@@ -514,6 +547,8 @@ export class ChatService {
         data: { status: "READ", readAt: now, deliveredAt: now },
       }),
     ]);
+    timing.receiptTransactionMs = Math.round((performance.now() - transactionStartedAt) * 10) / 10;
+    const readbackStartedAt = performance.now();
     const updatedMessages = await this.db.message.findMany({
       where: {
         conversationId,
@@ -529,6 +564,9 @@ export class ChatService {
         receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
       },
     });
+    timing.receiptReadbackMs = Math.round((performance.now() - readbackStartedAt) * 10) / 10;
+    timing.totalMs = Math.round((performance.now() - timingStartedAt) * 10) / 10;
+    console.log("[SALLAM_CHAT_QUERY_TIMING]", JSON.stringify(timing));
     return {
       conversationId,
       readAt: now.toISOString(),
