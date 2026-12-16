@@ -24,6 +24,34 @@ const sallamSendInFlight = new Set<string>()
 const sallamMessageLoadsInFlight = new Set<string>()
 
 const SALLAM_SYNC_CURSOR_KEY = 'sallam.syncCursors.v1'
+const SALLAM_MESSAGES_CACHE_KEY = 'sallam.messages.v1'
+
+function readSallamMessagesCache(): Record<string, Message[]> {
+  try {
+    const session = readSallamSession()
+    if (!session?.userId) return {}
+    const parsed = JSON.parse(localStorage.getItem(SALLAM_MESSAGES_CACHE_KEY) || '{}') as Record<string, Record<string, Message[]>>
+    const userCache = parsed[session.userId] || {}
+    return Object.fromEntries(Object.entries(userCache).flatMap(([conversationId, messages]) => {
+      if (!Array.isArray(messages)) return []
+      const restored = messages.slice(-50).map((message) => ({ ...message, ts: new Date(message.ts) }))
+        .filter((message) => message.id && !Number.isNaN(message.ts.getTime()))
+      return restored.length ? [[conversationId, restored]] : []
+    }))
+  } catch { return {} }
+}
+
+function writeSallamMessagesCache(userId: string, conversationId: string, messages: Message[]) {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SALLAM_MESSAGES_CACHE_KEY) || '{}') as Record<string, Record<string, Message[]>>
+    const userCache = parsed[userId] || {}
+    userCache[conversationId] = messages.slice(-50)
+    const conversations = Object.keys(userCache)
+    while (conversations.length > 20) delete userCache[conversations.shift()!]
+    parsed[userId] = userCache
+    localStorage.setItem(SALLAM_MESSAGES_CACHE_KEY, JSON.stringify(parsed))
+  } catch { /* Cache is best-effort; the server remains authoritative. */ }
+}
 
 function readSallamSyncCursor(userId: string, conversationId: string): string | null {
   try {
@@ -466,7 +494,7 @@ const initialGroupSettings: Record<string, GroupSettings> = {
 
 export const useChatStore = create<ChatState>((set, get) => ({
   chats: [],
-  messages: {},
+  messages: readSallamMessagesCache(),
   sallamConversationIds: [],
   activeChatId: null,
   searchQuery: '',
@@ -1045,12 +1073,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
     sallamMessageLoadsInFlight.add(conversationId)
     try {
       const cursor = readSallamSyncCursor(session.userId, conversationId)
+      const currentMessages = get().messages[conversationId] || []
+      const hasLocalHistory = currentMessages.length > 0
       let incoming: Awaited<ReturnType<typeof listSallamMessages>> = []
       let nextCursor = cursor
       let receiptUpdates: Array<{ messageId: string; receipts: Array<{ userId: string; status: 'SENT' | 'DELIVERED' | 'READ'; deliveredAt?: string | null; readAt?: string | null }> }> = []
 
-      if (!cursor) {
-        // First open or a new device: hydrate the recent history once, then continue incrementally.
+      if (!cursor || !hasLocalHistory) {
+        // A saved cursor does not prove this browser still has the corresponding messages.
+        // Hydrate authoritative history after F5, cache loss, or first login on a device.
         incoming = await listSallamMessages(conversationId)
         const last = incoming[incoming.length - 1]
         nextCursor = last ? cursorFromSallamMessage(last) : null
@@ -1109,8 +1140,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
           }),
         }
       })
+      writeSallamMessagesCache(session.userId, conversationId, get().messages[conversationId] || [])
 
-      if (incoming.length > 0 || !cursor) {
+      if (incoming.length > 0 || !cursor || !hasLocalHistory) {
         void markSallamConversationRead(conversationId).catch((error) => {
           console.warn('SALLAM read receipt could not be updated:', error)
         })
@@ -1363,6 +1395,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
             : chat,
         ),
       }))
+      const sendSession = readSallamSession()
+      if (sendSession?.userId) writeSallamMessagesCache(sendSession.userId, activeChatId, get().messages[activeChatId] || [])
       let stagedUploadId: string | null = null
       let sentMessageId: string | null = null
       try {
@@ -1404,6 +1438,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
               .sort((a, b) => a.ts.getTime() - b.ts.getTime()),
           },
         }))
+        if (sendSession?.userId) writeSallamMessagesCache(sendSession.userId, activeChatId, get().messages[activeChatId] || [])
+        // Refresh receipts immediately after a successful send.
+        void get().loadSallamMessages(activeChatId)
       } catch (error) {
         if (sentMessageId) {
           await deleteSallamMessage(sentMessageId).catch((cleanupError) => {
