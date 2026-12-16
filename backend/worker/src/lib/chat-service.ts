@@ -397,18 +397,25 @@ export class ChatService {
       throw new ApiError(422, "VALIDATION_FAILED", "Message details are invalid.");
     }
     if (!/^[a-zA-Z0-9._:-]{8,128}$/.test(clientMessageId)) throw new ApiError(422, "VALIDATION_FAILED", "Client message ID is invalid.");
-    await this.requireMembership(conversationId);
-
-    const directConversation = await this.db.conversation.findFirst({
-      where: { id: conversationId, type: "DIRECT" },
+    // Resolve membership and active conversation participants in one query.
+    // This removes a sequential database round-trip from every message send.
+    const conversation = await this.db.conversation.findFirst({
+      where: {
+        id: conversationId,
+        members: { some: { userId: this.userId, leftAt: null } },
+      },
       select: {
+        type: true,
         members: {
           where: { leftAt: null, userId: { not: this.userId } },
           select: { userId: true },
         },
       },
     });
-    const peerIds = directConversation?.members.map((member) => member.userId) ?? [];
+    if (!conversation) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
+    const peerIds = conversation.type === "DIRECT"
+      ? conversation.members.map((member) => member.userId)
+      : [];
     if (peerIds.length) {
       const block = await this.db.userBlock.findFirst({
         where: {
@@ -505,7 +512,12 @@ export class ChatService {
       }),
     ]);
     const updatedMessages = await this.db.message.findMany({
-      where: { conversationId, senderId: { not: this.userId } },
+      where: {
+        conversationId,
+        senderId: { not: this.userId },
+        // Only messages for which this account has a receipt can affect its read state.
+        receipts: { some: { userId: this.userId } },
+      },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 200,
       select: {
