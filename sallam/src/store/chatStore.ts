@@ -1187,7 +1187,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         const update = byId.get(message.id)
         if (!update) return message
         const receipts = update.receipts
-        const status = receipts.length > 0 && receipts.every((receipt) => receipt.status === 'READ')
+        const status: NonNullable<Message['deliveryStatus']> = receipts.length > 0 && receipts.every((receipt) => receipt.status === 'READ')
           ? 'READ'
           : receipts.length > 0 && receipts.every((receipt) => receipt.status === 'DELIVERED' || receipt.status === 'READ')
             ? 'DELIVERED'
