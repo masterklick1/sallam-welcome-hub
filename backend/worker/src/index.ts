@@ -116,7 +116,7 @@ async function handleAuth(request: Request, env: Env): Promise<Response> {
 }
 type RealtimePayload =
   | { event: "message_created" | "message_updated"; conversationId: string; message: unknown }
-  | { event: "receipts_updated"; conversationId: string; userId: string; readAt: string; receiptUpdates: Array<{ messageId: string; receipts: Array<{ userId: string; status: string; deliveredAt: Date | null; readAt: Date | null }> }> };
+  | { event: "receipts_updated"; conversationId: string; userId: string; readAt: string; receiptUpdates: Array<{ messageId: string; senderId: string; receipts: Array<{ userId: string; status: string; deliveredAt: Date | null; readAt: Date | null }> }> };
 
 async function publishRealtime(env: Env, userIds: string[], payload: RealtimePayload): Promise<void> {
   if (!env.SALLAM_REALTIME) return;
@@ -221,7 +221,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       const input = await readJsonBody(request) as Record<string, unknown>;
       data = await service.markRead(input);
       if (typeof input.conversationId === "string") {
-        const readResult = data as { readAt: string; receiptUpdates: Array<{ messageId: string; receipts: Array<{ userId: string; status: string; deliveredAt: Date | null; readAt: Date | null }> }> };
+        const readResult = data as { readAt: string; receiptUpdates: Array<{ messageId: string; senderId: string; receipts: Array<{ userId: string; status: string; deliveredAt: Date | null; readAt: Date | null }> }> };
         realtimePayload = {
           event: "receipts_updated", conversationId: input.conversationId,
           userId: session.userId, readAt: readResult.readAt, receiptUpdates: readResult.receiptUpdates,
