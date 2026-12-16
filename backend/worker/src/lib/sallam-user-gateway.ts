@@ -156,6 +156,8 @@ export class SallamUserGateway {
       const candidate = error as { status?: number; code?: string; message?: string };
       this.sendError(socket, command.requestId, candidate.code || "REQUEST_FAILED",
         candidate.status && candidate.status < 500 ? candidate.message || "Request failed." : "Realtime request failed.");
+    } finally {
+      await prisma.$disconnect().catch(() => undefined);
     }
   }
 
