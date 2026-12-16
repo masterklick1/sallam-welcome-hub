@@ -71,7 +71,7 @@ export default function App() {
       }
     }
 
-    const intervalId = window.setInterval(() => { void refreshConversations() }, 8000)
+    const intervalId = window.setInterval(() => { void refreshConversations() }, 3500)
     const refreshWhenVisible = () => { if (document.visibilityState === 'visible') void refreshConversations() }
     window.addEventListener('online', refreshWhenVisible)
     document.addEventListener('visibilitychange', refreshWhenVisible)
