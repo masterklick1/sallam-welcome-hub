@@ -151,7 +151,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     let realtimePayload: RealtimePayload | null = null;
     let realtimeRecipients: string[] = [];
     if (path === "/api/v1/realtime/ticket" && request.method === "POST") {
-      data = await createRealtimeTicket(session.userId, env.SALLAM_ACCESS_TOKEN_SECRET!);
+      data = await createRealtimeTicket(session.userId, session.sessionId, env.SALLAM_ACCESS_TOKEN_SECRET!);
     } else if (path === "/api/v1/media/upload" && request.method === "POST" && media) {
       data = await media.upload(request);
     } else if (/^\/api\/v1\/media\/upload\/[0-9a-f-]{36}$/i.test(path) && request.method === "DELETE" && media) {
@@ -418,6 +418,8 @@ export default {
           headers: {
             upgrade: "websocket",
             "x-sallam-ticket-nonce": claims.nonce,
+            "x-sallam-user-id": claims.userId,
+            "x-sallam-session-id": claims.sessionId,
           },
         });
       }
