@@ -31,10 +31,21 @@ describe("ChatService block enforcement", () => {
       text: "Hello",
       createdAt: new Date("2026-12-14T12:00:00.000Z"),
     };
+    const fullOriginal = {
+      ...original,
+      sender: { id: "current-user", username: "alice", displayName: "Alice", sallamGoNumber: "+999123456789", avatarKey: null },
+      replyTo: null,
+      attachments: [],
+      receipts: [],
+    };
     const db = {
       conversationMember: { findFirst: vi.fn().mockResolvedValue({ id: "membership", role: "MEMBER" }) },
       conversation: { findFirst: vi.fn().mockResolvedValue(null) },
-      message: { findUnique: vi.fn().mockResolvedValue(original) },
+      message: {
+        findUnique: vi.fn()
+          .mockResolvedValueOnce({ id: original.id, conversationId: original.conversationId })
+          .mockResolvedValueOnce(fullOriginal),
+      },
       userBlock: { findFirst: vi.fn() },
     };
     const service = new ChatService(db as never, "current-user");
@@ -44,7 +55,7 @@ describe("ChatService block enforcement", () => {
       clientMessageId: "client-message-123",
       text: "Hello",
       kind: "TEXT",
-    })).resolves.toEqual({ ...original, duplicate: true });
+    })).resolves.toEqual({ ...fullOriginal, duplicate: true });
   });
 
   it("excludes users blocked in either direction from search", async () => {
