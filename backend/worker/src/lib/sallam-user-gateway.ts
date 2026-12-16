@@ -30,8 +30,14 @@ export class SallamUserGateway {
       const nonce = request.headers.get("x-sallam-ticket-nonce");
       if (!nonce || nonce.length > 128) return new Response("Invalid ticket nonce", { status: 401 });
       const key = "used-ticket:" + nonce;
-      if (await this.state.storage.get<boolean>(key)) return new Response("Ticket already used", { status: 409 });
-      await this.state.storage.put(key, Date.now());
+      // Claim the one-time nonce atomically so simultaneous handshake attempts
+      // cannot both pass the replay check.
+      const claimed = await this.state.storage.transaction(async (transaction) => {
+        if (await transaction.get<number>(key) !== undefined) return false;
+        await transaction.put(key, Date.now());
+        return true;
+      });
+      if (!claimed) return new Response("Ticket already used", { status: 409 });
       const usedTickets = await this.state.storage.list<number>({ prefix: "used-ticket:", limit: 500 });
       const cutoff = Date.now() - 120_000;
       for (const [storedKey, usedAt] of usedTickets) {
