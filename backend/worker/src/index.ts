@@ -10,6 +10,8 @@ import { PasswordResetService } from "./lib/password-reset-service";
 import { LinkedDeviceService } from "./lib/linked-device-service";
 import { MessageMutationService } from "./lib/message-mutation-service";
 import { MediaService } from "./lib/media-service";
+import { createRealtimeTicket, verifyRealtimeTicket } from "./lib/realtime-ticket";
+import { SallamUserGateway } from "./lib/sallam-user-gateway";
 
 export interface Env {
   APP_ENV: string;
@@ -20,6 +22,7 @@ export interface Env {
   RESEND_API_KEY?: string;
   RESEND_FROM_EMAIL?: string;
   SALLAM_MEDIA?: R2Bucket;
+  SALLAM_REALTIME?: DurableObjectNamespace;
 }
 
 type HealthPayload = {
@@ -29,6 +32,7 @@ type HealthPayload = {
   timestamp: string;
 };
 
+export { SallamUserGateway };
 function json(data: unknown, status = 200, headers?: HeadersInit): Response {
   const responseHeaders = new Headers(headers);
   responseHeaders.set("content-type", "application/json; charset=utf-8");
@@ -111,7 +115,20 @@ async function handleAuth(request: Request, env: Env): Promise<Response> {
     throw new ApiError(404, "NOT_FOUND", "Route not found.");
   } finally { await prisma.$disconnect(); }
 }
-async function handleChat(request: Request, env: Env): Promise<Response> {
+async function publishRealtime(env: Env, userIds: string[], event: "new_message" | "receipts_updated", conversationId: string): Promise<void> {
+  if (!env.SALLAM_REALTIME) return;
+  await Promise.allSettled([...new Set(userIds)].map(async (userId) => {
+    const id = env.SALLAM_REALTIME!.idFromName(userId);
+    const stub = env.SALLAM_REALTIME!.get(id);
+    await stub.fetch("https://sallam-realtime/broadcast", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ event, conversationId }),
+    });
+  }));
+}
+
+async function handleChat(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   if (!env.DATABASE_URL || !env.SALLAM_ACCESS_TOKEN_SECRET || env.SALLAM_ACCESS_TOKEN_SECRET.length < 32) {
     throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Chat service is not configured.");
   }
@@ -128,7 +145,12 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
     let data: unknown;
-    if (path === "/api/v1/media/upload" && request.method === "POST" && media) {
+    let realtimeEvent: "new_message" | "receipts_updated" | null = null;
+    let realtimeConversationId: string | null = null;
+    let realtimeRecipients: string[] = [];
+    if (path === "/api/v1/realtime/ticket" && request.method === "POST") {
+      data = await createRealtimeTicket(session.userId, env.SALLAM_ACCESS_TOKEN_SECRET!);
+    } else if (path === "/api/v1/media/upload" && request.method === "POST" && media) {
       data = await media.upload(request);
     } else if (/^\/api\/v1\/media\/upload\/[0-9a-f-]{36}$/i.test(path) && request.method === "DELETE" && media) {
       data = await media.discardUpload(path.split("/").pop()!);
@@ -154,9 +176,29 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
     } else if (path === "/api/v1/conversations" && request.method === "POST") {
       data = await service.createDirectConversation(await readJsonBody(request));
     } else if (path === "/api/v1/messages" && request.method === "POST") {
-      data = await service.sendMessage(await readJsonBody(request));
+      const input = await readJsonBody(request) as Record<string, unknown>;
+      data = await service.sendMessage(input);
+      if (typeof input.conversationId === "string" && !(data as { duplicate?: boolean }).duplicate) {
+        realtimeEvent = "new_message";
+        realtimeConversationId = input.conversationId;
+        const members = await prisma.conversationMember.findMany({
+          where: { conversationId: input.conversationId, leftAt: null },
+          select: { userId: true },
+        });
+        realtimeRecipients = members.map((member) => member.userId);
+      }
     } else if (path === "/api/v1/receipts/read" && request.method === "POST") {
-      data = await service.markRead(await readJsonBody(request));
+      const input = await readJsonBody(request) as Record<string, unknown>;
+      data = await service.markRead(input);
+      if (typeof input.conversationId === "string") {
+        realtimeEvent = "receipts_updated";
+        realtimeConversationId = input.conversationId;
+        const members = await prisma.conversationMember.findMany({
+          where: { conversationId: input.conversationId, leftAt: null, userId: { not: session.userId } },
+          select: { userId: true },
+        });
+        realtimeRecipients = members.map((member) => member.userId);
+      }
     } else if (/^\/api\/v1\/messages\/[0-9a-f-]{36}$/i.test(path) && request.method === "PATCH") {
       data = await messageMutations.editMessage(path.split("/").pop(), await readJsonBody(request));
     } else if (/^\/api\/v1\/messages\/[0-9a-f-]{36}$/i.test(path) && request.method === "DELETE") {
@@ -175,6 +217,9 @@ async function handleChat(request: Request, env: Env): Promise<Response> {
       } else {
         throw new ApiError(404, "NOT_FOUND", "Route not found.");
       }
+    }
+    if (realtimeEvent && realtimeConversationId && realtimeRecipients.length) {
+      ctx.waitUntil(publishRealtime(env, realtimeRecipients, realtimeEvent, realtimeConversationId));
     }
     return json({ success: true, data, error: null });
   } finally {
@@ -304,7 +349,7 @@ async function handlePasswordReset(request: Request, env: Env): Promise<Response
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const cors = corsHeaders(request, env);
     const id = requestId(request);
@@ -323,6 +368,25 @@ export default {
           timestamp: new Date().toISOString(),
         };
         return json({ success: true, data: body, error: null, requestId: id }, 200, cors);
+      }
+
+      if (url.pathname === "/api/v1/realtime" && request.method === "GET") {
+        if (!env.SALLAM_REALTIME || !env.SALLAM_ACCESS_TOKEN_SECRET) {
+          throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "SALLAM realtime is not configured.");
+        }
+        if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+          throw new ApiError(426, "WEBSOCKET_REQUIRED", "WebSocket upgrade required.");
+        }
+        const claims = await verifyRealtimeTicket(url.searchParams.get("ticket") || "", env.SALLAM_ACCESS_TOKEN_SECRET);
+        if (!claims) throw new ApiError(401, "UNAUTHORIZED", "Realtime ticket is invalid or expired.");
+        const id = env.SALLAM_REALTIME.idFromName(claims.userId);
+        const stub = env.SALLAM_REALTIME.get(id);
+        return stub.fetch("https://sallam-realtime/connect", {
+          headers: {
+            upgrade: "websocket",
+            "x-sallam-ticket-nonce": claims.nonce,
+          },
+        });
       }
 
       if (url.pathname === "/ready" && request.method === "GET") {
@@ -363,6 +427,7 @@ export default {
       }
 
       if (
+        url.pathname === "/api/v1/realtime/ticket" ||
         url.pathname === "/api/v1/presence/heartbeat" ||
         url.pathname === "/api/v1/users/me" ||
         url.pathname === "/api/v1/users/search" ||
@@ -377,7 +442,7 @@ export default {
         url.pathname === "/api/v1/receipts/read" ||
         /^\/api\/v1\/conversations\/[0-9a-f-]{36}\/(messages|sync|typing)$/i.test(url.pathname)
       ) {
-        const response = await handleChat(request, env);
+        const response = await handleChat(request, env, ctx);
         const responseHeaders = new Headers(response.headers);
         cors.forEach((value, key) => responseHeaders.set(key, value));
         responseHeaders.set("x-request-id", id);
