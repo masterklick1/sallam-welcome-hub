@@ -294,7 +294,7 @@ export function syncSallamMessages(conversationId: string, after?: string): Prom
 export function sendSallamMessage(input: {
   conversationId: string; text: string; kind?: SallamMessage['kind']; replyToId?: string;
   clientMessageId?: string;
-}): Promise<{ id: string; conversationId: string; senderId: string; kind: SallamMessage['kind']; text?: string; createdAt: string; duplicate: boolean }> {
+}): Promise<SallamMessage & { duplicate: boolean }> {
   return request('/api/v1/messages', {
     ...input,
     clientMessageId: input.clientMessageId || crypto.randomUUID(),
@@ -312,7 +312,10 @@ export function deleteSallamMessage(messageId: string): Promise<{
   return request(`/api/v1/messages/${encodeURIComponent(messageId)}`, {}, requireAccessToken(), 'DELETE');
 }
 
-export function markSallamConversationRead(conversationId: string): Promise<{ conversationId: string; readAt: string }> {
+export function markSallamConversationRead(conversationId: string): Promise<{
+  conversationId: string; readAt: string;
+  receiptUpdates: Array<{ messageId: string; receipts: Array<{ userId: string; status: 'SENT' | 'DELIVERED' | 'READ'; deliveredAt?: string | null; readAt?: string | null }> }>;
+}> {
   return request('/api/v1/receipts/read', { conversationId }, requireAccessToken());
 }
 
