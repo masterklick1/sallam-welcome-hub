@@ -2,6 +2,13 @@ import type { PrismaClient } from "../generated/prisma/client";
 import { ApiError } from "./api-error";
 
 type Db = PrismaClient;
+type RealtimeSender = {
+  id: string;
+  username: string;
+  displayName: string;
+  sallamGoNumber: string;
+  avatarKey: string | null;
+};
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const cleanString = (value: unknown, max: number) =>
@@ -386,7 +393,7 @@ export class ChatService {
     };
   }
 
-  async sendMessage(value: unknown) {
+  async sendMessage(value: unknown, realtimeContext?: { sender: RealtimeSender }) {
     if (!isRecord(value)) throw new ApiError(422, "VALIDATION_FAILED", "Message details are invalid.");
     const conversationId = cleanString(value.conversationId, 64);
     const clientMessageId = cleanString(value.clientMessageId, 128);
@@ -457,11 +464,19 @@ export class ChatService {
       recordTiming();
       return { ...duplicate, duplicate: true };
     }
+    let replySnapshot: Record<string, unknown> | null = null;
     if (replyToId) {
       const replyStartedAt = performance.now();
-      const reply = await this.db.message.findFirst({ where: { id: replyToId, conversationId }, select: { id: true } });
+      const reply = await this.db.message.findFirst({
+        where: { id: replyToId, conversationId },
+        select: {
+          id: true, conversationId: true, senderId: true, kind: true, text: true, deletedAt: true,
+          sender: { select: { id: true, username: true, displayName: true } },
+        },
+      });
       timing.replyLookupMs = Math.round((performance.now() - replyStartedAt) * 10) / 10;
       if (!reply) throw new ApiError(422, "VALIDATION_FAILED", "Reply target is invalid.");
+      replySnapshot = reply;
     }
     if (!replyToId) timing.replyLookupMs = 0;
     const kind = ["TEXT", "IMAGE", "VIDEO", "AUDIO", "VOICE", "FILE"].includes(String(value.kind)) ? value.kind as "TEXT" | "IMAGE" | "VIDEO" | "AUDIO" | "VOICE" | "FILE" : "TEXT";
@@ -472,30 +487,52 @@ export class ChatService {
         // message INSERT. This removes the member lookup, createMany and
         // follow-up message SELECT from the critical delivery path.
         const messageCreateStartedAt = performance.now();
-        const fullMessage = await tx.message.create({
-          data: {
-            conversationId,
-            senderId: this.userId,
-            clientMessageId,
-            kind,
-            ...(text ? { text } : {}),
-            ...(replyToId ? { replyToId } : {}),
-            ...(recipientIds.length ? {
-              receipts: {
-                create: recipientIds.map((userId) => ({ userId, status: "SENT" as const })),
+        const createData = {
+          conversationId,
+          senderId: this.userId,
+          clientMessageId,
+          kind,
+          ...(text ? { text } : {}),
+          ...(replyToId ? { replyToId } : {}),
+          ...(recipientIds.length ? {
+            receipts: {
+              create: recipientIds.map((userId) => ({ userId, status: "SENT" as const })),
+            },
+          } : {}),
+        };
+        // The realtime gateway already has the sender snapshot from the
+        // authenticated session lookup, and the reply target was validated
+        // above. Build this new-message payload from those snapshots instead
+        // of making Prisma issue separate relation SELECTs after the INSERT.
+        const fullMessage = realtimeContext?.sender
+          ? {
+              ...(await tx.message.create({
+                data: createData,
+                select: {
+                  id: true, conversationId: true, senderId: true, clientMessageId: true, replyToId: true,
+                  kind: true, text: true, ciphertext: true, encryptionVersion: true, editedAt: true,
+                  deletedAt: true, createdAt: true, updatedAt: true,
+                },
+              })),
+              sender: realtimeContext.sender,
+              replyTo: replySnapshot,
+              attachments: [],
+              receipts: recipientIds.map((userId) => ({
+                userId, status: "SENT" as const, deliveredAt: null, readAt: null,
+              })),
+            }
+          : await tx.message.create({
+              data: createData,
+              include: {
+                sender: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } },
+                replyTo: { select: {
+                  id: true, conversationId: true, senderId: true, kind: true, text: true, deletedAt: true,
+                  sender: { select: { id: true, username: true, displayName: true } },
+                } },
+                attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
+                receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
               },
-            } : {}),
-          },
-          include: {
-            sender: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } },
-            replyTo: { select: {
-              id: true, conversationId: true, senderId: true, kind: true, text: true, deletedAt: true,
-              sender: { select: { id: true, username: true, displayName: true } },
-            } },
-            attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
-            receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
-          },
-        });
+            });
         timing.transactionMessageCreateMs = Math.round((performance.now() - messageCreateStartedAt) * 10) / 10;
         const conversationUpdateStartedAt = performance.now();
         await tx.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: fullMessage.createdAt } });

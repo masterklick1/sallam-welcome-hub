@@ -101,7 +101,10 @@ export class SallamUserGateway {
       const sessionStartedAt = performance.now();
       const activeSession = await prisma.session.findFirst({
         where: { id: identity.sessionId, userId: identity.userId, revokedAt: null, expiresAt: { gt: new Date() }, user: { is: { isActive: true } } },
-        select: { id: true },
+        select: {
+          id: true,
+          user: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } },
+        },
       });
       timing.sessionLookupMs = Math.round((performance.now() - sessionStartedAt) * 10) / 10;
       if (!activeSession) {
@@ -124,7 +127,7 @@ export class SallamUserGateway {
           text: command.text,
           kind: "TEXT",
           ...(command.replyToId ? { replyToId: command.replyToId } : {}),
-        });
+        }, { sender: activeSession.user });
         timing.messageWriteMs = Math.round((performance.now() - writeStartedAt) * 10) / 10;
         // The message is already committed by ChatService. Acknowledge the sender
         // immediately; recipient fan-out must not delay the sender's UI.
