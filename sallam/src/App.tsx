@@ -10,6 +10,7 @@ import FullscreenImageViewer from '@/components/FullscreenImageViewer'
 import { MessageCircle } from 'lucide-react'
 import LoginScreen from '@/components/auth/LoginScreen'
 import { heartbeatSallamPresence, readSallamSession } from '@/lib/sallam-api'
+import { startSallamRealtime, stopSallamRealtime } from '@/lib/sallam-realtime'
 
 export default function App() {
   const { view, darkMode, fullscreenImage, activeChatId } = useChatStore()
@@ -30,6 +31,12 @@ export default function App() {
     window.addEventListener('online', restoreWhenOnline)
     return () => window.removeEventListener('online', restoreWhenOnline)
   }, [tryAutoLogin])
+
+  useEffect(() => {
+    if (!isAuthenticated) return
+    startSallamRealtime()
+    return () => stopSallamRealtime()
+  }, [isAuthenticated])
 
   // Heartbeat the active device so online/last-seen reflects real activity.
   useEffect(() => {
