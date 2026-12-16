@@ -5,6 +5,7 @@ import { changePassword, updateProfile } from '@/lib/email-auth'
 import { useUserSettingsStore, type AccentColor } from '@/store/userSettingsStore'
 import BotsScreen from './BotsScreen'
 import { listSallamDevices, revokeSallamDevice, type SallamDevice } from '@/lib/sallam-api'
+import DeviceLinkPanel from './auth/DeviceLinkPanel'
 import {
   ArrowLeft,
   Bell,
@@ -395,6 +396,7 @@ export default function SettingsScreen() {
     if (detailView === 'devices') {
       return (
         <div className="pt-4 px-4 space-y-4">
+          <DeviceLinkPanel mode="approve" />
           <div className="flex items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">Подключённые устройства</h2>
