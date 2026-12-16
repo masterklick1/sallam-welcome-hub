@@ -414,14 +414,13 @@ export default {
         if (!claims) throw new ApiError(401, "UNAUTHORIZED", "Realtime ticket is invalid or expired.");
         const id = env.SALLAM_REALTIME.idFromName(claims.userId);
         const stub = env.SALLAM_REALTIME.get(id);
-        return stub.fetch("https://sallam-realtime/connect", {
-          headers: {
-            upgrade: "websocket",
-            "x-sallam-ticket-nonce": claims.nonce,
-            "x-sallam-user-id": claims.userId,
-            "x-sallam-session-id": claims.sessionId,
-          },
-        });
+        // Clone the original upgrade request instead of synthesizing a new
+        // handshake. This preserves Cloudflare's WebSocket request metadata.
+        const forwardedRequest = new Request("https://sallam-realtime/connect", request);
+        forwardedRequest.headers.set("x-sallam-ticket-nonce", claims.nonce);
+        forwardedRequest.headers.set("x-sallam-user-id", claims.userId);
+        forwardedRequest.headers.set("x-sallam-session-id", claims.sessionId);
+        return stub.fetch(forwardedRequest);
       }
 
       if (url.pathname === "/ready" && request.method === "GET") {
