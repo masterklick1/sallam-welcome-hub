@@ -16,7 +16,8 @@ describe("SALLAM realtime tickets", () => {
     const issued = await createRealtimeTicket("user-123", "a-secure-test-secret-that-is-long-enough");
     expect(await verifyRealtimeTicket(issued.ticket, "another-secure-test-secret")).toBeNull();
 
-    const [payload, signature] = issued.ticket.split(".");
+    const payload = issued.ticket.split(".")[0]!;
+    const signature = issued.ticket.split(".")[1]!;
     const tampered = (payload.startsWith("e") ? "f" : "e") + payload.slice(1) + "." + signature;
     expect(await verifyRealtimeTicket(tampered, "a-secure-test-secret-that-is-long-enough")).toBeNull();
   });
