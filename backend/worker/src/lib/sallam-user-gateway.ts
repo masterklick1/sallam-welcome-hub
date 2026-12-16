@@ -31,7 +31,12 @@ export class SallamUserGateway {
       if (!nonce || nonce.length > 128) return new Response("Invalid ticket nonce", { status: 401 });
       const key = "used-ticket:" + nonce;
       if (await this.state.storage.get<boolean>(key)) return new Response("Ticket already used", { status: 409 });
-      await this.state.storage.put(key, true, { expirationTtl: 120 });
+      await this.state.storage.put(key, Date.now());
+      const usedTickets = await this.state.storage.list<number>({ prefix: "used-ticket:", limit: 500 });
+      const cutoff = Date.now() - 120_000;
+      for (const [storedKey, usedAt] of usedTickets) {
+        if (usedAt < cutoff) await this.state.storage.delete(storedKey);
+      }
 
       const pair = new WebSocketPair();
       const client = pair[0];
