@@ -1,6 +1,6 @@
 type RealtimeEvent =
   | { event: "message_created" | "message_updated"; conversationId: string; message: Record<string, unknown> }
-  | { event: "receipts_updated"; conversationId: string; userId: string; readAt: string; receiptUpdates: Array<{ messageId: string; receipts: Array<{ userId: string; status: string; deliveredAt: string | null; readAt: string | null }> }> };
+  | { event: "receipts_updated"; conversationId: string; userId: string; readAt: string; receiptUpdates: Array<{ messageId: string; senderId: string; receipts: Array<{ userId: string; status: string; deliveredAt: string | null; readAt: string | null }> }> };
 
 export class SallamUserGateway {
   constructor(private readonly state: DurableObjectState) {}
