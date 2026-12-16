@@ -6,7 +6,7 @@ import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
 import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, attachSallamFile, discardSallamUpload } from '@/lib/sallam-api'
 import type { SallamMessage } from '@/lib/sallam-api'
 import { mapSallamConversationToChat, mapSallamMessageToMessage } from '@/lib/sallam-chat-adapter'
-import { sendSallamMessageRealtime } from '@/lib/sallam-realtime'
+import { markSallamConversationReadRealtime, sendSallamMessageRealtime } from '@/lib/sallam-realtime'
 
 // в”Ђв”Ђв”Ђ Mock Data (removed - using real Tinode data only) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 // Mock data has been removed. All data now comes from Tinode server.
