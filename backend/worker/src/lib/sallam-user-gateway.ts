@@ -144,7 +144,7 @@ export class SallamUserGateway {
             })),
           })),
         };
-        await this.broadcastToUsers(members.map((member) => member.userId), payload);
+        await this.broadcastToUsers(members.map((member) => member.userId), payload, identity.userId);
         socket.send(JSON.stringify({ type: "command_ack", requestId: command.requestId, result }));
       }
     } catch (error) {
