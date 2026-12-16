@@ -22,7 +22,6 @@ const previewHydrationInFlight = new Set<string>()
 const CHAT_PREVIEW_CACHE_KEY = 'lastochka.chatPreviewCache.v1'
 const REACTION_CACHE_KEY = 'lastochka.reactionCache.v1'
 let searchRequestSequence = 0
-const sallamSendInFlight = new Set<string>()
 const sallamMessageLoadsInFlight = new Set<string>()
 
 const SALLAM_SYNC_CURSOR_KEY = 'sallam.syncCursors.v1'
@@ -1439,9 +1438,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const safeText = text.trim()
     if (sallamConversationIds.includes(activeChatId)) {
       if (stickerId || (!safeText && !imageFile)) return
-      // A per-conversation lock prevents rapid taps from creating duplicate sends.
-      if (sallamSendInFlight.has(activeChatId)) return
-      sallamSendInFlight.add(activeChatId)
       const clientMessageId = crypto.randomUUID()
       const optimisticId = `pending:${clientMessageId}`
       const optimisticTs = new Date()
@@ -1549,7 +1545,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         }))
         throw error
       } finally {
-        sallamSendInFlight.delete(activeChatId)
+        // Each message has its own clientMessageId and optimistic row, so sends
+        // in the same conversation may safely remain in flight concurrently.
       }
       return
     }
