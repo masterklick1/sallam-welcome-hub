@@ -3,6 +3,7 @@ import { useAuthStore } from '@/store/auth'
 import RegisterForm from './RegisterForm'
 import EmailVerification from './EmailVerification'
 import ForgotPassword from './ForgotPassword'
+import DeviceLinkPanel from './DeviceLinkPanel'
 import { Eye, EyeOff, ShieldCheck, Zap, Users, UserRound, LockKeyhole, ArrowRight } from 'lucide-react'
 
 type AuthMode = 'login' | 'register'
@@ -40,6 +41,7 @@ export default function LoginScreen() {
   const { login, isLoading, error, verificationStep, emailForVerification, verifyRegistrationEmail } = useAuthStore()
   const [mode, setMode] = useState<AuthMode>('login')
   const [showForgotPassword, setShowForgotPassword] = useState(false)
+  const [showQrLogin, setShowQrLogin] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -97,14 +99,16 @@ export default function LoginScreen() {
           <div className="sgo-card relative rounded-[34px] border border-cyan-100/30 bg-slate-900/55 px-8 py-9 shadow-[0_30px_100px_rgba(0,0,0,.48),inset_0_1px_0_rgba(255,255,255,.2)] backdrop-blur-2xl sm:px-12 sm:py-12">
             <div className="mb-9 text-center">
               <h2 className="text-[34px] font-semibold tracking-tight text-white sm:text-[38px]">
-                {showForgotPassword ? 'Восстановление доступа' : verificationStep === 'email-sent' ? 'Подтвердите email' : mode === 'login' ? 'Вход в аккаунт' : 'Создать аккаунт'}
+                {showForgotPassword ? 'Восстановление доступа' : verificationStep === 'email-sent' ? 'Подтвердите email' : showQrLogin ? 'Вход по QR-коду' : mode === 'login' ? 'Вход в аккаунт' : 'Создать аккаунт'}
               </h2>
               <p className="mt-3 text-base text-slate-200/85">
                 {showForgotPassword ? 'Верните доступ к своему аккаунту SALLAM GO.' : verificationStep === 'email-sent'
                   ? 'Введите код подтверждения, отправленный на вашу почту.'
-                  : mode === 'login'
-                    ? <>Нет аккаунта? <button onClick={() => setMode('register')} className="font-semibold text-violet-300 transition hover:text-cyan-200">Зарегистрироваться</button></>
-                    : <>Уже есть аккаунт? <button onClick={() => setMode('login')} className="font-semibold text-cyan-200 transition hover:text-violet-200">Войти</button></>}
+                  : showQrLogin
+                    ? 'Подтвердите вход с уже подключённого устройства.'
+                    : mode === 'login'
+                      ? <>Нет аккаунта? <button onClick={() => { setMode('register'); setShowQrLogin(false) }} className="font-semibold text-violet-300 transition hover:text-cyan-200">Зарегистрироваться</button></>
+                      : <>Уже есть аккаунт? <button onClick={() => setMode('login')} className="font-semibold text-cyan-200 transition hover:text-violet-200">Войти</button></>}
               </p>
             </div>
 
@@ -120,7 +124,9 @@ export default function LoginScreen() {
                 title="Подтвердите email SALLAM GO"
                 description="Мы отправили шестизначный код на ваш адрес"
               />
-            ) : mode === 'login' ? (
+            ) : mode === 'login' ? showQrLogin ? (
+              <DeviceLinkPanel mode="login" onBack={() => setShowQrLogin(false)} />
+            ) : (
               <form onSubmit={handleSubmit} className="space-y-5">
                 <div>
                   <label htmlFor="sallam-login" className="mb-2 block text-sm font-medium text-white/85">Логин</label>
@@ -151,8 +157,9 @@ export default function LoginScreen() {
                   className="sgo-primary-button group mt-3 flex h-[66px] w-full items-center justify-center gap-4 rounded-[19px] border border-cyan-100/50 bg-gradient-to-r from-cyan-400 via-blue-500 to-violet-600 text-xl font-semibold text-white shadow-[0_12px_38px_rgba(70,110,255,.38)] transition duration-200 hover:-translate-y-0.5 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60">
                   {isLoading ? <><span className="h-5 w-5 animate-spin rounded-full border-2 border-white/35 border-t-white" />Входим...</> : <>Войти <ArrowRight size={25} className="transition-transform group-hover:translate-x-1" /></>}
                 </button>
-                <div className="pt-1 text-center">
+                <div className="pt-1 flex flex-col items-center gap-3 text-center">
                   <button type="button" onClick={() => setShowForgotPassword(true)} className="text-base text-white/75 transition hover:text-cyan-200">Забыли пароль?</button>
+                  <button type="button" onClick={() => setShowQrLogin(true)} className="text-sm font-semibold text-cyan-200 transition hover:text-violet-200">Войти по QR-коду</button>
                 </div>
                 <div className="sgo-auth-divider flex items-center gap-5 pt-4 text-sm text-white/70"><span />или<span /></div>
                 <div className="flex justify-center">
