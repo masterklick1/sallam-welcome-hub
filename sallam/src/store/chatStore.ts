@@ -29,6 +29,7 @@ const SALLAM_MESSAGES_CACHE_KEY = 'sallam.messages.v1'
 
 type SallamReceiptSnapshot = {
   messageId: string
+  senderId: string
   receipts: Array<{ userId: string; status: 'SENT' | 'DELIVERED' | 'READ' }>
 }
 const sallamPendingReceiptSnapshots = new Map<string, SallamReceiptSnapshot>()
@@ -447,7 +448,7 @@ interface ChatState {
   initFromSallam: () => Promise<void>
   loadSallamMessages: (conversationId: string) => Promise<void>
   appendIncomingSallamMessage: (message: SallamMessage) => void
-  applySallamReceiptUpdates: (conversationId: string, updates: Array<{ messageId: string; receipts: Array<{ userId: string; status: 'SENT' | 'DELIVERED' | 'READ' }> }>) => void
+  applySallamReceiptUpdates: (conversationId: string, updates: Array<{ messageId: string; senderId: string; receipts: Array<{ userId: string; status: 'SENT' | 'DELIVERED' | 'READ' }> }>) => void
   cleanup: () => void
 
   // Messaging
@@ -1203,7 +1204,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const currentMessages = get().messages[conversationId] || []
     const currentIds = new Set(currentMessages.map((message) => message.id))
     for (const update of updates) {
-      if (!currentIds.has(update.messageId)) {
+      if (update.senderId === session.userId && !currentIds.has(update.messageId)) {
         sallamPendingReceiptSnapshots.set(`${conversationId}:${update.messageId}`, update)
       }
     }
