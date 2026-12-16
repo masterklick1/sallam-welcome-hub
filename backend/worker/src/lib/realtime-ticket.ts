@@ -2,6 +2,7 @@ const encoder = new TextEncoder();
 
 export type RealtimeTicketClaims = {
   userId: string;
+  sessionId: string;
   expiresAt: number;
   nonce: string;
 };
@@ -22,9 +23,10 @@ async function signingKey(secret: string): Promise<CryptoKey> {
   return crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 }
 
-export async function createRealtimeTicket(userId: string, secret: string): Promise<{ ticket: string; expiresIn: number }> {
+export async function createRealtimeTicket(userId: string, sessionId: string, secret: string): Promise<{ ticket: string; expiresIn: number }> {
   const claims: RealtimeTicketClaims = {
     userId,
+    sessionId,
     expiresAt: Math.floor(Date.now() / 1000) + 60,
     nonce: base64UrlEncode(crypto.getRandomValues(new Uint8Array(18))),
   };
@@ -43,7 +45,7 @@ export async function verifyRealtimeTicket(ticket: string, secret: string): Prom
     const valid = await crypto.subtle.verify("HMAC", await signingKey(secret), signatureBuffer, encoder.encode(payload));
     if (!valid) return null;
     const claims = JSON.parse(new TextDecoder().decode(base64UrlDecode(payload))) as RealtimeTicketClaims;
-    if (!claims.userId || !claims.nonce || !Number.isInteger(claims.expiresAt) || claims.expiresAt <= Math.floor(Date.now() / 1000)) return null;
+    if (!claims.userId || !claims.sessionId || !claims.nonce || !Number.isInteger(claims.expiresAt) || claims.expiresAt <= Math.floor(Date.now() / 1000)) return null;
     return claims;
   } catch {
     return null;
