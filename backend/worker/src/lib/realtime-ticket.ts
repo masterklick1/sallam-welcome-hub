@@ -38,7 +38,9 @@ export async function verifyRealtimeTicket(ticket: string, secret: string): Prom
     if (!ticket || ticket.length > 2048) return null;
     const [payload, signature, extra] = ticket.split(".");
     if (!payload || !signature || extra) return null;
-    const valid = await crypto.subtle.verify("HMAC", await signingKey(secret), base64UrlDecode(signature), encoder.encode(payload));
+    const signatureBytes = base64UrlDecode(signature);
+    const signatureBuffer = signatureBytes.buffer.slice(signatureBytes.byteOffset, signatureBytes.byteOffset + signatureBytes.byteLength) as ArrayBuffer;
+    const valid = await crypto.subtle.verify("HMAC", await signingKey(secret), signatureBuffer, encoder.encode(payload));
     if (!valid) return null;
     const claims = JSON.parse(new TextDecoder().decode(base64UrlDecode(payload))) as RealtimeTicketClaims;
     if (!claims.userId || !claims.nonce || !Number.isInteger(claims.expiresAt) || claims.expiresAt <= Math.floor(Date.now() / 1000)) return null;
