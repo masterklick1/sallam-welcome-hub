@@ -471,6 +471,7 @@ export class ChatService {
         // Nested receipt creation and relation loading are folded into the
         // message INSERT. This removes the member lookup, createMany and
         // follow-up message SELECT from the critical delivery path.
+        const messageCreateStartedAt = performance.now();
         const fullMessage = await tx.message.create({
           data: {
             conversationId,
@@ -495,7 +496,10 @@ export class ChatService {
             receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
           },
         });
+        timing.transactionMessageCreateMs = Math.round((performance.now() - messageCreateStartedAt) * 10) / 10;
+        const conversationUpdateStartedAt = performance.now();
         await tx.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: fullMessage.createdAt } });
+        timing.transactionConversationUpdateMs = Math.round((performance.now() - conversationUpdateStartedAt) * 10) / 10;
         return {
           ...fullMessage,
           replyTo: fullMessage.replyTo?.conversationId === conversationId ? fullMessage.replyTo : null,
