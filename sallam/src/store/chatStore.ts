@@ -27,6 +27,23 @@ const sallamMessageLoadsInFlight = new Set<string>()
 const SALLAM_SYNC_CURSOR_KEY = 'sallam.syncCursors.v1'
 const SALLAM_MESSAGES_CACHE_KEY = 'sallam.messages.v1'
 
+type SallamReceiptSnapshot = {
+  messageId: string
+  receipts: Array<{ userId: string; status: 'SENT' | 'DELIVERED' | 'READ' }>
+}
+const sallamPendingReceiptSnapshots = new Map<string, SallamReceiptSnapshot>()
+
+function applySallamReceiptSnapshot(message: Message, snapshot: SallamReceiptSnapshot): Message {
+  if (message.senderId !== CURRENT_USER_ID) return message
+  const receipts = snapshot.receipts
+  const status: NonNullable<Message['deliveryStatus']> = receipts.length > 0 && receipts.every((receipt) => receipt.status === 'READ')
+    ? 'READ'
+    : receipts.length > 0 && receipts.every((receipt) => receipt.status === 'DELIVERED' || receipt.status === 'READ')
+      ? 'DELIVERED'
+      : 'SENT'
+  return { ...message, deliveryStatus: status, read: status === 'READ' }
+}
+
 function readSallamMessagesCache(): Record<string, Message[]> {
   try {
     const session = readSallamSession()
@@ -1160,7 +1177,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
   appendIncomingSallamMessage: (sallamMessage) => {
     const session = readSallamSession()
     if (!session?.userId || !get().sallamConversationIds.includes(sallamMessage.conversationId)) return
-    const mapped = mapSallamMessageToMessage(sallamMessage, session.userId)
+    const mappedBase = mapSallamMessageToMessage(sallamMessage, session.userId)
+    const pendingKey = `${sallamMessage.conversationId}:${sallamMessage.id}`
+    const pendingReceipt = sallamPendingReceiptSnapshots.get(pendingKey)
+    const mapped = pendingReceipt ? applySallamReceiptSnapshot(mappedBase, pendingReceipt) : mappedBase
+    if (pendingReceipt) sallamPendingReceiptSnapshots.delete(pendingKey)
     set((state) => {
       const current = state.messages[sallamMessage.conversationId] || []
       const byId = new Map(current.map((message) => [message.id, message]))
@@ -1179,20 +1200,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
   applySallamReceiptUpdates: (conversationId, updates) => {
     const session = readSallamSession()
     if (!session?.userId || !updates.length) return
+    const currentMessages = get().messages[conversationId] || []
+    const currentIds = new Set(currentMessages.map((message) => message.id))
+    for (const update of updates) {
+      if (!currentIds.has(update.messageId)) {
+        sallamPendingReceiptSnapshots.set(`${conversationId}:${update.messageId}`, update)
+      }
+    }
     set((state) => {
       const current = state.messages[conversationId] || []
       const byId = new Map(updates.map((update) => [update.messageId, update]))
       const nextMessages = current.map((message) => {
-        if (message.senderId !== CURRENT_USER_ID) return message
         const update = byId.get(message.id)
-        if (!update) return message
-        const receipts = update.receipts
-        const status: NonNullable<Message['deliveryStatus']> = receipts.length > 0 && receipts.every((receipt) => receipt.status === 'READ')
-          ? 'READ'
-          : receipts.length > 0 && receipts.every((receipt) => receipt.status === 'DELIVERED' || receipt.status === 'READ')
-            ? 'DELIVERED'
-            : 'SENT'
-        return { ...message, deliveryStatus: status, read: status === 'READ' }
+        return update ? applySallamReceiptSnapshot(message, update) : message
       })
       return { messages: { ...state.messages, [conversationId]: nextMessages } }
     })
@@ -1467,13 +1487,23 @@ export const useChatStore = create<ChatState>((set, get) => ({
           })
         }
         sentMessageId = sent.id
-        const confirmedMessage: Message = {
+        const existingEcho = get().messages[activeChatId]?.find((message) => message.id === sent.id)
+        const pendingReceiptKey = `${activeChatId}:${sent.id}`
+        const pendingReceipt = sallamPendingReceiptSnapshots.get(pendingReceiptKey)
+        if (pendingReceipt) sallamPendingReceiptSnapshots.delete(pendingReceiptKey)
+        const confirmedBase: Message = {
           ...optimisticMessage,
+          ...(existingEcho || {}),
           id: sent.id,
           text: sent.text ?? (attachment ? '' : safeText),
-          attachments: attachment ? [attachment] : undefined,
+          attachments: attachment ? [attachment] : existingEcho?.attachments,
           ts: new Date(sent.createdAt),
+          deliveryStatus: existingEcho?.deliveryStatus ?? 'SENT',
+          read: existingEcho?.read ?? false,
         }
+        const confirmedMessage = pendingReceipt
+          ? applySallamReceiptSnapshot(confirmedBase, pendingReceipt)
+          : confirmedBase
         set((state) => ({
           messages: {
             ...state.messages,
