@@ -1,5 +1,5 @@
 type RealtimeEvent =
-  | { event: "message_created"; conversationId: string; message: Record<string, unknown> }
+  | { event: "message_created" | "message_updated"; conversationId: string; message: Record<string, unknown> }
   | { event: "receipts_updated"; conversationId: string; userId: string; readAt: string; receiptUpdates: Array<{ messageId: string; receipts: Array<{ userId: string; status: string; deliveredAt: string | null; readAt: string | null }> }> };
 
 export class SallamUserGateway {
@@ -9,10 +9,10 @@ export class SallamUserGateway {
     const url = new URL(request.url);
     if (request.method === "POST" && url.pathname === "/broadcast") {
       const payload = await request.json().catch(() => null) as RealtimeEvent | null;
-      if (!payload || !["message_created", "receipts_updated"].includes(payload.event) || typeof payload.conversationId !== "string") {
+      if (!payload || !["message_created", "message_updated", "receipts_updated"].includes(payload.event) || typeof payload.conversationId !== "string") {
         return new Response("Invalid realtime event", { status: 400 });
       }
-      if (payload.event === "message_created" &&
+      if ((payload.event === "message_created" || payload.event === "message_updated") &&
         (!payload.message || typeof payload.message !== "object" ||
           payload.message.conversationId !== payload.conversationId ||
           typeof payload.message.id !== "string" ||
