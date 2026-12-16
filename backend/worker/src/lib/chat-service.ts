@@ -397,8 +397,10 @@ export class ChatService {
       throw new ApiError(422, "VALIDATION_FAILED", "Message details are invalid.");
     }
     if (!/^[a-zA-Z0-9._:-]{8,128}$/.test(clientMessageId)) throw new ApiError(422, "VALIDATION_FAILED", "Client message ID is invalid.");
-    // Resolve membership and active conversation participants in one query.
-    // This removes a sequential database round-trip from every message send.
+
+    // Load membership and every active recipient once. Reuse that snapshot
+    // for block checks and receipt creation instead of querying members again
+    // inside the write transaction.
     const conversation = await this.db.conversation.findFirst({
       where: {
         id: conversationId,
@@ -413,13 +415,11 @@ export class ChatService {
       },
     });
     if (!conversation) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
-    const peerIds = conversation.type === "DIRECT"
-      ? conversation.members.map((member) => member.userId)
-      : [];
-    if (peerIds.length) {
+    const recipientIds = conversation.members.map((member) => member.userId);
+    if (conversation.type === "DIRECT" && recipientIds.length) {
       const block = await this.db.userBlock.findFirst({
         where: {
-          OR: peerIds.flatMap((peerId) => [
+          OR: recipientIds.flatMap((peerId) => [
             { actorId: this.userId, targetUserId: peerId },
             { actorId: peerId, targetUserId: this.userId },
           ]),
@@ -446,20 +446,23 @@ export class ChatService {
     const kind = ["TEXT", "IMAGE", "VIDEO", "AUDIO", "VOICE", "FILE"].includes(String(value.kind)) ? value.kind as "TEXT" | "IMAGE" | "VIDEO" | "AUDIO" | "VOICE" | "FILE" : "TEXT";
     try {
       const created = await this.db.$transaction(async (tx) => {
-        const message = await tx.message.create({
-          data: { conversationId, senderId: this.userId, clientMessageId, kind, ...(text ? { text } : {}), ...(replyToId ? { replyToId } : {}) },
-          select: { id: true, conversationId: true, senderId: true, kind: true, text: true, createdAt: true },
-        });
-        const members = await tx.conversationMember.findMany({
-          where: { conversationId, leftAt: null, userId: { not: this.userId } }, select: { userId: true },
-        });
-        if (members.length) await tx.messageReceipt.createMany({
-          data: members.map((member) => ({ messageId: message.id, userId: member.userId, status: "SENT" })),
-          skipDuplicates: true,
-        });
-        await tx.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: message.createdAt } });
-        const fullMessage = await tx.message.findUnique({
-          where: { id: message.id },
+        // Nested receipt creation and relation loading are folded into the
+        // message INSERT. This removes the member lookup, createMany and
+        // follow-up message SELECT from the critical delivery path.
+        const fullMessage = await tx.message.create({
+          data: {
+            conversationId,
+            senderId: this.userId,
+            clientMessageId,
+            kind,
+            ...(text ? { text } : {}),
+            ...(replyToId ? { replyToId } : {}),
+            ...(recipientIds.length ? {
+              receipts: {
+                create: recipientIds.map((userId) => ({ userId, status: "SENT" as const })),
+              },
+            } : {}),
+          },
           include: {
             sender: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } },
             replyTo: { select: {
@@ -470,7 +473,7 @@ export class ChatService {
             receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
           },
         });
-        if (!fullMessage) throw new ApiError(500, "INTERNAL_ERROR", "Created message could not be loaded.");
+        await tx.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: fullMessage.createdAt } });
         return {
           ...fullMessage,
           replyTo: fullMessage.replyTo?.conversationId === conversationId ? fullMessage.replyTo : null,
