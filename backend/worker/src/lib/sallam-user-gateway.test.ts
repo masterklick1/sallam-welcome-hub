@@ -3,7 +3,8 @@ import { SallamUserGateway } from "./sallam-user-gateway";
 
 describe("SallamUserGateway realtime payload fan-out", () => {
   it("forwards the complete committed message payload to connected user sockets", async () => {
-    const socket = { send: vi.fn(), close: vi.fn() } as unknown as WebSocket;
+    const send = vi.fn();
+    const socket = { send, close: vi.fn() } as unknown as WebSocket;
     const state = { getWebSockets: () => [socket] } as unknown as DurableObjectState;
     const gateway = new SallamUserGateway(state);
     const payload = {
@@ -28,7 +29,7 @@ describe("SallamUserGateway realtime payload fan-out", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ delivered: 1 });
     expect(socket.send).toHaveBeenCalledOnce();
-    expect(JSON.parse((socket.send as ReturnType<typeof vi.fn>).mock.calls[0]![0] as string)).toEqual(payload);
+    expect(JSON.parse(send.mock.calls[0]![0] as string)).toEqual(payload);
   });
 
   it("forwards receipt snapshots without reducing them to a conversation ping", async () => {
