@@ -115,7 +115,7 @@ async function handleAuth(request: Request, env: Env): Promise<Response> {
   } finally { await prisma.$disconnect(); }
 }
 type RealtimePayload =
-  | { event: "message_created"; conversationId: string; message: unknown }
+  | { event: "message_created" | "message_updated"; conversationId: string; message: unknown }
   | { event: "receipts_updated"; conversationId: string; userId: string; readAt: string; receiptUpdates: Array<{ messageId: string; receipts: Array<{ userId: string; status: string; deliveredAt: Date | null; readAt: Date | null }> }> };
 
 async function publishRealtime(env: Env, userIds: string[], payload: RealtimePayload): Promise<void> {
@@ -160,7 +160,36 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       return await media.download(path.split("/").pop()!);
     } else if (/^\/api\/v1\/messages\/[0-9a-f-]{36}\/attachments$/i.test(path) && request.method === "POST" && media) {
       const body = await readJsonBody(request);
-      data = await media.attach(path.split("/")[4]!, typeof body === "object" && body !== null && "uploadId" in body ? body.uploadId : undefined);
+      const messageId = path.split("/")[4]!;
+      data = await media.attach(messageId, typeof body === "object" && body !== null && "uploadId" in body ? body.uploadId : undefined);
+      const updatedMessage = await prisma.message.findUnique({
+        where: { id: messageId },
+        include: {
+          sender: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } },
+          replyTo: { select: {
+            id: true, conversationId: true, senderId: true, kind: true, text: true, deletedAt: true,
+            sender: { select: { id: true, username: true, displayName: true } },
+          } },
+          attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
+          receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
+        },
+      });
+      if (updatedMessage) {
+        realtimePayload = {
+          event: "message_updated",
+          conversationId: updatedMessage.conversationId,
+          message: {
+            ...updatedMessage,
+            replyTo: updatedMessage.replyTo?.conversationId === updatedMessage.conversationId ? updatedMessage.replyTo : null,
+            attachments: updatedMessage.attachments.map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
+          },
+        };
+        const members = await prisma.conversationMember.findMany({
+          where: { conversationId: updatedMessage.conversationId, leftAt: null },
+          select: { userId: true },
+        });
+        realtimeRecipients = members.map((member) => member.userId);
+      }
     } else if (path === "/api/v1/presence/heartbeat" && request.method === "POST") {
       data = await service.heartbeat();
     } else if (path === "/api/v1/users/me" && request.method === "GET") {
