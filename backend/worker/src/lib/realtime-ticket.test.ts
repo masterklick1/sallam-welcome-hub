@@ -3,11 +3,12 @@ import { createRealtimeTicket, verifyRealtimeTicket } from "./realtime-ticket";
 
 describe("SALLAM realtime tickets", () => {
   it("issues a short-lived ticket bound to the authenticated user", async () => {
-    const issued = await createRealtimeTicket("user-123", "a-secure-test-secret-that-is-long-enough");
+    const issued = await createRealtimeTicket("user-123", "session-456", "a-secure-test-secret-that-is-long-enough");
     const claims = await verifyRealtimeTicket(issued.ticket, "a-secure-test-secret-that-is-long-enough");
 
     expect(issued.expiresIn).toBe(60);
     expect(claims?.userId).toBe("user-123");
+    expect(claims?.sessionId).toBe("session-456");
     expect(claims?.nonce).toBeTruthy();
     expect(claims?.expiresAt).toBeGreaterThan(Math.floor(Date.now() / 1000));
   });
