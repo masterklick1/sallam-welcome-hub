@@ -40,7 +40,7 @@ describe("ChatService block enforcement", () => {
     };
     const db = {
       conversationMember: { findFirst: vi.fn().mockResolvedValue({ id: "membership", role: "MEMBER" }) },
-      conversation: { findFirst: vi.fn().mockResolvedValue(null) },
+      conversation: { findFirst: vi.fn().mockResolvedValue({ type: "GROUP", members: [] }) },
       message: {
         findUnique: vi.fn()
           .mockResolvedValueOnce({ id: original.id, conversationId: original.conversationId })
@@ -56,6 +56,13 @@ describe("ChatService block enforcement", () => {
       text: "Hello",
       kind: "TEXT",
     })).resolves.toEqual({ ...fullOriginal, duplicate: true });
+    expect(db.conversation.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        id: "conversation-id",
+        members: { some: { userId: "current-user", leftAt: null } },
+      },
+    }));
+    expect(db.conversationMember.findFirst).not.toHaveBeenCalled();
   });
 
   it("excludes users blocked in either direction from search", async () => {
@@ -123,6 +130,7 @@ describe("ChatService block enforcement", () => {
   it("rejects messages in an existing direct conversation after a block", async () => {
     const memberFindFirst = vi.fn().mockResolvedValue({ id: "membership", role: "MEMBER" });
     const conversationFindFirst = vi.fn().mockResolvedValue({
+      type: "DIRECT",
       members: [{ userId: "other-user" }],
     });
     const blockFindFirst = vi.fn().mockResolvedValue({ id: "block" });
