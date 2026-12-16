@@ -1,4 +1,4 @@
-const API_BASE = 'https://sallam-api.masterklick1.workers.dev';
+export const API_BASE = 'https://sallam-api.masterklick1.workers.dev';
 
 type ApiEnvelope<T> = { success: boolean; data: T | null; error: { code?: string; message?: string } | null };
 
@@ -259,6 +259,10 @@ export function listSallamContacts(query?: string): Promise<SallamContact[]> {
 
 export function addSallamContact(userId: string, alias?: string): Promise<SallamContact> {
   return request('/api/v1/contacts', { userId, alias }, requireAccessToken());
+}
+
+export function requestSallamRealtimeTicket(): Promise<{ ticket: string; expiresIn: number }> {
+  return request('/api/v1/realtime/ticket', {}, requireAccessToken());
 }
 
 export function heartbeatSallamPresence(): Promise<{ lastActiveAt: string }> {

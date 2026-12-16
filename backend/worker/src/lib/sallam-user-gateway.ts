@@ -1,0 +1,64 @@
+type RealtimeEvent = {
+  event: "new_message" | "receipts_updated";
+  conversationId: string;
+};
+
+export class SallamUserGateway {
+  constructor(private readonly state: DurableObjectState) {}
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === "/broadcast") {
+      const payload = await request.json().catch(() => null) as RealtimeEvent | null;
+      if (!payload || !["new_message", "receipts_updated"].includes(payload.event) || typeof payload.conversationId !== "string") {
+        return new Response("Invalid realtime event", { status: 400 });
+      }
+      const frame = JSON.stringify({ event: payload.event, conversationId: payload.conversationId });
+      let delivered = 0;
+      for (const socket of this.state.getWebSockets()) {
+        try {
+          socket.send(frame);
+          delivered += 1;
+        } catch {
+          try { socket.close(1011, "Delivery failed"); } catch { /* already closed */ }
+        }
+      }
+      return Response.json({ delivered });
+    }
+
+    if (request.method === "GET" && url.pathname === "/connect" && request.headers.get("upgrade")?.toLowerCase() === "websocket") {
+      const nonce = request.headers.get("x-sallam-ticket-nonce");
+      if (!nonce || nonce.length > 128) return new Response("Invalid ticket nonce", { status: 401 });
+      const key = "used-ticket:" + nonce;
+      if (await this.state.storage.get<boolean>(key)) return new Response("Ticket already used", { status: 409 });
+      await this.state.storage.put(key, Date.now());
+      const usedTickets = await this.state.storage.list<number>({ prefix: "used-ticket:", limit: 500 });
+      const cutoff = Date.now() - 120_000;
+      for (const [storedKey, usedAt] of usedTickets) {
+        if (usedAt < cutoff) await this.state.storage.delete(storedKey);
+      }
+
+      const pair = new WebSocketPair();
+      const client = pair[0];
+      const server = pair[1];
+      this.state.acceptWebSocket(server);
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    return new Response("Not found", { status: 404 });
+  }
+
+  webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): void {
+    if (message === "ping") {
+      try { socket.send("pong"); } catch { /* socket is closing */ }
+    }
+  }
+
+  webSocketClose(_socket: WebSocket, _code: number, _reason: string, _wasClean: boolean): void {
+    // Cloudflare removes closed sockets from the active WebSocket set.
+  }
+
+  webSocketError(socket: WebSocket): void {
+    try { socket.close(1011, "WebSocket error"); } catch { /* already closed */ }
+  }
+}
