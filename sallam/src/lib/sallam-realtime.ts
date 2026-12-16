@@ -8,7 +8,7 @@ type ReceiptUpdate = {
 }
 
 type RealtimeFrame =
-  | { event: 'message_created'; conversationId: string; message: SallamMessage }
+  | { event: 'message_created' | 'message_updated'; conversationId: string; message: SallamMessage }
   | { event: 'receipts_updated'; conversationId: string; userId: string; readAt: string; receiptUpdates: ReceiptUpdate[] }
 
 let socket: WebSocket | null = null
@@ -60,7 +60,7 @@ async function connect(currentGeneration: number): Promise<void> {
       let frame: RealtimeFrame
       try { frame = JSON.parse(event.data) as RealtimeFrame } catch { return }
       const state = useChatStore.getState()
-      if (frame.event === 'message_created') {
+      if (frame.event === 'message_created' || frame.event === 'message_updated') {
         if (!frame.message || frame.message.conversationId !== frame.conversationId) return
         if (state.activeChatId === frame.conversationId && state.sallamConversationIds.includes(frame.conversationId)) {
           state.appendIncomingSallamMessage(frame.message)
