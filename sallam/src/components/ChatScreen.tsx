@@ -1,5 +1,6 @@
 import { useRef, useEffect, useMemo, useState } from 'react'
 import { useChatStore } from '@/store/chatStore'
+import { isRealtimeConnected } from '@/lib/sallam-realtime'
 import { ArrowLeft, MoreVertical, Search, Trash2, Users, X } from 'lucide-react'
 import MessageBubble, { ReactionsBar } from './MessageBubble'
 import MessageInput from './MessageInput'
@@ -30,19 +31,30 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   const chat = useChatStore((s) => s.chats.find((c) => c.id === activeChatId))
   const isSallamChat = !!activeChatId && sallamConversationIds.includes(activeChatId)
 
-  // SALLAM uses cursor-based incremental sync; reconnect and foregrounding trigger an immediate catch-up.
+  // WebSocket carries complete messages. Keep HTTP sync only as a recovery path.
   useEffect(() => {
     if (!isSallamChat || !activeChatId) return
+    let refreshId: number | null = null
     const sync = () => {
-      if (document.visibilityState === 'visible') void loadSallamMessages(activeChatId)
+      if (document.visibilityState === 'visible' && !isRealtimeConnected()) void loadSallamMessages(activeChatId)
     }
-    sync()
-    const refreshId = window.setInterval(sync, 1500)
+    const updateFallbackPolling = () => {
+      if (isRealtimeConnected()) {
+        if (refreshId !== null) window.clearInterval(refreshId)
+        refreshId = null
+      } else if (refreshId === null) {
+        refreshId = window.setInterval(sync, 1500)
+        sync()
+      }
+    }
+    updateFallbackPolling()
+    window.addEventListener('sallam-realtime-status', updateFallbackPolling)
     window.addEventListener('online', sync)
     window.addEventListener('focus', sync)
     document.addEventListener('visibilitychange', sync)
     return () => {
-      window.clearInterval(refreshId)
+      if (refreshId !== null) window.clearInterval(refreshId)
+      window.removeEventListener('sallam-realtime-status', updateFallbackPolling)
       window.removeEventListener('online', sync)
       window.removeEventListener('focus', sync)
       document.removeEventListener('visibilitychange', sync)
