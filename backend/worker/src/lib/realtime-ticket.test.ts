@@ -14,7 +14,7 @@ describe("SALLAM realtime tickets", () => {
   });
 
   it("rejects a ticket signed with a different secret or modified payload", async () => {
-    const issued = await createRealtimeTicket("user-123", "a-secure-test-secret-that-is-long-enough");
+    const issued = await createRealtimeTicket("user-123", "session-456", "a-secure-test-secret-that-is-long-enough");
     expect(await verifyRealtimeTicket(issued.ticket, "another-secure-test-secret")).toBeNull();
 
     const payload = issued.ticket.split(".")[0]!;
