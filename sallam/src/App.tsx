@@ -10,7 +10,7 @@ import FullscreenImageViewer from '@/components/FullscreenImageViewer'
 import { MessageCircle } from 'lucide-react'
 import LoginScreen from '@/components/auth/LoginScreen'
 import { heartbeatSallamPresence, readSallamSession } from '@/lib/sallam-api'
-import { startSallamRealtime, stopSallamRealtime } from '@/lib/sallam-realtime'
+import { isRealtimeConnected, startSallamRealtime, stopSallamRealtime } from '@/lib/sallam-realtime'
 
 export default function App() {
   const { view, darkMode, fullscreenImage, activeChatId } = useChatStore()
@@ -60,14 +60,14 @@ export default function App() {
     }
   }, [isAuthenticated])
 
-  // Keep the SALLAM inbox fresh when another user starts a conversation.
-  // The API currently uses cursor-based polling rather than a realtime socket.
+  // Realtime updates the inbox; HTTP polling runs only while the socket is unavailable.
   useEffect(() => {
     if (!isAuthenticated) return
 
     let refreshing = false
+    let intervalId: number | null = null
     const refreshConversations = async () => {
-      if (refreshing || document.visibilityState !== 'visible') return
+      if (refreshing || document.visibilityState !== 'visible' || isRealtimeConnected()) return
       refreshing = true
       try {
         await useChatStore.getState().initFromSallam()
@@ -77,13 +77,23 @@ export default function App() {
         refreshing = false
       }
     }
-
-    const intervalId = window.setInterval(() => { void refreshConversations() }, 3500)
-    const refreshWhenVisible = () => { if (document.visibilityState === 'visible') void refreshConversations() }
+    const updateFallbackPolling = () => {
+      if (isRealtimeConnected()) {
+        if (intervalId !== null) window.clearInterval(intervalId)
+        intervalId = null
+      } else if (intervalId === null) {
+        intervalId = window.setInterval(() => { void refreshConversations() }, 3500)
+        void refreshConversations()
+      }
+    }
+    const refreshWhenVisible = () => { if (document.visibilityState === 'visible' && !isRealtimeConnected()) void refreshConversations() }
+    updateFallbackPolling()
+    window.addEventListener('sallam-realtime-status', updateFallbackPolling)
     window.addEventListener('online', refreshWhenVisible)
     document.addEventListener('visibilitychange', refreshWhenVisible)
     return () => {
-      window.clearInterval(intervalId)
+      if (intervalId !== null) window.clearInterval(intervalId)
+      window.removeEventListener('sallam-realtime-status', updateFallbackPolling)
       window.removeEventListener('online', refreshWhenVisible)
       document.removeEventListener('visibilitychange', refreshWhenVisible)
     }

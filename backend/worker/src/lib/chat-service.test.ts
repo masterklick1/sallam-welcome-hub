@@ -265,3 +265,79 @@ describe("ChatService profile updates", () => {
     expect(update).not.toHaveBeenCalled();
   });
 });
+
+
+describe("ChatService realtime message payloads", () => {
+  it("returns the complete committed message with sender and receipts", async () => {
+    const created = {
+      id: "message-1",
+      conversationId: "conversation-id",
+      senderId: "current-user",
+      kind: "TEXT",
+      text: "Hello",
+      createdAt: new Date("2026-12-16T04:00:00.000Z"),
+    };
+    const fullMessage = {
+      ...created,
+      sender: { id: "current-user", username: "alice", displayName: "Alice", sallamGoNumber: "+999123456789", avatarKey: null },
+      replyTo: null,
+      attachments: [],
+      receipts: [{ userId: "peer-user", status: "SENT", deliveredAt: null, readAt: null }],
+    };
+    const tx = {
+      message: {
+        create: vi.fn().mockResolvedValue(created),
+        findUnique: vi.fn().mockResolvedValue(fullMessage),
+      },
+      conversationMember: { findMany: vi.fn().mockResolvedValue([]) },
+      conversation: { update: vi.fn().mockResolvedValue({}) },
+    };
+    const db = {
+      conversationMember: { findFirst: vi.fn().mockResolvedValue({ id: "membership", role: "MEMBER" }) },
+      conversation: { findFirst: vi.fn().mockResolvedValue(null) },
+      userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
+      message: { findUnique: vi.fn().mockResolvedValue(null) },
+      $transaction: vi.fn(async (callback: (value: typeof tx) => unknown) => callback(tx)),
+    };
+    const service = new ChatService(db as never, "current-user");
+
+    await expect(service.sendMessage({
+      conversationId: "conversation-id",
+      clientMessageId: "client-message-123",
+      text: "Hello",
+      kind: "TEXT",
+    })).resolves.toEqual({ ...fullMessage, duplicate: false });
+
+    expect(tx.message.findUnique).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "message-1" },
+      include: expect.objectContaining({
+        sender: expect.any(Object),
+        receipts: expect.any(Object),
+        attachments: expect.any(Object),
+      }),
+    }));
+  });
+
+  it("returns the persisted receipt snapshot when a conversation is marked read", async () => {
+    const receiptUpdates = [{
+      id: "message-1",
+      receipts: [{ userId: "current-user", status: "READ", deliveredAt: new Date("2026-12-16T04:00:00.000Z"), readAt: new Date("2026-12-16T04:00:00.000Z") }],
+    }];
+    const db = {
+      conversationMember: {
+        findFirst: vi.fn().mockResolvedValue({ id: "membership", role: "MEMBER" }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      messageReceipt: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      message: { findMany: vi.fn().mockResolvedValue(receiptUpdates) },
+      $transaction: vi.fn().mockResolvedValue([]),
+    };
+    const service = new ChatService(db as never, "current-user");
+
+    await expect(service.markRead({ conversationId: "conversation-id" })).resolves.toEqual({
+      conversationId: "conversation-id",
+      readAt: expect.any(String),
+      receiptUpdates: [{ messageId: "message-1", receipts: receiptUpdates[0]!.receipts }],
+    });
+  });
+});

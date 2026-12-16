@@ -424,7 +424,24 @@ export class ChatService {
           skipDuplicates: true,
         });
         await tx.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: message.createdAt } });
-        return message;
+        const fullMessage = await tx.message.findUnique({
+          where: { id: message.id },
+          include: {
+            sender: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } },
+            replyTo: { select: {
+              id: true, conversationId: true, senderId: true, kind: true, text: true, deletedAt: true,
+              sender: { select: { id: true, username: true, displayName: true } },
+            } },
+            attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
+            receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
+          },
+        });
+        if (!fullMessage) throw new ApiError(500, "INTERNAL_ERROR", "Created message could not be loaded.");
+        return {
+          ...fullMessage,
+          replyTo: fullMessage.replyTo?.conversationId === conversationId ? fullMessage.replyTo : null,
+          attachments: (fullMessage.attachments ?? []).map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
+        };
       });
       return { ...created, duplicate: false };
     } catch (error) {
@@ -458,6 +475,19 @@ export class ChatService {
         data: { status: "READ", readAt: now, deliveredAt: now },
       }),
     ]);
-    return { conversationId, readAt: now };
+    const updatedMessages = await this.db.message.findMany({
+      where: { conversationId, senderId: { not: this.userId } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 200,
+      select: {
+        id: true,
+        receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
+      },
+    });
+    return {
+      conversationId,
+      readAt: now.toISOString(),
+      receiptUpdates: updatedMessages.map((message) => ({ messageId: message.id, receipts: message.receipts })),
+    };
   }
 }

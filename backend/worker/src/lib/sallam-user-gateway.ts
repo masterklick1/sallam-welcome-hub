@@ -1,7 +1,6 @@
-type RealtimeEvent = {
-  event: "new_message" | "receipts_updated";
-  conversationId: string;
-};
+type RealtimeEvent =
+  | { event: "message_created" | "message_updated"; conversationId: string; message: Record<string, unknown> }
+  | { event: "receipts_updated"; conversationId: string; userId: string; readAt: string; receiptUpdates: Array<{ messageId: string; receipts: Array<{ userId: string; status: string; deliveredAt: string | null; readAt: string | null }> }> };
 
 export class SallamUserGateway {
   constructor(private readonly state: DurableObjectState) {}
@@ -10,10 +9,21 @@ export class SallamUserGateway {
     const url = new URL(request.url);
     if (request.method === "POST" && url.pathname === "/broadcast") {
       const payload = await request.json().catch(() => null) as RealtimeEvent | null;
-      if (!payload || !["new_message", "receipts_updated"].includes(payload.event) || typeof payload.conversationId !== "string") {
+      if (!payload || !["message_created", "message_updated", "receipts_updated"].includes(payload.event) || typeof payload.conversationId !== "string") {
         return new Response("Invalid realtime event", { status: 400 });
       }
-      const frame = JSON.stringify({ event: payload.event, conversationId: payload.conversationId });
+      if ((payload.event === "message_created" || payload.event === "message_updated") &&
+        (!payload.message || typeof payload.message !== "object" ||
+          payload.message.conversationId !== payload.conversationId ||
+          typeof payload.message.id !== "string" ||
+          typeof payload.message.senderId !== "string")) {
+        return new Response("Invalid message payload", { status: 400 });
+      }
+      if (payload.event === "receipts_updated" &&
+        (typeof payload.userId !== "string" || typeof payload.readAt !== "string" || !Array.isArray(payload.receiptUpdates))) {
+        return new Response("Invalid receipt payload", { status: 400 });
+      }
+      const frame = JSON.stringify(payload);
       let delivered = 0;
       for (const socket of this.state.getWebSockets()) {
         try {

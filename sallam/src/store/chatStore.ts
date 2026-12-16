@@ -4,6 +4,7 @@ import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createIm
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
 import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
 import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, attachSallamFile, discardSallamUpload } from '@/lib/sallam-api'
+import type { SallamMessage } from '@/lib/sallam-api'
 import { mapSallamConversationToChat, mapSallamMessageToMessage } from '@/lib/sallam-chat-adapter'
 
 // в”Ђв”Ђв”Ђ Mock Data (removed - using real Tinode data only) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
@@ -428,6 +429,8 @@ interface ChatState {
   initFromTinode: () => Promise<void>
   initFromSallam: () => Promise<void>
   loadSallamMessages: (conversationId: string) => Promise<void>
+  appendIncomingSallamMessage: (message: SallamMessage) => void
+  applySallamReceiptUpdates: (conversationId: string, updates: Array<{ messageId: string; receipts: Array<{ userId: string; status: 'SENT' | 'DELIVERED' | 'READ' }> }>) => void
   cleanup: () => void
 
   // Messaging
@@ -1154,6 +1157,48 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
+  appendIncomingSallamMessage: (sallamMessage) => {
+    const session = readSallamSession()
+    if (!session?.userId || !get().sallamConversationIds.includes(sallamMessage.conversationId)) return
+    const mapped = mapSallamMessageToMessage(sallamMessage, session.userId)
+    set((state) => {
+      const current = state.messages[sallamMessage.conversationId] || []
+      const byId = new Map(current.map((message) => [message.id, message]))
+      byId.set(mapped.id, { ...byId.get(mapped.id), ...mapped })
+      const nextMessages = Array.from(byId.values()).sort((a, b) => a.ts.getTime() - b.ts.getTime())
+      return {
+        messages: { ...state.messages, [sallamMessage.conversationId]: nextMessages },
+        chats: sortChatsByPinnedAndTime(state.chats.map((chat) => chat.id === sallamMessage.conversationId
+          ? { ...chat, lastMessage: messageToPreview(mapped), lastMessageTs: mapped.ts }
+          : chat)),
+      }
+    })
+    writeSallamMessagesCache(session.userId, sallamMessage.conversationId, get().messages[sallamMessage.conversationId] || [])
+  },
+
+  applySallamReceiptUpdates: (conversationId, updates) => {
+    const session = readSallamSession()
+    if (!session?.userId || !updates.length) return
+    set((state) => {
+      const current = state.messages[conversationId] || []
+      const byId = new Map(updates.map((update) => [update.messageId, update]))
+      const nextMessages = current.map((message) => {
+        if (message.senderId !== CURRENT_USER_ID) return message
+        const update = byId.get(message.id)
+        if (!update) return message
+        const receipts = update.receipts
+        const status: NonNullable<Message['deliveryStatus']> = receipts.length > 0 && receipts.every((receipt) => receipt.status === 'READ')
+          ? 'READ'
+          : receipts.length > 0 && receipts.every((receipt) => receipt.status === 'DELIVERED' || receipt.status === 'READ')
+            ? 'DELIVERED'
+            : 'SENT'
+        return { ...message, deliveryStatus: status, read: status === 'READ' }
+      })
+      return { messages: { ...state.messages, [conversationId]: nextMessages } }
+    })
+    writeSallamMessagesCache(session.userId, conversationId, get().messages[conversationId] || [])
+  },
+
   initFromTinode: async () => {
     const tn = getTinode()
     const me = tn.getMeTopic()
@@ -1439,8 +1484,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
           },
         }))
         if (sendSession?.userId) writeSallamMessagesCache(sendSession.userId, activeChatId, get().messages[activeChatId] || [])
-        // Refresh receipts immediately after a successful send.
-        void get().loadSallamMessages(activeChatId)
+        // The committed message and receipts are returned by POST; realtime events
+        // update peer devices without a follow-up history/sync request.
       } catch (error) {
         if (sentMessageId) {
           await deleteSallamMessage(sentMessageId).catch((cleanupError) => {

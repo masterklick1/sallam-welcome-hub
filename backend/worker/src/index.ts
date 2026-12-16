@@ -114,7 +114,11 @@ async function handleAuth(request: Request, env: Env): Promise<Response> {
     throw new ApiError(404, "NOT_FOUND", "Route not found.");
   } finally { await prisma.$disconnect(); }
 }
-async function publishRealtime(env: Env, userIds: string[], event: "new_message" | "receipts_updated", conversationId: string): Promise<void> {
+type RealtimePayload =
+  | { event: "message_created" | "message_updated"; conversationId: string; message: unknown }
+  | { event: "receipts_updated"; conversationId: string; userId: string; readAt: string; receiptUpdates: Array<{ messageId: string; receipts: Array<{ userId: string; status: string; deliveredAt: Date | null; readAt: Date | null }> }> };
+
+async function publishRealtime(env: Env, userIds: string[], payload: RealtimePayload): Promise<void> {
   if (!env.SALLAM_REALTIME) return;
   await Promise.allSettled([...new Set(userIds)].map(async (userId) => {
     const id = env.SALLAM_REALTIME!.idFromName(userId);
@@ -122,7 +126,7 @@ async function publishRealtime(env: Env, userIds: string[], event: "new_message"
     await stub.fetch("https://sallam-realtime/broadcast", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ event, conversationId }),
+      body: JSON.stringify(payload),
     });
   }));
 }
@@ -144,8 +148,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     const url = new URL(request.url);
     const path = url.pathname;
     let data: unknown;
-    let realtimeEvent: "new_message" | "receipts_updated" | null = null;
-    let realtimeConversationId: string | null = null;
+    let realtimePayload: RealtimePayload | null = null;
     let realtimeRecipients: string[] = [];
     if (path === "/api/v1/realtime/ticket" && request.method === "POST") {
       data = await createRealtimeTicket(session.userId, env.SALLAM_ACCESS_TOKEN_SECRET!);
@@ -157,7 +160,36 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       return await media.download(path.split("/").pop()!);
     } else if (/^\/api\/v1\/messages\/[0-9a-f-]{36}\/attachments$/i.test(path) && request.method === "POST" && media) {
       const body = await readJsonBody(request);
-      data = await media.attach(path.split("/")[4]!, typeof body === "object" && body !== null && "uploadId" in body ? body.uploadId : undefined);
+      const messageId = path.split("/")[4]!;
+      data = await media.attach(messageId, typeof body === "object" && body !== null && "uploadId" in body ? body.uploadId : undefined);
+      const updatedMessage = await prisma.message.findUnique({
+        where: { id: messageId },
+        include: {
+          sender: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } },
+          replyTo: { select: {
+            id: true, conversationId: true, senderId: true, kind: true, text: true, deletedAt: true,
+            sender: { select: { id: true, username: true, displayName: true } },
+          } },
+          attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
+          receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
+        },
+      });
+      if (updatedMessage) {
+        realtimePayload = {
+          event: "message_updated",
+          conversationId: updatedMessage.conversationId,
+          message: {
+            ...updatedMessage,
+            replyTo: updatedMessage.replyTo?.conversationId === updatedMessage.conversationId ? updatedMessage.replyTo : null,
+            attachments: updatedMessage.attachments.map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
+          },
+        };
+        const members = await prisma.conversationMember.findMany({
+          where: { conversationId: updatedMessage.conversationId, leftAt: null },
+          select: { userId: true },
+        });
+        realtimeRecipients = members.map((member) => member.userId);
+      }
     } else if (path === "/api/v1/presence/heartbeat" && request.method === "POST") {
       data = await service.heartbeat();
     } else if (path === "/api/v1/users/me" && request.method === "GET") {
@@ -178,8 +210,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       const input = await readJsonBody(request) as Record<string, unknown>;
       data = await service.sendMessage(input);
       if (typeof input.conversationId === "string" && !(data as { duplicate?: boolean }).duplicate) {
-        realtimeEvent = "new_message";
-        realtimeConversationId = input.conversationId;
+        realtimePayload = { event: "message_created", conversationId: input.conversationId, message: data };
         const members = await prisma.conversationMember.findMany({
           where: { conversationId: input.conversationId, leftAt: null },
           select: { userId: true },
@@ -190,8 +221,11 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       const input = await readJsonBody(request) as Record<string, unknown>;
       data = await service.markRead(input);
       if (typeof input.conversationId === "string") {
-        realtimeEvent = "receipts_updated";
-        realtimeConversationId = input.conversationId;
+        const readResult = data as { readAt: string; receiptUpdates: Array<{ messageId: string; receipts: Array<{ userId: string; status: string; deliveredAt: Date | null; readAt: Date | null }> }> };
+        realtimePayload = {
+          event: "receipts_updated", conversationId: input.conversationId,
+          userId: session.userId, readAt: readResult.readAt, receiptUpdates: readResult.receiptUpdates,
+        };
         const members = await prisma.conversationMember.findMany({
           where: { conversationId: input.conversationId, leftAt: null, userId: { not: session.userId } },
           select: { userId: true },
@@ -217,8 +251,8 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
         throw new ApiError(404, "NOT_FOUND", "Route not found.");
       }
     }
-    if (realtimeEvent && realtimeConversationId && realtimeRecipients.length) {
-      ctx?.waitUntil(publishRealtime(env, realtimeRecipients, realtimeEvent, realtimeConversationId));
+    if (realtimePayload && realtimeRecipients.length) {
+      ctx?.waitUntil(publishRealtime(env, realtimeRecipients, realtimePayload));
     }
     return json({ success: true, data, error: null });
   } finally {

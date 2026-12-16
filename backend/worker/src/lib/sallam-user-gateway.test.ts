@@ -1,0 +1,77 @@
+import { describe, expect, it, vi } from "vitest";
+import { SallamUserGateway } from "./sallam-user-gateway";
+
+describe("SallamUserGateway realtime payload fan-out", () => {
+  it("forwards the complete committed message payload to connected user sockets", async () => {
+    const send = vi.fn();
+    const socket = { send, close: vi.fn() } as unknown as WebSocket;
+    const state = { getWebSockets: () => [socket] } as unknown as DurableObjectState;
+    const gateway = new SallamUserGateway(state);
+    const payload = {
+      event: "message_created",
+      conversationId: "conversation-1",
+      message: {
+        id: "message-1",
+        conversationId: "conversation-1",
+        senderId: "user-1",
+        text: "Hello",
+        sender: { id: "user-1", username: "alice", displayName: "Alice" },
+        receipts: [{ userId: "user-2", status: "SENT" }],
+      },
+    };
+
+    const response = await gateway.fetch(new Request("https://sallam-realtime/broadcast", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    }));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ delivered: 1 });
+    expect(socket.send).toHaveBeenCalledOnce();
+    expect(JSON.parse(send.mock.calls[0]![0] as string)).toEqual(payload);
+  });
+
+  it("forwards receipt snapshots without reducing them to a conversation ping", async () => {
+    const send = vi.fn();
+    const socket = { send, close: vi.fn() } as unknown as WebSocket;
+    const state = { getWebSockets: () => [socket] } as unknown as DurableObjectState;
+    const gateway = new SallamUserGateway(state);
+    const payload = {
+      event: "receipts_updated",
+      conversationId: "conversation-1",
+      userId: "user-2",
+      readAt: "2026-12-16T04:00:00.000Z",
+      receiptUpdates: [{
+        messageId: "message-1",
+        receipts: [{ userId: "user-2", status: "READ", readAt: "2026-12-16T04:00:00.000Z" }],
+      }],
+    };
+
+    const response = await gateway.fetch(new Request("https://sallam-realtime/broadcast", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    }));
+
+    expect(response.status).toBe(200);
+    expect(socket.send).toHaveBeenCalledOnce();
+    expect(JSON.parse(send.mock.calls[0]![0] as string)).toEqual(payload);
+  });
+
+  it("rejects a message payload for a different conversation", async () => {
+    const state = { getWebSockets: () => [] } as unknown as DurableObjectState;
+    const gateway = new SallamUserGateway(state);
+    const response = await gateway.fetch(new Request("https://sallam-realtime/broadcast", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        event: "message_created",
+        conversationId: "conversation-1",
+        message: { id: "message-1", conversationId: "conversation-2", senderId: "user-1" },
+      }),
+    }));
+
+    expect(response.status).toBe(400);
+  });
+});
