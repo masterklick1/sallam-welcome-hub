@@ -1204,7 +1204,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const currentMessages = get().messages[conversationId] || []
     const currentIds = new Set(currentMessages.map((message) => message.id))
     for (const update of updates) {
-      if (update.senderId === session.userId && !currentIds.has(update.messageId)) {
+      if (get().activeChatId === conversationId && update.senderId === session.userId && !currentIds.has(update.messageId)) {
         sallamPendingReceiptSnapshots.set(`${conversationId}:${update.messageId}`, update)
       }
     }
@@ -1249,6 +1249,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   cleanup: () => {
+    sallamPendingReceiptSnapshots.clear()
     set({
       chats: [],
       messages: {},
