@@ -127,7 +127,7 @@ async function publishRealtime(env: Env, userIds: string[], event: "new_message"
   }));
 }
 
-async function handleChat(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   if (!env.DATABASE_URL || !env.SALLAM_ACCESS_TOKEN_SECRET || env.SALLAM_ACCESS_TOKEN_SECRET.length < 32) {
     throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Chat service is not configured.");
   }
@@ -218,7 +218,7 @@ async function handleChat(request: Request, env: Env, ctx: ExecutionContext): Pr
       }
     }
     if (realtimeEvent && realtimeConversationId && realtimeRecipients.length) {
-      ctx.waitUntil(publishRealtime(env, realtimeRecipients, realtimeEvent, realtimeConversationId));
+      ctx?.waitUntil(publishRealtime(env, realtimeRecipients, realtimeEvent, realtimeConversationId));
     }
     return json({ success: true, data, error: null });
   } finally {
@@ -374,7 +374,7 @@ export default {
           throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "SALLAM realtime is not configured.");
         }
         if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
-          throw new ApiError(426, "WEBSOCKET_REQUIRED", "WebSocket upgrade required.");
+          throw new ApiError(426, "BAD_REQUEST", "WebSocket upgrade required.");
         }
         const claims = await verifyRealtimeTicket(url.searchParams.get("ticket") || "", env.SALLAM_ACCESS_TOKEN_SECRET);
         if (!claims) throw new ApiError(401, "UNAUTHORIZED", "Realtime ticket is invalid or expired.");
