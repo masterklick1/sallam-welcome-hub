@@ -321,6 +321,7 @@ describe("ChatService realtime message payloads", () => {
   it("returns the persisted receipt snapshot when a conversation is marked read", async () => {
     const receiptUpdates = [{
       id: "message-1",
+      senderId: "sender-user",
       receipts: [{ userId: "current-user", status: "READ", deliveredAt: new Date("2026-12-16T04:00:00.000Z"), readAt: new Date("2026-12-16T04:00:00.000Z") }],
     }];
     const db = {
@@ -337,7 +338,7 @@ describe("ChatService realtime message payloads", () => {
     await expect(service.markRead({ conversationId: "conversation-id" })).resolves.toEqual({
       conversationId: "conversation-id",
       readAt: expect.any(String),
-      receiptUpdates: [{ messageId: "message-1", receipts: receiptUpdates[0]!.receipts }],
+      receiptUpdates: [{ messageId: "message-1", senderId: "sender-user", receipts: receiptUpdates[0]!.receipts }],
     });
   });
 });
