@@ -481,13 +481,14 @@ export class ChatService {
       take: 200,
       select: {
         id: true,
+        senderId: true,
         receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
       },
     });
     return {
       conversationId,
       readAt: now.toISOString(),
-      receiptUpdates: updatedMessages.map((message) => ({ messageId: message.id, receipts: message.receipts })),
+      receiptUpdates: updatedMessages.map((message) => ({ messageId: message.id, senderId: message.senderId, receipts: message.receipts })),
     };
   }
 }
