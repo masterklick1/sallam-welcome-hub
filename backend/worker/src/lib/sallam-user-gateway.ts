@@ -120,18 +120,17 @@ export class SallamUserGateway {
         // The message is already committed by ChatService. Acknowledge the sender
         // immediately; recipient fan-out must not delay the sender's UI.
         socket.send(JSON.stringify({ type: "command_ack", requestId: command.requestId, result: message }));
-        const members = await prisma.conversationMember.findMany({
-          where: { conversationId: command.conversationId, leftAt: null },
-          select: { userId: true },
-        });
+        const receiptUserIds = Array.isArray((message as { receipts?: unknown }).receipts)
+          ? (message as { receipts: Array<{ userId?: unknown }> }).receipts
+            .map((receipt) => typeof receipt.userId === "string" ? receipt.userId : "")
+            .filter(Boolean)
+          : [];
         const payload: RealtimeEvent = { event: "message_created", conversationId: command.conversationId, message: message as unknown as Record<string, unknown> };
-        await this.broadcastToUsers(members.map((member) => member.userId), payload, identity.userId);
+        // The persisted receipt rows already identify every active recipient;
+        // avoid a second participant lookup after the message transaction.
+        await this.broadcastToUsers([...receiptUserIds, identity.userId], payload, identity.userId);
       } else {
         const result = await service.markRead({ conversationId: command.conversationId });
-        const members = await prisma.conversationMember.findMany({
-          where: { conversationId: command.conversationId, leftAt: null, userId: { not: identity.userId } },
-          select: { userId: true },
-        });
         const payload: RealtimeEvent = {
           event: "receipts_updated",
           conversationId: command.conversationId,
@@ -146,9 +145,12 @@ export class SallamUserGateway {
             })),
           })),
         };
+        // Only users who sent affected messages need this receipt update.
+        // Their IDs are already present in the read-result snapshot.
+        const recipientIds = [...new Set(result.receiptUpdates.map((item) => item.senderId))];
         // Persisted read state is authoritative; return its ACK before remote fan-out.
         socket.send(JSON.stringify({ type: "command_ack", requestId: command.requestId, result }));
-        await this.broadcastToUsers(members.map((member) => member.userId), payload, identity.userId);
+        await this.broadcastToUsers([...recipientIds, identity.userId], payload, identity.userId);
       }
     } catch (error) {
       const candidate = error as { status?: number; code?: string; message?: string };
