@@ -313,7 +313,7 @@ describe("ChatService realtime message payloads", () => {
     };
     const db = {
       conversationMember: { findFirst: vi.fn().mockResolvedValue({ id: "membership", role: "MEMBER" }) },
-      conversation: { findFirst: vi.fn().mockResolvedValue(null) },
+      conversation: { findFirst: vi.fn().mockResolvedValue({ type: "GROUP", members: [] }) },
       userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
       message: { findUnique: vi.fn().mockResolvedValue(null) },
       $transaction: vi.fn(async (callback: (value: typeof tx) => unknown) => callback(tx)),
