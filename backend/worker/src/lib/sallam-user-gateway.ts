@@ -16,7 +16,7 @@ type ClientCommand =
   | { type: "mark_read"; requestId: string; conversationId: string };
 
 export class SallamUserGateway {
-  constructor(private readonly state: DurableObjectState, private readonly env: GatewayEnv) {}
+  constructor(private readonly state: DurableObjectState, private readonly env: GatewayEnv = {}) {}
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
