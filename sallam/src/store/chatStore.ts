@@ -34,7 +34,7 @@ function readSallamMessagesCache(): Record<string, Message[]> {
     const userCache = parsed[session.userId] || {}
     return Object.fromEntries(Object.entries(userCache).flatMap(([conversationId, messages]) => {
       if (!Array.isArray(messages)) return []
-      const restored = messages.slice(-50).map((message) => ({ ...message, ts: new Date(message.ts) }))
+      const restored = messages.slice(-50).map((message) => ({ ...message, ts: new Date(String(message.ts)) }))
         .filter((message) => message.id && !Number.isNaN(message.ts.getTime()))
       return restored.length ? [[conversationId, restored]] : []
     }))
