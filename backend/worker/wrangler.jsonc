@@ -6,6 +6,14 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "observability": { "enabled": true },
+  "durable_objects": {
+    "bindings": [
+      { "name": "SALLAM_REALTIME", "class_name": "SallamUserGateway" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1-sallam-user-gateway", "new_sqlite_classes": ["SallamUserGateway"] }
+  ],
   "r2_buckets": [
     {
       "binding": "SALLAM_MEDIA",
