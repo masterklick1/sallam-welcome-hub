@@ -1,6 +1,5 @@
 import { API_BASE, markSallamConversationRead, readSallamSession, requestSallamRealtimeTicket } from '@/lib/sallam-api'
 import type { SallamMessage } from '@/lib/sallam-api'
-import type { SallamMessage } from '@/lib/sallam-api'
 import { useChatStore } from '@/store/chatStore'
 
 type ReceiptUpdate = {
