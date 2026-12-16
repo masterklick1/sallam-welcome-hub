@@ -6,6 +6,7 @@ import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
 import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, attachSallamFile, discardSallamUpload } from '@/lib/sallam-api'
 import type { SallamMessage } from '@/lib/sallam-api'
 import { mapSallamConversationToChat, mapSallamMessageToMessage } from '@/lib/sallam-chat-adapter'
+import { sendSallamMessageRealtime } from '@/lib/sallam-realtime'
 
 // в”Ђв”Ђв”Ђ Mock Data (removed - using real Tinode data only) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 // Mock data has been removed. All data now comes from Tinode server.
@@ -1481,12 +1482,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
           sentMessageId = sent.id
           attachment = await attachSallamFile(sent.id, uploaded.uploadId)
         } else {
-          sent = await sendSallamMessage({
-            conversationId: activeChatId,
-            text: safeText,
-            kind: 'TEXT',
-            clientMessageId,
-          })
+          try {
+            sent = await sendSallamMessageRealtime({
+              conversationId: activeChatId,
+              text: safeText,
+              clientMessageId,
+            })
+          } catch {
+            // HTTP uses the same idempotency key if the socket ack was lost.
+            sent = await sendSallamMessage({
+              conversationId: activeChatId,
+              text: safeText,
+              kind: 'TEXT',
+              clientMessageId,
+            })
+          }
         }
         sentMessageId = sent.id
         const existingEcho = get().messages[activeChatId]?.find((message) => message.id === sent.id)
