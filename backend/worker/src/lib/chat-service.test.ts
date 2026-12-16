@@ -336,6 +336,62 @@ describe("ChatService realtime message payloads", () => {
     }));
   });
 
+  it("builds realtime message relations from trusted snapshots without relation readback queries", async () => {
+    const created = {
+      id: "message-fast",
+      conversationId: "conversation-id",
+      senderId: "current-user",
+      clientMessageId: "client-message-fast",
+      replyToId: null,
+      kind: "TEXT",
+      text: "Hello",
+      ciphertext: null,
+      encryptionVersion: null,
+      editedAt: null,
+      deletedAt: null,
+      createdAt: new Date("2026-12-16T04:00:00.000Z"),
+      updatedAt: new Date("2026-12-16T04:00:00.000Z"),
+    };
+    const sender = {
+      id: "current-user",
+      username: "alice",
+      displayName: "Alice",
+      sallamGoNumber: "+999123456789",
+      avatarKey: null,
+    };
+    const createMessage = vi.fn().mockResolvedValue(created);
+    const tx = {
+      message: { create: createMessage },
+      conversation: { update: vi.fn().mockResolvedValue({}) },
+    };
+    const db = {
+      conversation: { findFirst: vi.fn().mockResolvedValue({ type: "GROUP", members: [{ userId: "peer-user" }] }) },
+      userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
+      message: { findUnique: vi.fn().mockResolvedValue(null) },
+      $transaction: vi.fn(async (callback: (value: typeof tx) => unknown) => callback(tx)),
+    };
+    const service = new ChatService(db as never, "current-user");
+
+    const result = await service.sendMessage({
+      conversationId: "conversation-id",
+      clientMessageId: "client-message-fast",
+      text: "Hello",
+      kind: "TEXT",
+    }, { sender });
+
+    expect(result).toEqual({
+      ...created,
+      sender,
+      replyTo: null,
+      attachments: [],
+      receipts: [{ userId: "peer-user", status: "SENT", deliveredAt: null, readAt: null }],
+      duplicate: false,
+    });
+    const createArgs = createMessage.mock.calls[0]![0];
+    expect(createArgs).toHaveProperty("select.id", true);
+    expect(createArgs).not.toHaveProperty("include");
+  });
+
   it("returns the persisted receipt snapshot when a conversation is marked read", async () => {
     const receiptUpdates = [{
       id: "message-1",
