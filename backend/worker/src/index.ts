@@ -102,7 +102,7 @@ async function handleAuth(request: Request, env: Env): Promise<Response> {
   }
   const body = await readJsonBody(request);
   const prisma = createDatabase(env);
-  {
+  try {
     const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
     const path = new URL(request.url).pathname;
     if (path === "/api/v1/auth/login") return json({ success: true, data: await auth.login(body), error: null });
@@ -136,7 +136,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Chat service is not configured.");
   }
   const prisma = createDatabase(env);
-  {
+  try {
     const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
     const session = await auth.authenticate(request.headers.get("authorization"));
     const service = new ChatService(prisma, session.userId, session.sessionId);
@@ -268,7 +268,7 @@ async function handleRegistration(request: Request, env: Env): Promise<Response>
 
   const body = await readJsonBody(request);
   const prisma = createDatabase(env);
-  {
+  try {
     const service = registrationService(env, prisma);
     const url = new URL(request.url);
     if (url.pathname === "/api/v1/auth/register/start") {
@@ -319,7 +319,7 @@ async function handleLinkedDevices(request: Request, env: Env): Promise<Response
   }
   const body = request.method === "POST" ? await readJsonBody(request) : null;
   const prisma = createDatabase(env);
-  {
+  try {
     const service = new LinkedDeviceService(prisma, accessTokenSecret);
     if (path === "/api/v1/devices/link/request") {
       return json({ success: true, data: await service.createChallenge(body), error: null }, 201);
@@ -356,7 +356,7 @@ async function handlePasswordReset(request: Request, env: Env): Promise<Response
   if (!env.RESEND_API_KEY) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Email delivery is not configured.");
   const body = await readJsonBody(request);
   const prisma = createDatabase(env);
-  {
+  try {
     const service = new PasswordResetService(
       prisma,
       new ResendEmailVerificationProvider(env.RESEND_API_KEY, env.RESEND_FROM_EMAIL || "SALLAM <auth@sallam.masterklick.co>"),
@@ -447,6 +447,8 @@ export default {
             error: { code: "DATABASE_UNAVAILABLE", message: "Database connectivity check failed." },
             requestId: id,
           }, 503, cors);
+        } finally {
+          await prisma.$disconnect();
         }
       }
 
