@@ -512,7 +512,12 @@ export class ChatService {
       }),
     ]);
     const updatedMessages = await this.db.message.findMany({
-      where: { conversationId, senderId: { not: this.userId } },
+      where: {
+        conversationId,
+        senderId: { not: this.userId },
+        // Only messages for which this account has a receipt can affect its read state.
+        receipts: { some: { userId: this.userId } },
+      },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 200,
       select: {
