@@ -122,7 +122,7 @@ export class SallamUserGateway {
           select: { userId: true },
         });
         const payload: RealtimeEvent = { event: "message_created", conversationId: command.conversationId, message: message as unknown as Record<string, unknown> };
-        await this.broadcastToUsers(members.map((member) => member.userId), payload);
+        await this.broadcastToUsers(members.map((member) => member.userId), payload, identity.userId);
         socket.send(JSON.stringify({ type: "command_ack", requestId: command.requestId, result: message }));
       } else {
         const result = await service.markRead({ conversationId: command.conversationId });
@@ -156,9 +156,19 @@ export class SallamUserGateway {
     }
   }
 
-  private async broadcastToUsers(userIds: string[], payload: RealtimeEvent): Promise<void> {
+  private async broadcastToUsers(userIds: string[], payload: RealtimeEvent, localUserId: string): Promise<void> {
+    const uniqueUsers = [...new Set(userIds)];
+    // Deliver to this user's other devices directly. Calling this Durable Object
+    // through its own namespace stub while a socket event is running can block
+    // behind the current input gate.
+    if (uniqueUsers.includes(localUserId)) {
+      const frame = JSON.stringify(payload);
+      for (const socket of this.state.getWebSockets()) {
+        try { socket.send(frame); } catch { try { socket.close(1011, "Delivery failed"); } catch { /* closing */ } }
+      }
+    }
     if (!this.env.SALLAM_REALTIME) return;
-    await Promise.allSettled([...new Set(userIds)].map(async (userId) => {
+    await Promise.allSettled(uniqueUsers.filter((userId) => userId !== localUserId).map(async (userId) => {
       const id = this.env.SALLAM_REALTIME!.idFromName(userId);
       await this.env.SALLAM_REALTIME!.get(id).fetch("https://sallam-realtime/broadcast", {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
