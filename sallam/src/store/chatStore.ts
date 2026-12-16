@@ -1544,9 +1544,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
           },
         }))
         throw error
-      } finally {
-        // Each message has its own clientMessageId and optimistic row, so sends
-        // in the same conversation may safely remain in flight concurrently.
       }
       return
     }
