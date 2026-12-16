@@ -4,6 +4,7 @@ import { useChatStore } from '@/store/chatStore'
 
 type ReceiptUpdate = {
   messageId: string
+  senderId: string
   receipts: Array<{ userId: string; status: 'SENT' | 'DELIVERED' | 'READ' }>
 }
 
