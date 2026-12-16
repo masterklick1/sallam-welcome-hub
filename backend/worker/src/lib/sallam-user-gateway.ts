@@ -117,13 +117,15 @@ export class SallamUserGateway {
           kind: "TEXT",
           ...(command.replyToId ? { replyToId: command.replyToId } : {}),
         });
+        // The message is already committed by ChatService. Acknowledge the sender
+        // immediately; recipient fan-out must not delay the sender's UI.
+        socket.send(JSON.stringify({ type: "command_ack", requestId: command.requestId, result: message }));
         const members = await prisma.conversationMember.findMany({
           where: { conversationId: command.conversationId, leftAt: null },
           select: { userId: true },
         });
         const payload: RealtimeEvent = { event: "message_created", conversationId: command.conversationId, message: message as unknown as Record<string, unknown> };
         await this.broadcastToUsers(members.map((member) => member.userId), payload, identity.userId);
-        socket.send(JSON.stringify({ type: "command_ack", requestId: command.requestId, result: message }));
       } else {
         const result = await service.markRead({ conversationId: command.conversationId });
         const members = await prisma.conversationMember.findMany({
@@ -144,8 +146,9 @@ export class SallamUserGateway {
             })),
           })),
         };
-        await this.broadcastToUsers(members.map((member) => member.userId), payload, identity.userId);
+        // Persisted read state is authoritative; return its ACK before remote fan-out.
         socket.send(JSON.stringify({ type: "command_ack", requestId: command.requestId, result }));
+        await this.broadcastToUsers(members.map((member) => member.userId), payload, identity.userId);
       }
     } catch (error) {
       const candidate = error as { status?: number; code?: string; message?: string };
