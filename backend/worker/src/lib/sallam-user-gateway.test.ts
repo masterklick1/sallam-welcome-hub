@@ -75,3 +75,45 @@ describe("SallamUserGateway realtime payload fan-out", () => {
     expect(response.status).toBe(400);
   });
 });
+
+
+describe("SallamUserGateway duplex commands", () => {
+  it("rejects commands when the socket has no authenticated session identity", async () => {
+    const send = vi.fn();
+    const socket = {
+      send,
+      deserializeAttachment: () => null,
+      close: vi.fn(),
+    } as unknown as WebSocket;
+    const state = { getWebSockets: () => [socket] } as unknown as DurableObjectState;
+    const gateway = new SallamUserGateway(state);
+
+    await gateway.webSocketMessage(socket, JSON.stringify({
+      type: "mark_read",
+      requestId: "request-12345678",
+      conversationId: "conversation-1",
+    }));
+
+    expect(send).toHaveBeenCalledOnce();
+    expect(JSON.parse(send.mock.calls[0]![0] as string)).toMatchObject({
+      type: "command_error",
+      requestId: "request-12345678",
+      error: { code: "UNAUTHORIZED" },
+    });
+  });
+
+  it("rejects oversized inbound websocket frames before parsing or database access", async () => {
+    const send = vi.fn();
+    const socket = { send, close: vi.fn() } as unknown as WebSocket;
+    const state = { getWebSockets: () => [socket] } as unknown as DurableObjectState;
+    const gateway = new SallamUserGateway(state);
+
+    await gateway.webSocketMessage(socket, "x".repeat(16_385));
+
+    expect(send).toHaveBeenCalledOnce();
+    expect(JSON.parse(send.mock.calls[0]![0] as string)).toMatchObject({
+      type: "command_error",
+      error: { code: "INVALID_FRAME" },
+    });
+  });
+});
