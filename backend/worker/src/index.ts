@@ -112,7 +112,7 @@ async function handleAuth(request: Request, env: Env): Promise<Response> {
       return json({ success: true, data: await auth.logout(session.sessionId, session.userId), error: null });
     }
     throw new ApiError(404, "NOT_FOUND", "Route not found.");
-  }
+  } finally { await prisma.$disconnect(); }
 }
 type RealtimePayload =
   | { event: "message_created" | "message_updated"; conversationId: string; message: unknown }
@@ -255,9 +255,8 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       ctx?.waitUntil(publishRealtime(env, realtimeRecipients, realtimePayload));
     }
     return json({ success: true, data, error: null });
-  }
+  } finally { await prisma.$disconnect(); }
 }
-
 async function handleRegistration(request: Request, env: Env): Promise<Response> {
   if (request.method !== "POST") {
     throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
@@ -302,7 +301,7 @@ async function handleRegistration(request: Request, env: Env): Promise<Response>
       return json({ success: true, data: result, error: null });
     }
     throw new ApiError(404, "NOT_FOUND", "Route not found.");
-  }
+  } finally { await prisma.$disconnect(); }
 }
 
 
@@ -345,9 +344,8 @@ async function handleLinkedDevices(request: Request, env: Env): Promise<Response
       return json({ success: true, data: result, error: null });
     }
     throw new ApiError(404, "NOT_FOUND", "Route not found.");
-  }
+  } finally { await prisma.$disconnect(); }
 }
-
 async function handlePasswordReset(request: Request, env: Env): Promise<Response> {
   if (request.method !== "POST") throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
   if (!env.DATABASE_URL || !env.SALLAM_VERIFICATION_SECRET || env.SALLAM_VERIFICATION_SECRET.length < 32) {
@@ -370,9 +368,8 @@ async function handlePasswordReset(request: Request, env: Env): Promise<Response
       return json({ success: true, data: await service.confirm(body), error: null });
     }
     throw new ApiError(404, "NOT_FOUND", "Route not found.");
-  }
+  } finally { await prisma.$disconnect(); }
 }
-
 export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
