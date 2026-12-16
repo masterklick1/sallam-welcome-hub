@@ -1165,7 +1165,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       writeSallamMessagesCache(session.userId, conversationId, get().messages[conversationId] || [])
 
       if (incoming.length > 0 || !cursor || !hasLocalHistory) {
-        void markSallamConversationRead(conversationId).catch((error) => {
+        void markSallamConversationReadRealtime(conversationId).catch(() =>
+          markSallamConversationRead(conversationId),
+        ).catch((error) => {
           console.warn('SALLAM read receipt could not be updated:', error)
         })
       }
