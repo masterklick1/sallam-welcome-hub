@@ -1511,9 +1511,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
           deliveryStatus: existingEcho?.deliveryStatus ?? 'SENT',
           read: existingEcho?.read ?? false,
         }
+        // The acknowledgement already says whether the recipient's device got the message.
+        const sentReceipts = (sent as { receipts?: SallamReceiptSnapshot['receipts'] }).receipts
         const confirmedMessage = pendingReceipt
           ? applySallamReceiptSnapshot(confirmedBase, pendingReceipt)
-          : confirmedBase
+          : !existingEcho && Array.isArray(sentReceipts) && sentReceipts.length > 0
+            ? applySallamReceiptSnapshot(confirmedBase, { messageId: sent.id, senderId: CURRENT_USER_ID, receipts: sentReceipts })
+            : confirmedBase
         set((state) => ({
           messages: {
             ...state.messages,

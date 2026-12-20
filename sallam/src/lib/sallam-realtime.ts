@@ -11,6 +11,8 @@ type ReceiptUpdate = {
 type RealtimeFrame =
   | { event: 'message_created' | 'message_updated'; conversationId: string; message: SallamMessage }
   | { event: 'receipts_updated'; conversationId: string; userId: string; readAt: string; receiptUpdates: ReceiptUpdate[] }
+  | { event: 'conversation_read'; conversationId: string; userId: string; readAt: string }
+  | { event: 'message_failed'; conversationId: string; messageId: string }
 
 let socket: WebSocket | null = null
 let reconnectTimer: number | null = null
@@ -150,6 +152,32 @@ async function connect(currentGeneration: number): Promise<void> {
       }
       if (frame.event === 'receipts_updated' && frame.conversationId && Array.isArray(frame.receiptUpdates)) {
         state.applySallamReceiptUpdates(frame.conversationId, frame.receiptUpdates)
+        return
+      }
+      if (frame.event === 'conversation_read' && frame.conversationId && frame.userId !== session.userId) {
+        // The other person opened the chat: everything sent up to that moment is read.
+        const cutoff = new Date(frame.readAt).getTime() + 250
+        if (!Number.isFinite(cutoff)) return
+        useChatStore.setState((current) => ({
+          messages: {
+            ...current.messages,
+            [frame.conversationId]: (current.messages[frame.conversationId] || []).map((message) =>
+              message.senderId === 'usr_me' && !message.id.startsWith('pending:') &&
+              message.deliveryStatus !== 'READ' && message.ts.getTime() <= cutoff
+                ? { ...message, deliveryStatus: 'READ' as const, read: true }
+                : message),
+          },
+        }))
+        return
+      }
+      if (frame.event === 'message_failed' && frame.conversationId && typeof frame.messageId === 'string') {
+        // The server relayed this message and then refused to store it.
+        useChatStore.setState((current) => ({
+          messages: {
+            ...current.messages,
+            [frame.conversationId]: (current.messages[frame.conversationId] || []).filter((message) => message.id !== frame.messageId),
+          },
+        }))
       }
     }
     nextSocket.onerror = () => {

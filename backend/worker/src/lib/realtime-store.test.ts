@@ -1,0 +1,217 @@
+import { PGlite } from "@electric-sql/pglite";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { SallamUserGateway, type GatewayDatabase } from "./sallam-user-gateway";
+
+// Mirrors the Prisma schema for the tables the realtime statements touch.
+const SCHEMA = `
+CREATE TYPE "ConversationType" AS ENUM ('DIRECT', 'GROUP');
+CREATE TYPE "MessageKind" AS ENUM ('TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'VOICE', 'FILE', 'SYSTEM');
+CREATE TYPE "ReceiptStatus" AS ENUM ('SENT', 'DELIVERED', 'READ');
+CREATE TABLE "User" (id uuid PRIMARY KEY, username varchar(32) NOT NULL, "displayName" varchar(80) NOT NULL,
+  "sallamGoNumber" varchar(16) NOT NULL, "avatarKey" text, "isActive" boolean NOT NULL DEFAULT true);
+CREATE TABLE "Session" (id uuid PRIMARY KEY, "userId" uuid NOT NULL, "expiresAt" timestamp(3) NOT NULL, "revokedAt" timestamp(3));
+CREATE TABLE "UserBlock" (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "actorId" uuid NOT NULL, "targetUserId" uuid NOT NULL);
+CREATE TABLE "Conversation" (id uuid PRIMARY KEY, type "ConversationType" NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT now(), "lastMessageAt" timestamp(3));
+CREATE TABLE "ConversationMember" (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "conversationId" uuid NOT NULL,
+  "userId" uuid NOT NULL, "leftAt" timestamp(3), "lastReadAt" timestamp(3));
+CREATE TABLE "Message" (id uuid PRIMARY KEY, "conversationId" uuid NOT NULL REFERENCES "Conversation"(id),
+  "senderId" uuid NOT NULL, "clientMessageId" varchar(128) NOT NULL, "replyToId" uuid,
+  kind "MessageKind" NOT NULL DEFAULT 'TEXT', text text, "deletedAt" timestamp(3),
+  "createdAt" timestamp(3) NOT NULL DEFAULT now(), "updatedAt" timestamp(3) NOT NULL,
+  UNIQUE ("senderId", "clientMessageId"));
+CREATE TABLE "MessageReceipt" (id uuid PRIMARY KEY, "messageId" uuid NOT NULL REFERENCES "Message"(id),
+  "userId" uuid NOT NULL, status "ReceiptStatus" NOT NULL DEFAULT 'SENT', "deliveredAt" timestamp(3),
+  "readAt" timestamp(3), "updatedAt" timestamp(3) NOT NULL, UNIQUE ("messageId", "userId"));
+`;
+
+const id = (suffix: string) => `00000000-0000-4000-8000-0000000000${suffix}`;
+const ALICE = id("a1"), BOB = id("b1"), CAROL = id("c1");
+const ALICE_SESSION = id("a2"), BOB_SESSION = id("b2"), CAROL_SESSION = id("c2");
+const CHAT = id("d1");
+
+type Frame = Record<string, any>;
+type Client = { socket: WebSocket; frames: Frame[]; closed: boolean };
+
+// Starting the embedded database is slow, so one instance serves every test.
+let sharedDatabase: Promise<PGlite> | null = null;
+async function setup() {
+  sharedDatabase ??= (async () => { const created = new PGlite(); await created.exec(SCHEMA); return created; })();
+  const pg = await sharedDatabase;
+  await pg.exec(`TRUNCATE "MessageReceipt", "Message", "ConversationMember", "Conversation", "UserBlock", "Session", "User" CASCADE`);
+  for (const [userId, name, sessionId] of [[ALICE, "alice", ALICE_SESSION], [BOB, "bob", BOB_SESSION], [CAROL, "carol", CAROL_SESSION]]) {
+    await pg.query(`INSERT INTO "User" (id, username, "displayName", "sallamGoNumber") VALUES ($1, $2, $2, $3)`, [userId, name, "7" + name]);
+    await pg.query(`INSERT INTO "Session" (id, "userId", "expiresAt") VALUES ($1, $2, now() + interval '1 day')`, [sessionId, userId]);
+  }
+  await pg.query(`INSERT INTO "Conversation" (id, type) VALUES ($1, 'DIRECT')`, [CHAT]);
+  for (const userId of [ALICE, BOB]) await pg.query(`INSERT INTO "ConversationMember" ("conversationId", "userId") VALUES ($1, $2)`, [CHAT, userId]);
+
+  // Every event (frame or database call) in the order it happened.
+  const order: string[] = [];
+  const openDatabase = async (): Promise<GatewayDatabase> => ({
+    query: async (sql, params) => {
+      order.push("database");
+      return (await pg.query(sql, params as unknown[])).rows as Array<Record<string, unknown>>;
+    },
+    close: async () => undefined,
+    loadMessage: async (_userId, _sessionId, messageId) => {
+      const { rows } = await pg.query(`SELECT id::text, "conversationId"::text, "senderId"::text, text FROM "Message" WHERE id = $1`, [messageId]);
+      return (rows[0] as Record<string, unknown>) ?? null;
+    },
+  });
+
+  const gateways = new Map<string, SallamUserGateway>();
+  const clients = new Map<string, Client[]>();
+  const namespace = {
+    idFromName: (name: string) => ({ toString: () => name }),
+    get: (target: { toString(): string }) => ({
+      fetch: (url: string, init: RequestInit) => gateways.get(target.toString())!.fetch(new Request(url, init)),
+    }),
+  } as unknown as DurableObjectNamespace;
+
+  const connect = (userId: string, sessionId: string, label: string): Client => {
+    if (!gateways.has(userId)) {
+      const stored = new Map<string, unknown>();
+      const state = {
+        id: { toString: () => userId },
+        storage: {
+          get: async (key: string) => stored.get(key),
+          put: async (key: string, value: unknown) => { stored.set(key, value); },
+          delete: async (key: string) => stored.delete(key),
+        },
+        getWebSockets: () => (clients.get(userId) ?? []).filter((client) => !client.closed).map((client) => client.socket),
+      } as unknown as DurableObjectState;
+      gateways.set(userId, new SallamUserGateway(state, { SALLAM_REALTIME: namespace }, openDatabase));
+    }
+    const client: Client = { frames: [], closed: false, socket: null as unknown as WebSocket };
+    client.socket = {
+      send: (raw: string) => { order.push(`${label}:${JSON.parse(raw).event ?? JSON.parse(raw).type}`); client.frames.push(JSON.parse(raw)); },
+      close: () => { client.closed = true; },
+      deserializeAttachment: () => ({ userId, sessionId }),
+    } as unknown as WebSocket;
+    clients.set(userId, [...(clients.get(userId) ?? []), client]);
+    return client;
+  };
+
+  let counter = 0;
+  const command = (userId: string, client: Client, body: Record<string, unknown>) =>
+    gateways.get(userId)!.webSocketMessage(client.socket, JSON.stringify({ requestId: `request-${String(++counter).padStart(8, "0")}`, ...body }));
+  const send = (userId: string, client: Client, text: string, clientMessageId = `client-${String(++counter).padStart(8, "0")}`, conversationId = CHAT) =>
+    command(userId, client, { type: "send_message", conversationId, clientMessageId, text });
+  const rows = async (sql: string, params: unknown[] = []) => (await pg.query(sql, params)).rows as Frame[];
+
+  return { pg, order, connect, command, send, rows };
+}
+
+describe("realtime messaging", () => {
+  let ctx: Awaited<ReturnType<typeof setup>>;
+  let alice: Client, bob: Client;
+  beforeEach(async () => {
+    vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    ctx = await setup();
+    alice = ctx.connect(ALICE, ALICE_SESSION, "alice");
+    bob = ctx.connect(BOB, BOB_SESSION, "bob");
+  });
+
+  it("stores a message with one database call and marks it delivered to an online recipient", async () => {
+    await ctx.send(ALICE, alice, "Салам");
+
+    expect(bob.frames).toHaveLength(1);
+    expect(bob.frames[0]).toMatchObject({ event: "message_created", message: { text: "Салам", senderId: ALICE, sender: { username: "alice" } } });
+    const ack = alice.frames.find((frame) => frame.type === "command_ack")!;
+    expect(ack.result.receipts).toEqual([expect.objectContaining({ userId: BOB, status: "DELIVERED" })]);
+
+    const messages = await ctx.rows(`SELECT id::text, text FROM "Message"`);
+    expect(messages).toEqual([{ id: ack.result.id, text: "Салам" }]);
+    expect(await ctx.rows(`SELECT "userId"::text, status::text FROM "MessageReceipt"`)).toEqual([{ userId: BOB, status: "DELIVERED" }]);
+    expect((await ctx.rows(`SELECT "lastMessageAt" FROM "Conversation"`))[0]!.lastMessageAt).not.toBeNull();
+  });
+
+  it("relays later messages to the recipient before touching the database", async () => {
+    await ctx.send(ALICE, alice, "first");
+    ctx.order.length = 0;
+    await ctx.send(ALICE, alice, "second");
+
+    expect(ctx.order).toEqual(["bob:message_created", "alice:command_ack", "database"]);
+    expect(await ctx.rows(`SELECT text FROM "Message" ORDER BY "createdAt"`)).toEqual([{ text: "first" }, { text: "second" }]);
+    expect(await ctx.rows(`SELECT DISTINCT status::text FROM "MessageReceipt"`)).toEqual([{ status: "DELIVERED" }]);
+  });
+
+  it("leaves the receipt as sent when the recipient is offline", async () => {
+    bob.closed = true;
+    await ctx.send(ALICE, alice, "offline");
+    const ack = alice.frames.find((frame) => frame.type === "command_ack")!;
+    expect(ack.result.receipts).toEqual([expect.objectContaining({ userId: BOB, status: "SENT" })]);
+    expect(await ctx.rows(`SELECT status::text FROM "MessageReceipt"`)).toEqual([{ status: "SENT" }]);
+  });
+
+  it("rejects a sender who is not a member of the conversation", async () => {
+    const carol = ctx.connect(CAROL, CAROL_SESSION, "carol");
+    await ctx.send(CAROL, carol, "intruder");
+    expect(carol.frames).toEqual([expect.objectContaining({ type: "command_error", error: expect.objectContaining({ code: "NOT_FOUND" }) })]);
+    expect(bob.frames).toHaveLength(0);
+    expect(await ctx.rows(`SELECT 1 FROM "Message"`)).toHaveLength(0);
+  });
+
+  it("rejects a revoked session and closes its socket", async () => {
+    await ctx.pg.query(`UPDATE "Session" SET "revokedAt" = now() WHERE id = $1`, [ALICE_SESSION]);
+    await ctx.send(ALICE, alice, "revoked");
+    expect(alice.frames[0]).toMatchObject({ type: "command_error", error: { code: "UNAUTHORIZED" } });
+    expect(alice.closed).toBe(true);
+    expect(await ctx.rows(`SELECT 1 FROM "Message"`)).toHaveLength(0);
+  });
+
+  it("retracts an already relayed message when the database refuses it", async () => {
+    await ctx.send(ALICE, alice, "allowed");
+    await ctx.pg.query(`INSERT INTO "UserBlock" ("actorId", "targetUserId") VALUES ($1, $2)`, [BOB, ALICE]);
+    bob.frames.length = 0;
+    await ctx.send(ALICE, alice, "blocked");
+
+    expect(bob.frames.map((frame) => frame.event)).toEqual(["message_created", "message_failed"]);
+    expect(bob.frames[1]!.messageId).toBe(bob.frames[0]!.message.id);
+    expect(alice.frames.at(-1)).toMatchObject({ event: "message_failed", messageId: bob.frames[0]!.message.id });
+    expect(await ctx.rows(`SELECT text FROM "Message"`)).toEqual([{ text: "allowed" }]);
+
+    // The snapshot is dropped, so the next attempt is refused before any relay.
+    bob.frames.length = 0;
+    await ctx.send(ALICE, alice, "blocked again");
+    expect(bob.frames).toHaveLength(0);
+    expect(alice.frames.at(-1)).toMatchObject({ type: "command_error" });
+  });
+
+  it("stores a retried message only once", async () => {
+    await ctx.send(ALICE, alice, "once", "client-retry-0001");
+    await ctx.send(ALICE, alice, "once", "client-retry-0001");
+    expect(await ctx.rows(`SELECT text FROM "Message"`)).toEqual([{ text: "once" }]);
+    expect(await ctx.rows(`SELECT 1 FROM "MessageReceipt"`)).toHaveLength(1);
+  });
+
+  it("marks received messages read and tells the sender before the database write", async () => {
+    await ctx.send(ALICE, alice, "one");
+    await ctx.send(ALICE, alice, "two");
+    await ctx.send(BOB, bob, "reply");
+    alice.frames.length = 0;
+    ctx.order.length = 0;
+
+    await ctx.command(BOB, bob, { type: "mark_read", conversationId: CHAT });
+
+    expect(ctx.order[0]).toBe("alice:conversation_read");
+    expect(ctx.order.indexOf("alice:conversation_read")).toBeLessThan(ctx.order.indexOf("database"));
+    const snapshot = alice.frames.find((frame) => frame.event === "receipts_updated")!;
+    expect(snapshot.receiptUpdates).toHaveLength(2);
+    expect(snapshot.receiptUpdates[0].receipts).toEqual([expect.objectContaining({ userId: BOB, status: "READ" })]);
+    expect(await ctx.rows(`SELECT status::text FROM "MessageReceipt" WHERE "userId" = $1`, [BOB])).toEqual([{ status: "READ" }, { status: "READ" }]);
+    // Bob's own message to Alice is untouched by Bob reading the chat.
+    expect(await ctx.rows(`SELECT status::text FROM "MessageReceipt" WHERE "userId" = $1`, [ALICE])).toEqual([{ status: "DELIVERED" }]);
+    expect((await ctx.rows(`SELECT "lastReadAt" FROM "ConversationMember" WHERE "userId" = $1`, [BOB]))[0]!.lastReadAt).not.toBeNull();
+  });
+
+  it("refuses to mark a conversation read for a non-member", async () => {
+    await ctx.send(ALICE, alice, "one");
+    const carol = ctx.connect(CAROL, CAROL_SESSION, "carol");
+    await ctx.command(CAROL, carol, { type: "mark_read", conversationId: CHAT });
+    expect(carol.frames[0]).toMatchObject({ type: "command_error", error: { code: "NOT_FOUND" } });
+    expect(await ctx.rows(`SELECT status::text FROM "MessageReceipt"`)).toEqual([{ status: "DELIVERED" }]);
+  });
+});

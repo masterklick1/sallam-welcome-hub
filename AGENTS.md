@@ -36,3 +36,4 @@ use the editor.
 - Compile the original Tailwind v3 styles separately with the aliased legacy compiler; never convert the original design to Tailwind v4.
 - Use the platform's pinned TanStack runtime; original Vite configuration is retained as source documentation, not as the active host configuration.
 - Check original client types with `tsconfig.sallam.json`; original unused imports are tolerated, but strict type checking remains enabled.
+- The realtime gateway (`backend/worker/src/lib/sallam-user-gateway.ts`) relays a message or read event to recipients before storing it once the session's access to that conversation is confirmed, and stores it with one SQL statement from `realtime-store.ts` that re-validates everything; keep the database off the delivery path so latency to the database never delays delivery.

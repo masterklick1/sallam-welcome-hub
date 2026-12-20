@@ -91,7 +91,7 @@ describe("SallamUserGateway duplex commands", () => {
     await gateway.webSocketMessage(socket, JSON.stringify({
       type: "mark_read",
       requestId: "request-12345678",
-      conversationId: "conversation-1",
+      conversationId: "00000000-0000-4000-8000-0000000000c1",
     }));
 
     expect(send).toHaveBeenCalledOnce();

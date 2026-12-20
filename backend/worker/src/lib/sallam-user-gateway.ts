@@ -1,5 +1,7 @@
-import { createDatabase } from "./database";
-import { ChatService } from "./chat-service";
+import {
+  deterministicMessageId, isUuid, markRealtimeDelivered, persistRealtimeMessage, persistRealtimeRead,
+  type RawQuery, type RealtimeSender,
+} from "./realtime-store";
 
 type GatewayEnv = {
   DATABASE_URL?: string;
@@ -7,22 +9,60 @@ type GatewayEnv = {
 };
 
 type SocketIdentity = { userId: string; sessionId: string };
+type ReceiptUpdate = { messageId: string; senderId: string; receipts: Array<{ userId: string; status: string; deliveredAt: string | null; readAt: string | null }> };
 type RealtimeEvent =
   | { event: "message_created" | "message_updated"; conversationId: string; message: Record<string, unknown> }
-  | { event: "receipts_updated"; conversationId: string; userId: string; readAt: string; receiptUpdates: Array<{ messageId: string; senderId: string; receipts: Array<{ userId: string; status: string; deliveredAt: string | null; readAt: string | null }> }> };
+  | { event: "receipts_updated"; conversationId: string; userId: string; readAt: string; receiptUpdates: ReceiptUpdate[] }
+  // Sent before the read state is stored, so the sender's ticks turn blue at once.
+  | { event: "conversation_read"; conversationId: string; userId: string; readAt: string }
+  // Retracts a message that was relayed before storage and then rejected.
+  | { event: "message_failed"; conversationId: string; messageId: string; clientMessageId?: string };
 
 type ClientCommand =
   | { type: "send_message"; requestId: string; conversationId: string; clientMessageId: string; text: string; replyToId?: string }
   | { type: "mark_read"; requestId: string; conversationId: string };
 
+/** One database round trip per call; `close` releases the connection. */
+export type GatewayDatabase = { query: RawQuery; close: () => Promise<void>; loadMessage?: (userId: string, sessionId: string, messageId: string, conversationId: string) => Promise<Record<string, unknown> | null> };
+export type GatewayDatabaseFactory = (env: GatewayEnv) => Promise<GatewayDatabase>;
+
+// A sender/recipient snapshot confirmed by the database for this session and
+// conversation. While it is fresh, messages are relayed before they are stored;
+// the stored write re-validates everything and retracts the message on failure.
+type AccessSnapshot = { sender: RealtimeSender; recipientIds: string[]; at: number };
+const ACCESS_TTL_MS = 10 * 60_000;
+const ID_PATTERN = /^[a-zA-Z0-9._:-]{8,128}$/;
+const EVENTS = ["message_created", "message_updated", "receipts_updated", "conversation_read", "message_failed"];
+
+const defaultDatabaseFactory: GatewayDatabaseFactory = async (env) => {
+  const [{ createDatabase }, { ChatService }] = await Promise.all([import("./database"), import("./chat-service")]);
+  const prisma = createDatabase(env);
+  return {
+    query: (sql, params) => prisma.$queryRawUnsafe(sql, ...params) as Promise<Array<Record<string, unknown>>>,
+    close: () => prisma.$disconnect().catch(() => undefined),
+    loadMessage: (userId, sessionId, messageId, conversationId) =>
+      (new ChatService(prisma, userId, sessionId) as unknown as {
+        loadFullMessage(id: string, conversationId: string): Promise<Record<string, unknown> | null>;
+      }).loadFullMessage(messageId, conversationId),
+  };
+};
+
+const ms = (startedAt: number) => Math.round((performance.now() - startedAt) * 10) / 10;
+
 export class SallamUserGateway {
-  constructor(private readonly state: DurableObjectState, private readonly env: GatewayEnv = {}) {}
+  private readonly access = new Map<string, AccessSnapshot>();
+
+  constructor(
+    private readonly state: DurableObjectState,
+    private readonly env: GatewayEnv = {},
+    private readonly openDatabase: GatewayDatabaseFactory = defaultDatabaseFactory,
+  ) {}
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === "POST" && url.pathname === "/broadcast") {
       const payload = await request.json().catch(() => null) as RealtimeEvent | null;
-      if (!payload || !["message_created", "message_updated", "receipts_updated"].includes(payload.event) || typeof payload.conversationId !== "string") {
+      if (!payload || !EVENTS.includes(payload.event) || typeof payload.conversationId !== "string") {
         return new Response("Invalid realtime event", { status: 400 });
       }
       if ((payload.event === "message_created" || payload.event === "message_updated") &&
@@ -36,13 +76,13 @@ export class SallamUserGateway {
         (typeof payload.userId !== "string" || typeof payload.readAt !== "string" || !Array.isArray(payload.receiptUpdates))) {
         return new Response("Invalid receipt payload", { status: 400 });
       }
-      const frame = JSON.stringify(payload);
-      let delivered = 0;
-      for (const socket of this.state.getWebSockets()) {
-        try { socket.send(frame); delivered += 1; }
-        catch { try { socket.close(1011, "Delivery failed"); } catch { /* already closed */ } }
+      if (payload.event === "conversation_read" && (typeof payload.userId !== "string" || typeof payload.readAt !== "string")) {
+        return new Response("Invalid read payload", { status: 400 });
       }
-      return Response.json({ delivered });
+      if (payload.event === "message_failed" && typeof payload.messageId !== "string") {
+        return new Response("Invalid retraction payload", { status: 400 });
+      }
+      return Response.json({ delivered: this.sendLocal(payload) });
     }
 
     if (request.method === "GET" && url.pathname === "/connect" && request.headers.get("upgrade")?.toLowerCase() === "websocket") {
@@ -83,136 +123,254 @@ export class SallamUserGateway {
     catch { this.sendError(socket, "", "INVALID_FRAME", "Realtime frame is invalid."); return; }
     if (!command || typeof command !== "object" ||
       !["send_message", "mark_read"].includes(command.type) ||
-      typeof command.requestId !== "string" || !/^[a-zA-Z0-9._:-]{8,128}$/.test(command.requestId) ||
-      typeof command.conversationId !== "string" || command.conversationId.length > 64) {
+      typeof command.requestId !== "string" || !ID_PATTERN.test(command.requestId) ||
+      !isUuid(command.conversationId)) {
       this.sendError(socket, typeof command?.requestId === "string" ? command.requestId : "", "VALIDATION_FAILED", "Realtime command is invalid."); return;
     }
     const identity = socket.deserializeAttachment() as SocketIdentity | null;
     if (!identity?.userId || !identity.sessionId) {
       this.sendError(socket, command.requestId, "UNAUTHORIZED", "Realtime session is missing."); return;
     }
+    if (command.type === "send_message" &&
+      (typeof command.clientMessageId !== "string" || !ID_PATTERN.test(command.clientMessageId) ||
+        typeof command.text !== "string" || !command.text.trim() || command.text.length > 4000 ||
+        (command.replyToId !== undefined && !isUuid(command.replyToId)))) {
+      this.sendError(socket, command.requestId, "VALIDATION_FAILED", "Text message details are invalid."); return;
+    }
 
-    const eventStartedAt = performance.now();
+    const startedAt = performance.now();
     const timing: Record<string, number | string> = { operation: command.type, outcome: "ok" };
-    const prismaStartedAt = performance.now();
-    const prisma = createDatabase(this.env as Parameters<typeof createDatabase>[0]);
-    timing.clientCreateMs = Math.round((performance.now() - prismaStartedAt) * 10) / 10;
+    let database: GatewayDatabase | null = null;
     try {
-      const sessionStartedAt = performance.now();
-      const activeSession = await prisma.session.findFirst({
-        where: { id: identity.sessionId, userId: identity.userId, revokedAt: null, expiresAt: { gt: new Date() }, user: { is: { isActive: true } } },
-        select: {
-          id: true,
-          user: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } },
-        },
-      });
-      timing.sessionLookupMs = Math.round((performance.now() - sessionStartedAt) * 10) / 10;
-      if (!activeSession) {
-        timing.outcome = "inactive_session";
-        this.sendError(socket, command.requestId, "UNAUTHORIZED", "Session is no longer active.");
-        try { socket.close(1008, "Session expired"); } catch { /* already closing */ }
-        return;
-      }
-      const service = new ChatService(prisma, identity.userId, identity.sessionId);
-      if (command.type === "send_message") {
-        if (typeof command.clientMessageId !== "string" || !/^[a-zA-Z0-9._:-]{8,128}$/.test(command.clientMessageId) ||
-          typeof command.text !== "string" || !command.text.trim() || command.text.length > 4000 ||
-          (command.replyToId !== undefined && (typeof command.replyToId !== "string" || command.replyToId.length > 64))) {
-          this.sendError(socket, command.requestId, "VALIDATION_FAILED", "Text message details are invalid."); return;
-        }
-        const writeStartedAt = performance.now();
-        const message = await service.sendMessage({
-          conversationId: command.conversationId,
-          clientMessageId: command.clientMessageId,
-          text: command.text,
-          kind: "TEXT",
-          ...(command.replyToId ? { replyToId: command.replyToId } : {}),
-        }, { sender: activeSession.user });
-        timing.messageWriteMs = Math.round((performance.now() - writeStartedAt) * 10) / 10;
-        // The message is already committed by ChatService. Acknowledge the sender
-        // immediately; recipient fan-out must not delay the sender's UI.
-        const ackStartedAt = performance.now();
-        socket.send(JSON.stringify({ type: "command_ack", requestId: command.requestId, result: message }));
-        timing.ackSendMs = Math.round((performance.now() - ackStartedAt) * 10) / 10;
-        const receiptUserIds = Array.isArray((message as { receipts?: unknown }).receipts)
-          ? (message as { receipts: Array<{ userId?: unknown }> }).receipts
-            .map((receipt) => typeof receipt.userId === "string" ? receipt.userId : "")
-            .filter(Boolean)
-          : [];
-        const payload: RealtimeEvent = { event: "message_created", conversationId: command.conversationId, message: message as unknown as Record<string, unknown> };
-        // The persisted receipt rows already identify every active recipient;
-        // avoid a second participant lookup after the message transaction.
-        timing.recipientCount = receiptUserIds.length;
-        const fanoutStartedAt = performance.now();
-        await this.broadcastToUsers([...receiptUserIds, identity.userId], payload, identity.userId);
-        timing.fanoutMs = Math.round((performance.now() - fanoutStartedAt) * 10) / 10;
-      } else {
-        const writeStartedAt = performance.now();
-        const result = await service.markRead({ conversationId: command.conversationId });
-        timing.messageWriteMs = Math.round((performance.now() - writeStartedAt) * 10) / 10;
-        const payload: RealtimeEvent = {
-          event: "receipts_updated",
-          conversationId: command.conversationId,
-          userId: identity.userId,
-          readAt: result.readAt,
-          receiptUpdates: result.receiptUpdates.map((item) => ({
-            ...item,
-            receipts: item.receipts.map((receipt) => ({
-              ...receipt,
-              deliveredAt: receipt.deliveredAt?.toISOString() ?? null,
-              readAt: receipt.readAt?.toISOString() ?? null,
-            })),
-          })),
-        };
-        // Only users who sent affected messages need this receipt update.
-        // Their IDs are already present in the read-result snapshot.
-        const recipientIds = [...new Set(result.receiptUpdates.map((item) => item.senderId))];
-        // Persisted read state is authoritative; return its ACK before remote fan-out.
-        const ackStartedAt = performance.now();
-        socket.send(JSON.stringify({ type: "command_ack", requestId: command.requestId, result }));
-        timing.ackSendMs = Math.round((performance.now() - ackStartedAt) * 10) / 10;
-        timing.recipientCount = recipientIds.length;
-        const fanoutStartedAt = performance.now();
-        await this.broadcastToUsers([...recipientIds, identity.userId], payload, identity.userId);
-        timing.fanoutMs = Math.round((performance.now() - fanoutStartedAt) * 10) / 10;
-      }
+      const databasePromise = this.openDatabase(this.env);
+      // Never leave a rejected connection attempt unhandled while relaying.
+      databasePromise.catch(() => undefined);
+      const open = async () => (database = await databasePromise);
+      if (command.type === "send_message") await this.handleSend(socket, identity, command, open, timing);
+      else await this.handleRead(socket, identity, command, open, timing);
     } catch (error) {
       const candidate = error as { status?: number; code?: string; message?: string };
       timing.outcome = candidate.code || "request_failed";
       this.sendError(socket, command.requestId, candidate.code || "REQUEST_FAILED",
         candidate.status && candidate.status < 500 ? candidate.message || "Request failed." : "Realtime request failed.");
     } finally {
-      const disconnectStartedAt = performance.now();
-      await prisma.$disconnect().catch(() => undefined);
-      timing.disconnectMs = Math.round((performance.now() - disconnectStartedAt) * 10) / 10;
-      timing.totalMs = Math.round((performance.now() - eventStartedAt) * 10) / 10;
+      await (database as GatewayDatabase | null)?.close();
+      timing.totalMs = ms(startedAt);
       console.log("[SALLAM_RT_TIMING]", JSON.stringify(timing));
     }
   }
 
-  private async broadcastToUsers(userIds: string[], payload: RealtimeEvent, localUserId: string): Promise<void> {
-    const uniqueUsers = [...new Set(userIds)];
-    // Deliver to this user's other devices directly. Calling this Durable Object
-    // through its own namespace stub while a socket event is running can block
-    // behind the current input gate.
-    if (uniqueUsers.includes(localUserId)) {
-      const frame = JSON.stringify(payload);
-      for (const socket of this.state.getWebSockets()) {
-        try { socket.send(frame); } catch { try { socket.close(1011, "Delivery failed"); } catch { /* closing */ } }
-      }
-    }
-    if (!this.env.SALLAM_REALTIME) return;
-    await Promise.allSettled(uniqueUsers.filter((userId) => userId !== localUserId).map(async (userId) => {
-      const id = this.env.SALLAM_REALTIME!.idFromName(userId);
-      await this.env.SALLAM_REALTIME!.get(id).fetch("https://sallam-realtime/broadcast", {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
+  private async handleSend(
+    socket: WebSocket, identity: SocketIdentity, command: Extract<ClientCommand, { type: "send_message" }>,
+    open: () => Promise<GatewayDatabase>, timing: Record<string, number | string>,
+  ): Promise<void> {
+    const { conversationId, clientMessageId } = command;
+    const text = command.text.trim();
+    const replyToId = command.replyToId ?? null;
+    const createdAt = new Date().toISOString();
+    const messageId = await deterministicMessageId(identity.userId, clientMessageId);
+    const buildMessage = (sender: RealtimeSender, recipientIds: string[], delivered: string[], replyTo: Record<string, unknown> | null) => ({
+      id: messageId, conversationId, senderId: identity.userId, clientMessageId, replyToId,
+      kind: "TEXT", text, ciphertext: null, encryptionVersion: null, editedAt: null, deletedAt: null,
+      createdAt, updatedAt: createdAt, sender, replyTo, attachments: [],
+      receipts: recipientIds.map((userId) => delivered.includes(userId)
+        ? { userId, status: "DELIVERED", deliveredAt: createdAt, readAt: null }
+        : { userId, status: "SENT", deliveredAt: null, readAt: null }),
+    });
+    const publish = async (sender: RealtimeSender, recipientIds: string[], replyTo: Record<string, unknown> | null) => {
+      const fanoutStartedAt = performance.now();
+      const delivered = await this.relay(recipientIds, {
+        event: "message_created", conversationId, message: buildMessage(sender, recipientIds, [], replyTo),
       });
+      timing.fanoutMs = ms(fanoutStartedAt);
+      timing.recipientCount = recipientIds.length;
+      timing.deliveredCount = delivered.length;
+      const message = buildMessage(sender, recipientIds, delivered, replyTo);
+      // Echo to this account's other devices, then confirm to the sending socket.
+      this.sendLocal({ event: "message_created", conversationId, message }, socket);
+      this.send(socket, { type: "command_ack", requestId: command.requestId, result: { ...message, duplicate: false } });
+      return delivered;
+    };
+
+    const accessKey = this.accessKey(identity.sessionId, conversationId);
+    // Replies need the quoted message from the database, so they are stored first.
+    const snapshot = replyToId ? null : await this.readAccess(accessKey);
+    let relayed: string[] | null = null;
+    if (snapshot) {
+      timing.path = "relay_first";
+      relayed = await publish(snapshot.sender, snapshot.recipientIds, null);
+    } else {
+      timing.path = "store_first";
+    }
+    const retract = async (recipientIds: string[]) => {
+      const failed: RealtimeEvent = { event: "message_failed", conversationId, messageId, clientMessageId };
+      await this.relay(recipientIds, failed);
+      this.sendLocal(failed);
+      await this.forgetAccess(accessKey);
+    };
+
+    let stored;
+    const storeStartedAt = performance.now();
+    try {
+      const database = await open();
+      timing.connectMs = ms(storeStartedAt);
+      stored = await persistRealtimeMessage(database.query, {
+        sessionId: identity.sessionId, userId: identity.userId, conversationId, messageId,
+        clientMessageId, text, replyToId, createdAt, deliveredUserIds: relayed ?? [],
+      });
+      timing.storeMs = ms(storeStartedAt);
+    } catch (error) {
+      if (snapshot) { timing.outcome = "store_failed"; await retract(snapshot.recipientIds); return; }
+      throw error;
+    }
+
+    const reject = async (code: string, message: string, closeSocket = false) => {
+      timing.outcome = code;
+      if (snapshot) await retract(snapshot.recipientIds);
+      else this.sendError(socket, command.requestId, code, message);
+      if (closeSocket) { try { socket.close(1008, "Session expired"); } catch { /* already closing */ } }
+    };
+    if (!stored.sender) return reject("UNAUTHORIZED", "Session is no longer active.", true);
+    if (!stored.member) return reject("NOT_FOUND", "Conversation not found.");
+    if (stored.blocked) return reject("UNAUTHORIZED", "This conversation is unavailable.");
+    if (!stored.replyOk) return reject("VALIDATION_FAILED", "Reply target is invalid.");
+    if (stored.existingId && stored.existingConversationId !== conversationId) {
+      return reject("CONFLICT", "This message ID was already used in another conversation.");
+    }
+    if (!stored.inserted) {
+      // The idempotency key was already stored (a retry). Return the stored message.
+      timing.outcome = "duplicate";
+      const existingId = stored.existingId ?? messageId;
+      if (snapshot && existingId !== messageId) await retract(snapshot.recipientIds);
+      const database = await open();
+      const existing = await database.loadMessage?.(identity.userId, identity.sessionId, existingId, conversationId);
+      if (!existing) return reject("REQUEST_FAILED", "Realtime request failed.");
+      if (snapshot) this.sendLocal({ event: "message_created", conversationId, message: existing });
+      else this.send(socket, { type: "command_ack", requestId: command.requestId, result: { ...existing, duplicate: true } });
+      return;
+    }
+
+    await this.writeAccess(accessKey, { sender: stored.sender, recipientIds: stored.recipientIds, at: Date.now() });
+    if (relayed) {
+      // Members who joined since the snapshot still receive the stored message.
+      const missed = stored.recipientIds.filter((userId) => !snapshot!.recipientIds.includes(userId));
+      if (missed.length) {
+        await this.relay(missed, { event: "message_created", conversationId, message: buildMessage(stored.sender, stored.recipientIds, relayed, null) });
+      }
+      return;
+    }
+    const delivered = await publish(stored.sender, stored.recipientIds, stored.reply);
+    if (delivered.length) {
+      const database = await open();
+      await markRealtimeDelivered(database.query, messageId, delivered, createdAt)
+        .catch((error) => console.warn("[SALLAM_RT] delivered receipt write failed", String(error)));
+    }
+  }
+
+  private async handleRead(
+    socket: WebSocket, identity: SocketIdentity, command: Extract<ClientCommand, { type: "mark_read" }>,
+    open: () => Promise<GatewayDatabase>, timing: Record<string, number | string>,
+  ): Promise<void> {
+    const { conversationId } = command;
+    const readAt = new Date().toISOString();
+    const accessKey = this.accessKey(identity.sessionId, conversationId);
+    const snapshot = await this.readAccess(accessKey);
+    // In a one-to-one chat the other person is the only possible sender, so
+    // tell them now; the stored receipt snapshot follows below.
+    const early = !!snapshot && snapshot.recipientIds.length === 1;
+    if (early) await this.relay(snapshot.recipientIds, { event: "conversation_read", conversationId, userId: identity.userId, readAt });
+    timing.path = early ? "relay_first" : "store_first";
+
+    const storeStartedAt = performance.now();
+    const database = await open();
+    timing.connectMs = ms(storeStartedAt);
+    const stored = await persistRealtimeRead(database.query, {
+      sessionId: identity.sessionId, userId: identity.userId, conversationId, readAt,
+    });
+    timing.storeMs = ms(storeStartedAt);
+    if (!stored.sender || !stored.member) {
+      await this.forgetAccess(accessKey);
+      timing.outcome = stored.sender ? "NOT_FOUND" : "UNAUTHORIZED";
+      this.sendError(socket, command.requestId, timing.outcome, stored.sender ? "Conversation not found." : "Session is no longer active.");
+      if (!stored.sender) { try { socket.close(1008, "Session expired"); } catch { /* already closing */ } }
+      return;
+    }
+    await this.writeAccess(accessKey, { sender: stored.sender, recipientIds: stored.recipientIds, at: Date.now() });
+    const payload: RealtimeEvent = {
+      event: "receipts_updated", conversationId, userId: identity.userId, readAt, receiptUpdates: stored.receiptUpdates,
+    };
+    this.send(socket, { type: "command_ack", requestId: command.requestId, result: { conversationId, readAt, receiptUpdates: stored.receiptUpdates } });
+    this.sendLocal(payload, socket);
+    timing.recipientCount = stored.receiptUpdates.length;
+    // Only users who sent affected messages need the stored receipt snapshot.
+    await this.relay([...new Set(stored.receiptUpdates.map((item) => item.senderId))], payload);
+  }
+
+  private accessKey(sessionId: string, conversationId: string): string {
+    return `access:${sessionId}:${conversationId}`;
+  }
+
+  private async readAccess(key: string): Promise<AccessSnapshot | null> {
+    // The in-memory copy is lost when the object hibernates; storage keeps it.
+    const snapshot = this.access.get(key) ?? await this.state.storage.get<AccessSnapshot>(key) ?? null;
+    if (!snapshot || Date.now() - snapshot.at > ACCESS_TTL_MS) return null;
+    this.access.set(key, snapshot);
+    return snapshot;
+  }
+
+  private async writeAccess(key: string, snapshot: AccessSnapshot): Promise<void> {
+    this.access.set(key, snapshot);
+    await this.state.storage.put(key, snapshot);
+  }
+
+  private async forgetAccess(key: string): Promise<void> {
+    this.access.delete(key);
+    await this.state.storage.delete(key);
+  }
+
+  /** Sends a frame to this account's open sockets; returns how many accepted it. */
+  private sendLocal(payload: RealtimeEvent, except?: WebSocket): number {
+    const frame = JSON.stringify(payload);
+    let delivered = 0;
+    for (const socket of this.state.getWebSockets()) {
+      if (socket === except) continue;
+      try { socket.send(frame); delivered += 1; }
+      catch { try { socket.close(1011, "Delivery failed"); } catch { /* already closed */ } }
+    }
+    return delivered;
+  }
+
+  /**
+   * Relays an event to other accounts' gateways and returns the accounts that
+   * had at least one open socket. This object's own account is never called
+   * through its namespace stub: that would wait behind the running event.
+   */
+  private async relay(userIds: string[], payload: RealtimeEvent): Promise<string[]> {
+    const namespace = this.env.SALLAM_REALTIME;
+    if (!namespace) return [];
+    const own = this.state.id?.toString();
+    const body = JSON.stringify(payload);
+    const results = await Promise.all([...new Set(userIds)].map(async (userId) => {
+      try {
+        const id = namespace.idFromName(userId);
+        if (own && id.toString() === own) return null;
+        const response = await namespace.get(id).fetch("https://sallam-realtime/broadcast", {
+          method: "POST", headers: { "content-type": "application/json" }, body,
+        });
+        if (!response.ok) return null;
+        const result = await response.json().catch(() => null) as { delivered?: number } | null;
+        return result?.delivered ? userId : null;
+      } catch { return null; }
     }));
+    return results.filter((userId): userId is string => userId !== null);
+  }
+
+  private send(socket: WebSocket, frame: Record<string, unknown>): void {
+    try { socket.send(JSON.stringify(frame)); } catch { /* socket is closing */ }
   }
 
   private sendError(socket: WebSocket, requestId: string, code: string, message: string): void {
-    try { socket.send(JSON.stringify({ type: "command_error", requestId, error: { code, message } })); }
-    catch { /* socket is closing */ }
+    this.send(socket, { type: "command_error", requestId, error: { code, message } });
   }
 
   webSocketClose(_socket: WebSocket, _code: number, _reason: string, _wasClean: boolean): void {}
