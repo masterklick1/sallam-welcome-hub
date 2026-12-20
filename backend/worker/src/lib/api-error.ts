@@ -13,6 +13,9 @@ export type ApiErrorCode =
   | "SERVICE_NOT_CONFIGURED"
   | "EMAIL_DELIVERY_FAILED"
   | "PAIRING_EXPIRED"
+  | "FORBIDDEN"
+  | "WRONG_PASSWORD"
+  | "PRIVACY_RESTRICTED"
   | "INTERNAL_ERROR";
 
 export class ApiError extends Error {

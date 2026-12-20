@@ -20,7 +20,9 @@ type RealtimeEvent =
   // Never stored: "typing..." lives only as long as the sockets that carry it.
   | { event: "typing"; conversationId: string; userId: string; typing: boolean }
   // Sent to accounts that are watching this account's online state.
-  | { event: "presence"; userId: string; online: boolean; lastSeenAt: string | null };
+  | { event: "presence"; userId: string; online: boolean; lastSeenAt: string | null; hidden?: boolean }
+  // A chat setting changed (how long new messages live).
+  | { event: "conversation_updated"; conversationId: string; disappearAfterSeconds: number | null };
 
 type ClientCommand =
   | { type: "send_message"; requestId: string; conversationId: string; clientMessageId: string; text: string; replyToId?: string }
@@ -35,10 +37,16 @@ export type GatewayDatabaseFactory = (env: GatewayEnv) => Promise<GatewayDatabas
 // A sender/recipient snapshot confirmed by the database for this session and
 // conversation. While it is fresh, messages are relayed before they are stored;
 // the stored write re-validates everything and retracts the message on failure.
-type AccessSnapshot = { sender: RealtimeSender; recipientIds: string[]; at: number };
+type AccessSnapshot = { sender: RealtimeSender; recipientIds: string[]; at: number; disappearAfterSeconds?: number | null };
+// Who may see this account online. Pushed here by the API whenever it changes,
+// so answering "is this person online?" never needs the database.
+type StoredPrivacy = { showOnlineTo: "EVERYONE" | "CONTACTS" | "NOBODY"; blockedIds: string[] };
+const PRIVACY_KEY = "privacy";
+const PRIVACY_CONTACTS_KEY = "privacy-contacts";
+const HIDDEN_PRESENCE = { online: false, lastSeenAt: null, hidden: true } as const;
 const ACCESS_TTL_MS = 10 * 60_000;
 const ID_PATTERN = /^[a-zA-Z0-9._:-]{8,128}$/;
-const EVENTS = ["message_created", "message_updated", "receipts_updated", "conversation_read", "message_failed", "typing", "presence"];
+const EVENTS = ["message_created", "message_updated", "receipts_updated", "conversation_read", "message_failed", "typing", "presence", "conversation_updated"];
 // A watcher asks again every minute while the chat is open; after this it is forgotten.
 const WATCH_TTL_MS = 150_000;
 const WATCHER_PREFIX = "watcher:";
@@ -104,7 +112,42 @@ export class SallamUserGateway {
       if (payload.event === "message_failed" && typeof payload.messageId !== "string") {
         return new Response("Invalid retraction payload", { status: 400 });
       }
+      if (payload.event === "conversation_updated") {
+        const seconds = payload.disappearAfterSeconds;
+        if (seconds !== null && (typeof seconds !== "number" || seconds <= 0)) {
+          return new Response("Invalid conversation payload", { status: 400 });
+        }
+        await this.updateLifetime(payload.conversationId, seconds);
+      }
       return Response.json({ delivered: this.sendLocal(payload) });
+    }
+
+    if (request.method === "POST" && url.pathname === "/privacy") {
+      const body = await request.json().catch(() => null) as { userId?: unknown; showOnlineTo?: unknown; contactIds?: unknown; blockedIds?: unknown } | null;
+      const showOnlineTo = body?.showOnlineTo;
+      if (showOnlineTo !== "EVERYONE" && showOnlineTo !== "CONTACTS" && showOnlineTo !== "NOBODY") {
+        return new Response("Invalid privacy", { status: 400 });
+      }
+      const ids = (value: unknown, max: number) => Array.isArray(value)
+        ? value.filter((item): item is string => typeof item === "string" && item.length <= 64).slice(0, max) : [];
+      await this.state.storage.put(PRIVACY_KEY, { showOnlineTo, blockedIds: ids(body?.blockedIds, 1000) } satisfies StoredPrivacy);
+      await this.state.storage.put(PRIVACY_CONTACTS_KEY, ids(body?.contactIds, 2500));
+      if (typeof body?.userId === "string") await this.dropHiddenWatchers(body.userId);
+      return Response.json({ stored: true });
+    }
+
+    if (request.method === "POST" && url.pathname === "/drop-sockets") {
+      // Sessions were ended (other devices signed out, password changed): close their
+      // connections now. A device that is still signed in reconnects by itself.
+      const body = await request.json().catch(() => null) as { keepSessionId?: unknown } | null;
+      const keep = typeof body?.keepSessionId === "string" ? body.keepSessionId : "";
+      let closed = 0;
+      for (const socket of this.state.getWebSockets()) {
+        const identity = socket.deserializeAttachment() as SocketIdentity | null;
+        if (keep && identity?.sessionId === keep) continue;
+        try { socket.close(4001, "Session ended"); closed += 1; } catch { /* already closed */ }
+      }
+      return Response.json({ closed });
     }
 
     if (request.method === "POST" && url.pathname === "/watch") {
@@ -112,6 +155,10 @@ export class SallamUserGateway {
       const body = await request.json().catch(() => null) as { watcherId?: unknown } | null;
       const watcherId = typeof body?.watcherId === "string" ? body.watcherId : "";
       if (!watcherId || watcherId.length > 64) return new Response("Invalid watcher", { status: 400 });
+      if (!(await this.maySeeOnline(watcherId))) {
+        await this.state.storage.delete(WATCHER_PREFIX + watcherId);
+        return Response.json(HIDDEN_PRESENCE);
+      }
       await this.state.storage.put(WATCHER_PREFIX + watcherId, Date.now() + WATCH_TTL_MS);
       const online = this.openSockets().length > 0;
       const lastSeenAt = online ? null : (await this.state.storage.get<string>(LAST_SEEN_KEY)) ?? null;
@@ -209,9 +256,13 @@ export class SallamUserGateway {
     const replyToId = command.replyToId ?? null;
     const createdAt = new Date().toISOString();
     const messageId = await deterministicMessageId(identity.userId, clientMessageId);
+    const expiryOf = (lifetime: number | null | undefined) =>
+      lifetime ? new Date(new Date(createdAt).getTime() + lifetime * 1000).toISOString() : null;
+    let lifetime: number | null = null;
     const buildMessage = (sender: RealtimeSender, recipientIds: string[], delivered: string[], replyTo: Record<string, unknown> | null) => ({
       id: messageId, conversationId, senderId: identity.userId, clientMessageId, replyToId,
       kind: "TEXT", text, ciphertext: null, encryptionVersion: null, editedAt: null, deletedAt: null,
+      expiresAt: expiryOf(lifetime),
       createdAt, updatedAt: createdAt, sender, replyTo, attachments: [],
       receipts: recipientIds.map((userId) => delivered.includes(userId)
         ? { userId, status: "DELIVERED", deliveredAt: createdAt, readAt: null }
@@ -238,6 +289,7 @@ export class SallamUserGateway {
     let relayed: string[] | null = null;
     if (snapshot) {
       timing.path = "relay_first";
+      lifetime = snapshot.disappearAfterSeconds ?? null;
       relayed = await publish(snapshot.sender, snapshot.recipientIds, null);
     } else {
       timing.path = "store_first";
@@ -290,12 +342,20 @@ export class SallamUserGateway {
       return;
     }
 
-    await this.writeAccess(accessKey, { sender: stored.sender, recipientIds: stored.recipientIds, at: Date.now() });
+    await this.writeAccess(accessKey, {
+      sender: stored.sender, recipientIds: stored.recipientIds, at: Date.now(), disappearAfterSeconds: stored.disappearAfterSeconds,
+    });
+    const relayedLifetime = lifetime;
+    lifetime = stored.disappearAfterSeconds;
     if (relayed) {
+      // The timer changed since the snapshot: everyone gets the message again with the stored lifetime.
+      const corrected = relayedLifetime !== lifetime;
       // Members who joined since the snapshot still receive the stored message.
-      const missed = stored.recipientIds.filter((userId) => !snapshot!.recipientIds.includes(userId));
-      if (missed.length) {
-        await this.relay(missed, { event: "message_created", conversationId, message: buildMessage(stored.sender, stored.recipientIds, relayed, null) });
+      const missed = corrected ? stored.recipientIds : stored.recipientIds.filter((userId) => !snapshot!.recipientIds.includes(userId));
+      if (missed.length || corrected) {
+        const message = buildMessage(stored.sender, stored.recipientIds, relayed, null);
+        await this.relay(missed, { event: "message_created", conversationId, message });
+        if (corrected) this.sendLocal({ event: "message_created", conversationId, message });
       }
       return;
     }
@@ -335,7 +395,9 @@ export class SallamUserGateway {
       if (!stored.sender) { try { socket.close(1008, "Session expired"); } catch { /* already closing */ } }
       return;
     }
-    await this.writeAccess(accessKey, { sender: stored.sender, recipientIds: stored.recipientIds, at: Date.now() });
+    await this.writeAccess(accessKey, {
+      sender: stored.sender, recipientIds: stored.recipientIds, at: Date.now(), disappearAfterSeconds: stored.disappearAfterSeconds,
+    });
     const payload: RealtimeEvent = {
       event: "receipts_updated", conversationId, userId: identity.userId, readAt, receiptUpdates: stored.receiptUpdates,
     };
@@ -368,14 +430,18 @@ export class SallamUserGateway {
     }
     // Online state is shared only inside one-to-one chats.
     const peerId = snapshot.recipientIds.length === 1 ? snapshot.recipientIds[0] : undefined;
-    const presence = peerId ? await this.watchPeer(peerId, identity.userId) : null;
+    // Hiding your own online state also hides other people's from you.
+    const own = await this.state.storage.get<StoredPrivacy>(PRIVACY_KEY);
+    const presence = !peerId ? null
+      : own?.showOnlineTo === "NOBODY" ? HIDDEN_PRESENCE
+      : await this.watchPeer(peerId, identity.userId);
     this.send(socket, {
       type: "command_ack", requestId: command.requestId,
       result: presence && peerId ? { userId: peerId, ...presence } : null,
     });
   }
 
-  private async watchPeer(peerId: string, watcherId: string): Promise<{ online: boolean; lastSeenAt: string | null } | null> {
+  private async watchPeer(peerId: string, watcherId: string): Promise<{ online: boolean; lastSeenAt: string | null; hidden?: boolean } | null> {
     const namespace = this.env.SALLAM_REALTIME;
     if (!namespace) return null;
     try {
@@ -385,8 +451,9 @@ export class SallamUserGateway {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ watcherId }),
       });
       if (!response.ok) return null;
-      const result = await response.json().catch(() => null) as { online?: unknown; lastSeenAt?: unknown } | null;
+      const result = await response.json().catch(() => null) as { online?: unknown; lastSeenAt?: unknown; hidden?: unknown } | null;
       if (!result || typeof result.online !== "boolean") return null;
+      if (result.hidden === true) return HIDDEN_PRESENCE;
       return { online: result.online, lastSeenAt: typeof result.lastSeenAt === "string" ? result.lastSeenAt : null };
     } catch { return null; }
   }
@@ -404,12 +471,43 @@ export class SallamUserGateway {
       const now = Date.now();
       const live: string[] = [];
       for (const [key, expiresAt] of watchers) {
-        if (expiresAt < now) await this.state.storage.delete(key);
-        else live.push(key.slice(WATCHER_PREFIX.length));
+        const watcherId = key.slice(WATCHER_PREFIX.length);
+        if (expiresAt < now || !(await this.maySeeOnline(watcherId))) await this.state.storage.delete(key);
+        else live.push(watcherId);
       }
       if (live.length) await this.relay(live, { event: "presence", userId, online, lastSeenAt });
     } catch (error) {
       console.warn("[SALLAM_RT] presence notice failed", String(error));
+    }
+  }
+
+  /** Whether another account is allowed to see this account's online state. */
+  private async maySeeOnline(watcherId: string): Promise<boolean> {
+    const privacy = await this.state.storage.get<StoredPrivacy>(PRIVACY_KEY);
+    if (!privacy) return true;
+    if (privacy.blockedIds.includes(watcherId) || privacy.showOnlineTo === "NOBODY") return false;
+    if (privacy.showOnlineTo === "EVERYONE") return true;
+    const contacts = (await this.state.storage.get<string[]>(PRIVACY_CONTACTS_KEY)) ?? [];
+    return contacts.includes(watcherId);
+  }
+
+  /** After a privacy change, people who lost the right to see this account stop seeing it at once. */
+  private async dropHiddenWatchers(userId: string): Promise<void> {
+    const watchers = await this.state.storage.list<number>({ prefix: WATCHER_PREFIX, limit: 200 });
+    const hidden: string[] = [];
+    for (const key of watchers.keys()) {
+      const watcherId = key.slice(WATCHER_PREFIX.length);
+      if (!(await this.maySeeOnline(watcherId))) { hidden.push(watcherId); await this.state.storage.delete(key); }
+    }
+    if (hidden.length) await this.relay(hidden, { event: "presence", userId, ...HIDDEN_PRESENCE });
+  }
+
+  /** Keeps confirmed chat snapshots in step with a changed message lifetime. */
+  private async updateLifetime(conversationId: string, disappearAfterSeconds: number | null): Promise<void> {
+    const stored = await this.state.storage.list<AccessSnapshot>({ prefix: "access:", limit: 1000 });
+    for (const [key, snapshot] of stored) {
+      if (!key.endsWith(":" + conversationId)) continue;
+      await this.writeAccess(key, { ...snapshot, disappearAfterSeconds });
     }
   }
 

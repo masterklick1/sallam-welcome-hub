@@ -13,6 +13,9 @@ import { MediaService } from "./lib/media-service";
 import { createRealtimeTicket, verifyRealtimeTicket } from "./lib/realtime-ticket";
 import { markRealtimeDelivered } from "./lib/realtime-store";
 import { SallamUserGateway } from "./lib/sallam-user-gateway";
+import { PrivacyService, loadLivePrivacy, purgeExpiredMessages } from "./lib/privacy-service";
+import { AccountSecurityService } from "./lib/account-security-service";
+import { newDeviceNotice } from "./lib/security-notice";
 
 export interface Env {
   APP_ENV: string;
@@ -96,7 +99,26 @@ function registrationService(env: Env, prisma: ReturnType<typeof createDatabase>
   );
 }
 
-async function handleAuth(request: Request, env: Env): Promise<Response> {
+/** Calls one account's realtime gateway. Never throws: these calls only speed things up. */
+async function callGateway(env: Env, userId: string, path: string, body: unknown): Promise<void> {
+  if (!env.SALLAM_REALTIME) return;
+  try {
+    await env.SALLAM_REALTIME.get(env.SALLAM_REALTIME.idFromName(userId)).fetch("https://sallam-realtime" + path, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    });
+  } catch (error) { console.warn("[SALLAM_RT] gateway call failed", path, String(error)); }
+}
+
+/** Gives each account's gateway its current "who may see me online" snapshot. */
+async function syncLivePrivacy(env: Env, prisma: ReturnType<typeof createDatabase>, userIds: string[]): Promise<void> {
+  if (!env.SALLAM_REALTIME) return;
+  await Promise.all([...new Set(userIds)].map(async (userId) => {
+    try { await callGateway(env, userId, "/privacy", { userId, ...(await loadLivePrivacy(prisma, userId)) }); }
+    catch (error) { console.warn("[SALLAM_RT] privacy sync failed", String(error)); }
+  }));
+}
+
+async function handleAuth(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   if (request.method !== "POST") throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
   if (!env.DATABASE_URL || !env.SALLAM_ACCESS_TOKEN_SECRET || env.SALLAM_ACCESS_TOKEN_SECRET.length < 32) {
     throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Authentication service is not configured.");
@@ -106,7 +128,24 @@ async function handleAuth(request: Request, env: Env): Promise<Response> {
   try {
     const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
     const path = new URL(request.url).pathname;
-    if (path === "/api/v1/auth/login") return json({ success: true, data: await auth.login(body), error: null });
+    if (path === "/api/v1/auth/login") {
+      const { newDevice, ...tokens } = await auth.login(body);
+      if (newDevice && env.RESEND_API_KEY) {
+        const notice = newDeviceNotice({
+          locale: (body as { locale?: unknown } | null)?.locale, deviceName: newDevice.deviceName, at: new Date(),
+        });
+        const send = new ResendEmailVerificationProvider(env.RESEND_API_KEY, env.RESEND_FROM_EMAIL || "SALLAM <auth@sallam.masterklick.co>")
+          .sendNotice({ to: newDevice.email, ...notice });
+        if (ctx) ctx.waitUntil(send); else await send;
+      }
+      return json({ success: true, data: tokens, error: null });
+    }
+    if (path === "/api/v1/auth/password") {
+      const session = await auth.authenticate(request.headers.get("authorization"));
+      const result = await new AccountSecurityService(prisma, session.userId, session.sessionId).changePassword(body);
+      await callGateway(env, session.userId, "/drop-sockets", { keepSessionId: session.sessionId });
+      return json({ success: true, data: result, error: null });
+    }
     if (path === "/api/v1/auth/refresh") return json({ success: true, data: await auth.refresh(body), error: null });
     if (path === "/api/v1/auth/logout") {
       const session = await auth.authenticate(request.headers.get("authorization"));
@@ -117,6 +156,7 @@ async function handleAuth(request: Request, env: Env): Promise<Response> {
 }
 type RealtimePayload =
   | { event: "message_created" | "message_updated"; conversationId: string; message: unknown }
+  | { event: "conversation_updated"; conversationId: string; disappearAfterSeconds: number | null }
   | { event: "receipts_updated"; conversationId: string; userId: string; readAt: string; receiptUpdates: Array<{ messageId: string; senderId: string; receipts: Array<{ userId: string; status: string; deliveredAt: Date | string | null; readAt: Date | string | null }> }> };
 type MessageReceiptView = { userId: string; status: string; deliveredAt: Date | string | null; readAt: Date | string | null };
 
@@ -178,6 +218,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     const session = await auth.authenticate(request.headers.get("authorization"));
     const service = new ChatService(prisma, session.userId, session.sessionId);
     const messageMutations = new MessageMutationService(prisma, session.userId);
+    const privacy = new PrivacyService(prisma, session.userId);
     if (!env.SALLAM_MEDIA && (new URL(request.url).pathname.startsWith("/api/v1/media/") || new URL(request.url).pathname.includes("/attachments"))) {
       throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Private media storage is not configured.");
     }
@@ -241,6 +282,27 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       data = await service.listContacts(url.searchParams.get("q") ?? undefined);
     } else if (path === "/api/v1/contacts" && request.method === "POST") {
       data = await service.addContact(await readJsonBody(request));
+      await syncLivePrivacy(env, prisma, [session.userId]);
+    } else if (path === "/api/v1/privacy" && request.method === "GET") {
+      data = await privacy.getSettings();
+    } else if (path === "/api/v1/privacy" && request.method === "PATCH") {
+      data = await privacy.updateSettings(await readJsonBody(request));
+      await syncLivePrivacy(env, prisma, [session.userId]);
+    } else if (path === "/api/v1/blocks" && request.method === "GET") {
+      data = await privacy.listBlocked();
+    } else if (path === "/api/v1/blocks" && request.method === "POST") {
+      const result = await privacy.block(await readJsonBody(request));
+      data = result;
+      await syncLivePrivacy(env, prisma, [session.userId, result.userId]);
+    } else if (/^\/api\/v1\/blocks\/[0-9a-f-]{36}$/i.test(path) && request.method === "DELETE") {
+      const result = await privacy.unblock(path.split("/").pop()!);
+      data = result;
+      await syncLivePrivacy(env, prisma, [session.userId, result.userId]);
+    } else if (/^\/api\/v1\/conversations\/[0-9a-f-]{36}$/i.test(path) && request.method === "PATCH") {
+      const { memberIds, ...result } = await privacy.setDisappearing(path.split("/").pop()!, await readJsonBody(request));
+      data = result;
+      realtimePayload = { event: "conversation_updated", ...result };
+      realtimeRecipients = memberIds;
     } else if (path === "/api/v1/conversations" && request.method === "GET") {
       data = await service.listConversations();
     } else if (path === "/api/v1/conversations" && request.method === "POST") {
@@ -388,6 +450,11 @@ async function handleLinkedDevices(request: Request, env: Env): Promise<Response
     if (path === "/api/v1/devices/link/approve" && request.method === "POST") {
       return json({ success: true, data: await service.approveChallenge(session.userId, body), error: null });
     }
+    if (path === "/api/v1/devices/revoke-others" && request.method === "POST") {
+      const result = await new AccountSecurityService(prisma, session.userId, session.sessionId).revokeOtherSessions();
+      await callGateway(env, session.userId, "/drop-sockets", { keepSessionId: session.sessionId });
+      return json({ success: true, data: result, error: null });
+    }
     if (path === "/api/v1/devices" && request.method === "GET") {
       return json({ success: true, data: await service.listDevices(session.userId, session.sessionId), error: null });
     }
@@ -395,9 +462,8 @@ async function handleLinkedDevices(request: Request, env: Env): Promise<Response
     const deviceId = revokeMatch?.[1];
     if (deviceId && request.method === "DELETE") {
       const result = await service.revokeDevice(session.userId, session.sessionId, deviceId);
-      if (result.currentSessionRevoked) {
-        return json({ success: true, data: result, error: null });
-      }
+      // The ended device must stop receiving messages at once.
+      await callGateway(env, session.userId, "/drop-sockets", result.currentSessionRevoked ? {} : { keepSessionId: session.sessionId });
       return json({ success: true, data: result, error: null });
     }
     throw new ApiError(404, "NOT_FOUND", "Route not found.");
@@ -512,6 +578,10 @@ export default {
         url.pathname === "/api/v1/users/me" ||
         url.pathname === "/api/v1/users/search" ||
         url.pathname === "/api/v1/contacts" ||
+        url.pathname === "/api/v1/privacy" ||
+        url.pathname === "/api/v1/blocks" ||
+        /^\/api\/v1\/blocks\/[0-9a-f-]{36}$/i.test(url.pathname) ||
+        /^\/api\/v1\/conversations\/[0-9a-f-]{36}$/i.test(url.pathname) ||
         url.pathname === "/api/v1/conversations" ||
         url.pathname === "/api/v1/messages" ||
         url.pathname === "/api/v1/media/upload" ||
@@ -539,7 +609,7 @@ export default {
       }
 
       if (
-        ["/api/v1/devices/link/request", "/api/v1/devices/link/approve", "/api/v1/devices/link/claim", "/api/v1/devices"].includes(url.pathname) ||
+        ["/api/v1/devices/link/request", "/api/v1/devices/link/approve", "/api/v1/devices/link/claim", "/api/v1/devices", "/api/v1/devices/revoke-others"].includes(url.pathname) ||
         /^\/api\/v1\/devices\/[0-9a-f-]{36}$/i.test(url.pathname)
       ) {
         const response = await handleLinkedDevices(request, env);
@@ -556,8 +626,8 @@ export default {
         responseHeaders.set("x-request-id", id);
         return new Response(response.body, { status: response.status, headers: responseHeaders });
       }
-      if (["/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout"].includes(url.pathname)) {
-        const response = await handleAuth(request, env);
+      if (["/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/auth/password"].includes(url.pathname)) {
+        const response = await handleAuth(request, env, ctx);
         const responseHeaders = new Headers(response.headers);
         cors.forEach((value, key) => responseHeaders.set(key, value));
         responseHeaders.set("x-request-id", id);
@@ -593,6 +663,18 @@ export default {
       const response = errorResponse(error, id, cors);
       return response;
     }
+  },
+
+  /** Timer: erases disappearing messages whose lifetime ended, with their files. */
+  async scheduled(_controller: ScheduledController, env: Env, _ctx?: ExecutionContext): Promise<void> {
+    if (!env.DATABASE_URL) return;
+    const prisma = createDatabase(env);
+    try {
+      const result = await purgeExpiredMessages(prisma, env.SALLAM_MEDIA);
+      if (result.deleted) console.log("[SALLAM_PURGE]", JSON.stringify(result));
+    } catch (error) {
+      console.error("[SALLAM_PURGE] failed", error instanceof Error ? error.message : String(error));
+    } finally { await prisma.$disconnect().catch(() => undefined); }
   },
 };
 export { SallamUserGateway };

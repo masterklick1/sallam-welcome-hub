@@ -56,6 +56,22 @@ export class ResendEmailVerificationProvider implements VerificationDeliveryProv
       throw new ApiError(503, "EMAIL_DELIVERY_FAILED", "We could not send the verification email. Please try again later.");
     }
   }
+
+  /** Sends an account notice (no code). Failures are returned, never thrown: a notice must not break sign-in. */
+  async sendNotice(message: { to: string; subject: string; text: string; html: string }): Promise<boolean> {
+    try {
+      const response = await this.fetcher("https://api.resend.com/emails", {
+        method: "POST",
+        headers: { authorization: `Bearer ${this.apiKey}`, "content-type": "application/json" },
+        body: JSON.stringify({ from: this.from, to: [message.to], subject: message.subject, text: message.text, html: message.html }),
+      });
+      if (!response.ok) console.error("Resend API rejected notice:", JSON.stringify({ status: response.status }));
+      return response.ok;
+    } catch (error) {
+      console.error("Resend notice request failed:", error instanceof Error ? error.message : String(error));
+      return false;
+    }
+  }
 }
 
 function escapeHtml(value: string): string {

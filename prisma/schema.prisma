@@ -67,6 +67,9 @@ model User {
   avatarKey         String?
   bio               String?  @db.VarChar(500)
   isActive          Boolean  @default(true)
+  // EVERYONE | CONTACTS | NOBODY
+  showOnlineTo      String   @default("EVERYONE") @db.VarChar(16)
+  messagesFrom      String   @default("EVERYONE") @db.VarChar(16)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
@@ -201,6 +204,8 @@ model Conversation {
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
   lastMessageAt     DateTime?
+  // Lifetime of new messages in seconds; null keeps them forever.
+  disappearAfterSeconds Int?
 
   members           ConversationMember[]
   messages          Message[]
@@ -238,6 +243,7 @@ model Message {
   encryptionVersion Int?
   editedAt          DateTime?
   deletedAt         DateTime?
+  expiresAt         DateTime?
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 
@@ -253,6 +259,7 @@ model Message {
   @@unique([senderId, clientMessageId])
   @@index([conversationId, createdAt, id])
   @@index([senderId, createdAt])
+  @@index([expiresAt])
 }
 
 model Attachment {

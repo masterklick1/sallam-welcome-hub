@@ -26,6 +26,8 @@ export type PersistMessageResult = {
   existingConversationId: string | null;
   inserted: boolean;
   recipientIds: string[];
+  /** Lifetime of new messages in this chat, in seconds; null keeps them forever. */
+  disappearAfterSeconds: number | null;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -43,7 +45,7 @@ const ACCESS_CTES = `
       AND s."expiresAt" > ${UTC_NOW} AND u."isActive"
   ),
   conv AS (
-    SELECT c.id, c.type FROM "Conversation" c
+    SELECT c.id, c.type, c."disappearAfterSeconds" FROM "Conversation" c
     WHERE c.id = $3::uuid AND EXISTS (SELECT 1 FROM sess)
       AND EXISTS (SELECT 1 FROM "ConversationMember" m
         WHERE m."conversationId" = c.id AND m."userId" = $2::uuid AND m."leftAt" IS NULL)
@@ -73,8 +75,9 @@ WITH ${ACCESS_CTES},
     WHERE "senderId" = $2::uuid AND "clientMessageId" = $5::text
   ),
   ins AS (
-    INSERT INTO "Message" (id, "conversationId", "senderId", "clientMessageId", "replyToId", kind, text, "createdAt", "updatedAt")
-    SELECT $4::uuid, conv.id, $2::uuid, $5::text, $7::uuid, 'TEXT', $6::text, $8::timestamp, $8::timestamp
+    INSERT INTO "Message" (id, "conversationId", "senderId", "clientMessageId", "replyToId", kind, text, "createdAt", "updatedAt", "expiresAt")
+    SELECT $4::uuid, conv.id, $2::uuid, $5::text, $7::uuid, 'TEXT', $6::text, $8::timestamp, $8::timestamp,
+      $8::timestamp + (conv."disappearAfterSeconds" * interval '1 second')
     FROM conv
     WHERE NOT EXISTS (SELECT 1 FROM blocked) AND NOT EXISTS (SELECT 1 FROM existing)
       AND ($7::text IS NULL OR EXISTS (SELECT 1 FROM reply))
@@ -103,12 +106,18 @@ SELECT
   (SELECT id FROM existing) AS "existingId",
   (SELECT "conversationId" FROM existing) AS "existingConversationId",
   EXISTS (SELECT 1 FROM ins) AS inserted,
+  (SELECT "disappearAfterSeconds" FROM conv) AS "disappearAfterSeconds",
   COALESCE((SELECT json_agg("userId"::text) FROM recipients), '[]'::json) AS recipients`;
 
 const parseJson = <T>(value: unknown, fallback: T): T => {
   if (value === null || value === undefined) return fallback;
   if (typeof value === "string") { try { return JSON.parse(value) as T; } catch { return fallback; } }
   return value as T;
+};
+
+const lifetimeOf = (value: unknown): number | null => {
+  const seconds = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
 };
 
 export async function persistRealtimeMessage(query: RawQuery, input: PersistMessageInput): Promise<PersistMessageResult> {
@@ -127,6 +136,7 @@ export async function persistRealtimeMessage(query: RawQuery, input: PersistMess
     existingConversationId: typeof row.existingConversationId === "string" ? row.existingConversationId : null,
     inserted: row.inserted === true,
     recipientIds: parseJson<string[]>(row.recipients, []),
+    disappearAfterSeconds: lifetimeOf(row.disappearAfterSeconds),
   };
 }
 
@@ -146,6 +156,7 @@ export type PersistReadResult = {
   sender: RealtimeSender | null;
   member: boolean;
   recipientIds: string[];
+  disappearAfterSeconds: number | null;
   receiptUpdates: Array<{ messageId: string; senderId: string; receipts: ReceiptSnapshot[] }>;
 };
 
@@ -168,6 +179,7 @@ WITH ${ACCESS_CTES},
 SELECT
   (SELECT row_to_json(sess) FROM sess) AS sender,
   EXISTS (SELECT 1 FROM conv) AS member,
+  (SELECT "disappearAfterSeconds" FROM conv) AS "disappearAfterSeconds",
   COALESCE((SELECT json_agg("userId"::text) FROM recipients), '[]'::json) AS recipients,
   COALESCE((SELECT json_agg(json_build_object(
     'messageId', u."messageId"::text, 'senderId', u."senderId"::text, 'deliveredAt', u."deliveredAt",
@@ -187,6 +199,7 @@ export async function persistRealtimeRead(query: RawQuery, input: {
     sender: parseJson<RealtimeSender | null>(row.sender, null),
     member: row.member === true,
     recipientIds: parseJson<string[]>(row.recipients, []),
+    disappearAfterSeconds: lifetimeOf(row.disappearAfterSeconds),
     receiptUpdates: updated.map((item) => ({
       messageId: item.messageId,
       senderId: item.senderId,

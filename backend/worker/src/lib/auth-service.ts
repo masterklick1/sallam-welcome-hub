@@ -96,6 +96,7 @@ export class AuthService {
       },
       select: {
         id: true,
+        email: true,
         passwordHash: true,
         isActive: true,
         emailVerifiedAt: true,
@@ -114,6 +115,15 @@ export class AuthService {
       name?: string;
       appVersion?: string;
     };
+    // A sign-in from an installation this account has never used, while it already
+    // has other devices, is reported to the owner by email.
+    const [knownDevice, otherDevices] = await Promise.all([
+      this.prisma.device.findUnique({
+        where: { userId_installationId: { userId: user.id, installationId: deviceInput.installationId } },
+        select: { id: true },
+      }),
+      this.prisma.device.count({ where: { userId: user.id } }),
+    ]);
     const device = await this.prisma.device.upsert({
       where: { userId_installationId: { userId: user.id, installationId: deviceInput.installationId } },
       create: {
@@ -135,7 +145,12 @@ export class AuthService {
 
     const familyId = crypto.randomUUID();
     const tokens = await this.createSession(user.id, device.id, familyId);
-    return { userId: user.id, ...tokens };
+    return {
+      userId: user.id, ...tokens,
+      newDevice: !knownDevice && otherDevices > 0 && user.email
+        ? { email: user.email, deviceName: deviceInput.name ?? "" }
+        : null,
+    };
   }
 
   async refresh(value: unknown) {

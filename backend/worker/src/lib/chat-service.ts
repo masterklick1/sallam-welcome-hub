@@ -1,5 +1,6 @@
 import type { PrismaClient } from "../generated/prisma/client";
 import { ApiError } from "./api-error";
+import { canSeeOnline, toAudience } from "./privacy-service";
 
 type Db = PrismaClient;
 type RealtimeSender = {
@@ -13,6 +14,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const cleanString = (value: unknown, max: number) =>
   typeof value === "string" ? value.trim().slice(0, max) : "";
+/** Messages whose lifetime ended are never returned, even before they are erased. */
+const notExpired = (now: Date) => ({ OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] });
 
 export class ChatService {
   constructor(private readonly db: Db, private readonly userId: string, private readonly sessionId = '') {}
@@ -202,6 +205,7 @@ export class ChatService {
   }
 
   async listConversations() {
+    const now = new Date();
     const rows = await this.db.conversationMember.findMany({
       where: { userId: this.userId, leftAt: null },
       orderBy: { conversation: { lastMessageAt: "desc" } },
@@ -209,23 +213,46 @@ export class ChatService {
       select: {
         conversation: {
           select: {
-            id: true, type: true, title: true, avatarKey: true, createdAt: true, lastMessageAt: true,
-            members: { where: { leftAt: null }, select: { user: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, devices: { select: { lastActiveAt: true } } } } } },
-            typingStates: { where: { expiresAt: { gt: new Date() } }, select: { userId: true } },
-            messages: { orderBy: { createdAt: "desc" }, take: 1, select: { id: true, senderId: true, kind: true, text: true, createdAt: true } },
+            id: true, type: true, title: true, avatarKey: true, createdAt: true, lastMessageAt: true, disappearAfterSeconds: true,
+            members: { where: { leftAt: null }, select: { user: { select: {
+              id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, showOnlineTo: true,
+              devices: { select: { lastActiveAt: true } },
+              // Only the rows that concern the person asking: is he in their contacts, is either blocked.
+              contacts: { where: { targetUserId: this.userId }, take: 1, select: { id: true } },
+              blocksMade: { where: { targetUserId: this.userId }, take: 1, select: { id: true } },
+              blocksReceived: { where: { actorId: this.userId }, take: 1, select: { id: true } },
+            } } } },
+            typingStates: { where: { expiresAt: { gt: now } }, select: { userId: true } },
+            messages: {
+              where: { hiddenFor: { none: { userId: this.userId } }, ...notExpired(now) },
+              orderBy: { createdAt: "desc" }, take: 1, select: { id: true, senderId: true, kind: true, text: true, createdAt: true },
+            },
           },
         },
       },
     });
+    const myShowOnlineTo = toAudience(rows.flatMap(({ conversation }) => conversation.members)
+      .find((member) => member.user.id === this.userId)?.user.showOnlineTo);
     return rows.map(({ conversation }) => ({
       ...conversation,
       members: conversation.members.map((m) => {
         const devices = m.user.devices ?? [];
         const dates = devices.map((device) => device.lastActiveAt).filter((value): value is Date => value !== null);
-        const lastSeenAt = dates.length ? new Date(Math.max(...dates.map((value) => value.getTime()))) : null;
+        const { devices: _devices, showOnlineTo, contacts, blocksMade, blocksReceived, ...user } = m.user;
+        const blockedByMe = (blocksReceived ?? []).length > 0;
+        const blockedMe = (blocksMade ?? []).length > 0;
+        const visible = m.user.id === this.userId || canSeeOnline({
+          viewerShowOnlineTo: myShowOnlineTo, ownerShowOnlineTo: toAudience(showOnlineTo),
+          ownerHasViewerInContacts: (contacts ?? []).length > 0, blockedEitherWay: blockedByMe || blockedMe,
+        });
+        const lastSeenAt = visible && dates.length ? new Date(Math.max(...dates.map((value) => value.getTime()))) : null;
         const online = !!lastSeenAt && Date.now() - lastSeenAt.getTime() < 60000;
-        const { devices: _devices, ...user } = m.user;
-        return { ...user, online, lastSeenAt: lastSeenAt?.toISOString() ?? null, typing: (conversation.typingStates ?? []).some((state) => state.userId === m.user.id) };
+        return {
+          ...user, online, lastSeenAt: lastSeenAt?.toISOString() ?? null,
+          // The person chose not to show when they are online (or one side blocked the other).
+          presenceHidden: !visible, blockedByMe,
+          typing: !blockedByMe && !blockedMe && (conversation.typingStates ?? []).some((state) => state.userId === m.user.id),
+        };
       }),
       lastMessage: conversation.messages[0] ?? null,
       messages: undefined,
@@ -236,7 +263,10 @@ export class ChatService {
     if (!isRecord(value)) throw new ApiError(422, "VALIDATION_FAILED", "Conversation details are invalid.");
     const targetUserId = cleanString(value.userId, 64);
     if (!targetUserId || targetUserId === this.userId) throw new ApiError(422, "VALIDATION_FAILED", "Select a valid user.");
-    const target = await this.db.user.findFirst({ where: { id: targetUserId, isActive: true }, select: { id: true } });
+    const target = await this.db.user.findFirst({
+      where: { id: targetUserId, isActive: true },
+      select: { id: true, messagesFrom: true, contacts: { where: { targetUserId: this.userId }, take: 1, select: { id: true } } },
+    });
     if (!target) throw new ApiError(404, "NOT_FOUND", "User not found.");
     const blocked = await this.db.userBlock.findFirst({
       where: { OR: [{ actorId: this.userId, targetUserId }, { actorId: targetUserId, targetUserId: this.userId }] },
@@ -257,6 +287,11 @@ export class ChatService {
         select: { id: true },
       });
       if (existing) return { id: existing.id, created: false };
+      // "Who can write to me first" applies only to starting a new chat.
+      const messagesFrom = toAudience(target.messagesFrom);
+      if (messagesFrom === "NOBODY" || (messagesFrom === "CONTACTS" && !(target.contacts ?? []).length)) {
+        throw new ApiError(403, "PRIVACY_RESTRICTED", "This person limits who can write to them first.");
+      }
       const conversation = await tx.conversation.create({
         data: { type: "DIRECT", members: { create: [
           { userId: this.userId, role: "OWNER" }, { userId: targetUserId, role: "MEMBER" },
@@ -279,7 +314,7 @@ export class ChatService {
     const before = typeof beforeValue === "string" ? new Date(beforeValue) : null;
     const rows = await this.db.message.findMany({
       // Messages this person deleted "for me" are left out.
-      where: { conversationId, hiddenFor: { none: { userId: this.userId } }, ...(before && !Number.isNaN(before.getTime()) ? { createdAt: { lt: before } } : {}) },
+      where: { conversationId, hiddenFor: { none: { userId: this.userId } }, ...notExpired(deliveredAt), ...(before && !Number.isNaN(before.getTime()) ? { createdAt: { lt: before } } : {}) },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 50,
       include: {
@@ -332,12 +367,15 @@ export class ChatService {
       where: {
         conversationId,
         hiddenFor: { none: { userId: this.userId } },
-        ...(cursor ? {
-          OR: [
-            { createdAt: { gt: cursor.createdAt } },
-            { createdAt: cursor.createdAt, id: { gt: cursor.id } },
-          ],
-        } : {}),
+        AND: [
+          notExpired(deliveredAt),
+          ...(cursor ? [{
+            OR: [
+              { createdAt: { gt: cursor.createdAt } },
+              { createdAt: cursor.createdAt, id: { gt: cursor.id } },
+            ],
+          }] : []),
+        ],
       },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       take: 101,
@@ -434,6 +472,7 @@ export class ChatService {
       },
       select: {
         type: true,
+        disappearAfterSeconds: true,
         members: {
           where: { leftAt: null, userId: { not: this.userId } },
           select: { userId: true },
@@ -499,7 +538,9 @@ export class ChatService {
         // message INSERT. This removes the member lookup, createMany and
         // follow-up message SELECT from the critical delivery path.
         const messageCreateStartedAt = performance.now();
+        const lifetime = conversation.disappearAfterSeconds;
         const createData = {
+          ...(lifetime ? { expiresAt: new Date(Date.now() + lifetime * 1000) } : {}),
           conversationId,
           senderId: this.userId,
           clientMessageId,
@@ -523,7 +564,7 @@ export class ChatService {
                 select: {
                   id: true, conversationId: true, senderId: true, clientMessageId: true, replyToId: true,
                   kind: true, text: true, ciphertext: true, encryptionVersion: true, editedAt: true,
-                  deletedAt: true, createdAt: true, updatedAt: true,
+                  deletedAt: true, expiresAt: true, createdAt: true, updatedAt: true,
                 },
               })),
               sender: realtimeContext.sender,

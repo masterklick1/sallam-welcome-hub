@@ -12,12 +12,12 @@ CREATE TABLE "User" (id uuid PRIMARY KEY, username varchar(32) NOT NULL, "displa
 CREATE TABLE "Session" (id uuid PRIMARY KEY, "userId" uuid NOT NULL, "expiresAt" timestamp(3) NOT NULL, "revokedAt" timestamp(3));
 CREATE TABLE "UserBlock" (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "actorId" uuid NOT NULL, "targetUserId" uuid NOT NULL);
 CREATE TABLE "Conversation" (id uuid PRIMARY KEY, type "ConversationType" NOT NULL,
-  "updatedAt" timestamp(3) NOT NULL DEFAULT now(), "lastMessageAt" timestamp(3));
+  "updatedAt" timestamp(3) NOT NULL DEFAULT now(), "lastMessageAt" timestamp(3), "disappearAfterSeconds" integer);
 CREATE TABLE "ConversationMember" (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "conversationId" uuid NOT NULL,
   "userId" uuid NOT NULL, "leftAt" timestamp(3), "lastReadAt" timestamp(3));
 CREATE TABLE "Message" (id uuid PRIMARY KEY, "conversationId" uuid NOT NULL REFERENCES "Conversation"(id),
   "senderId" uuid NOT NULL, "clientMessageId" varchar(128) NOT NULL, "replyToId" uuid,
-  kind "MessageKind" NOT NULL DEFAULT 'TEXT', text text, "deletedAt" timestamp(3),
+  kind "MessageKind" NOT NULL DEFAULT 'TEXT', text text, "deletedAt" timestamp(3), "expiresAt" timestamp(3),
   "createdAt" timestamp(3) NOT NULL DEFAULT now(), "updatedAt" timestamp(3) NOT NULL,
   UNIQUE ("senderId", "clientMessageId"));
 CREATE TABLE "MessageReceipt" (id uuid PRIMARY KEY, "messageId" uuid NOT NULL REFERENCES "Message"(id),
@@ -103,7 +103,11 @@ async function setup() {
 
   const close = (userId: string, client: Client) => gateways.get(userId)!.webSocketClose(client.socket, 1000, "", true);
 
-  return { pg, order, connect, command, send, rows, close };
+  const post = (userId: string, path: string, body: unknown) => gateways.get(userId)!.fetch(new Request("https://sallam-realtime" + path, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  }));
+
+  return { pg, order, connect, command, send, rows, close, post };
 }
 
 describe("realtime messaging", () => {
@@ -252,5 +256,82 @@ describe("realtime messaging", () => {
     expect(notice).toMatchObject({ userId: BOB, online: false });
     expect(typeof notice.lastSeenAt).toBe("string");
     expect(ctx.order).not.toContain("database");
+  });
+
+  const gatewayPost = (userId: string, path: string, body: unknown) => ctx.post(userId, path, body);
+
+  it("gives a new message the chat's lifetime and keeps it out once the timer is off", async () => {
+    await ctx.pg.query(`UPDATE "Conversation" SET "disappearAfterSeconds" = 86400 WHERE id = $1`, [CHAT]);
+    await ctx.send(ALICE, alice, "секрет");
+    // The second message is relayed before it is stored and must carry the same lifetime.
+    await ctx.send(ALICE, alice, "секрет 2");
+
+    const stored = await ctx.rows(`SELECT text, extract(epoch FROM ("expiresAt" - "createdAt"))::int AS life FROM "Message" ORDER BY "createdAt"`);
+    expect(stored).toEqual([{ text: "секрет", life: 86400 }, { text: "секрет 2", life: 86400 }]);
+    for (const frame of bob.frames) {
+      const life = new Date(frame.message.expiresAt).getTime() - new Date(frame.message.createdAt).getTime();
+      expect(life).toBe(86_400_000);
+    }
+
+    // Turning the timer off reaches the confirmed chat snapshot at once.
+    await ctx.pg.query(`UPDATE "Conversation" SET "disappearAfterSeconds" = NULL WHERE id = $1`, [CHAT]);
+    await gatewayPost(ALICE, "/broadcast", { event: "conversation_updated", conversationId: CHAT, disappearAfterSeconds: null });
+    bob.frames.length = 0;
+    await ctx.send(ALICE, alice, "обычное");
+    expect(bob.frames).toHaveLength(1);
+    expect(bob.frames[0]!.message.expiresAt).toBeNull();
+    expect(await ctx.rows(`SELECT "expiresAt" FROM "Message" WHERE text = 'обычное'`)).toEqual([{ expiresAt: null }]);
+  });
+
+  it("hides online state from everyone when the person chose nobody", async () => {
+    await ctx.send(ALICE, alice, "hello");
+    await gatewayPost(BOB, "/privacy", { userId: BOB, showOnlineTo: "NOBODY", contactIds: [], blockedIds: [] });
+    alice.frames.length = 0;
+
+    await ctx.command(ALICE, alice, { type: "watch_presence", conversationId: CHAT });
+    expect(alice.frames[0]).toMatchObject({ type: "command_ack", result: { userId: BOB, online: false, lastSeenAt: null, hidden: true } });
+
+    // Bob going offline is not reported to Alice either.
+    bob.closed = true;
+    await ctx.close(BOB, bob);
+    expect(alice.frames.filter((frame) => frame.event === "presence")).toHaveLength(0);
+  });
+
+  it("shows online state only to contacts when the person chose contacts", async () => {
+    await ctx.send(ALICE, alice, "hello");
+    await gatewayPost(BOB, "/privacy", { userId: BOB, showOnlineTo: "CONTACTS", contactIds: [], blockedIds: [] });
+    alice.frames.length = 0;
+    await ctx.command(ALICE, alice, { type: "watch_presence", conversationId: CHAT });
+    expect(alice.frames[0]!.result).toMatchObject({ hidden: true, online: false });
+
+    await gatewayPost(BOB, "/privacy", { userId: BOB, showOnlineTo: "CONTACTS", contactIds: [ALICE], blockedIds: [] });
+    alice.frames.length = 0;
+    await ctx.command(ALICE, alice, { type: "watch_presence", conversationId: CHAT });
+    expect(alice.frames[0]!.result).toEqual({ userId: BOB, online: true, lastSeenAt: null });
+  });
+
+  it("stops showing online state to a watcher the moment they are blocked", async () => {
+    await ctx.send(ALICE, alice, "hello");
+    await ctx.command(ALICE, alice, { type: "watch_presence", conversationId: CHAT });
+    alice.frames.length = 0;
+
+    await gatewayPost(BOB, "/privacy", { userId: BOB, showOnlineTo: "EVERYONE", contactIds: [], blockedIds: [ALICE] });
+    expect(alice.frames).toEqual([{ event: "presence", userId: BOB, online: false, lastSeenAt: null, hidden: true }]);
+  });
+
+  it("hides other people's online state from someone who hides their own", async () => {
+    await ctx.send(ALICE, alice, "hello");
+    await gatewayPost(ALICE, "/privacy", { userId: ALICE, showOnlineTo: "NOBODY", contactIds: [], blockedIds: [] });
+    alice.frames.length = 0;
+    await ctx.command(ALICE, alice, { type: "watch_presence", conversationId: CHAT });
+    expect(alice.frames[0]!.result).toMatchObject({ userId: BOB, hidden: true, online: false });
+  });
+
+  it("closes the connections of ended sessions and keeps the current one", async () => {
+    const otherDevice = ctx.connect(ALICE, id("a9"), "alice-phone");
+    const response = await gatewayPost(ALICE, "/drop-sockets", { keepSessionId: ALICE_SESSION });
+    expect(await response.json()).toEqual({ closed: 1 });
+    expect(otherDevice.closed).toBe(true);
+    expect(alice.closed).toBe(false);
   });
 });
