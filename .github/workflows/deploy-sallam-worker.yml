@@ -33,16 +33,13 @@ jobs:
       - run: npm test
       - run: npm run prisma:validate
       # New tables and columns are created before the code that needs them goes live.
-      # Needs the repository secret SALLAM_DATABASE_URL (the production Prisma Postgres URL).
+      # Needs the repository secret SALLAM_DATABASE_URL (the direct postgres:// address of
+      # the production Prisma Postgres). The script reports tables and row counts before and
+      # after, and stops the deploy if anything existing went missing.
       - name: Apply database changes
         env:
-          DATABASE_URL: ${{ secrets.SALLAM_DATABASE_URL }}
-        run: |
-          if [ -z "$DATABASE_URL" ]; then
-            echo "::warning::SALLAM_DATABASE_URL is not set, database changes were not applied."
-            exit 0
-          fi
-          npm run prisma:migrate:deploy
+          SALLAM_DATABASE_URL: ${{ secrets.SALLAM_DATABASE_URL }}
+        run: node scripts/apply-database-changes.mjs
       - name: Deploy only SALLAM Worker
         run: npx wrangler deploy --config wrangler.jsonc
         env:

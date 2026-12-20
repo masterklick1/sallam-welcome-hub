@@ -278,7 +278,8 @@ export class ChatService {
     });
     const before = typeof beforeValue === "string" ? new Date(beforeValue) : null;
     const rows = await this.db.message.findMany({
-      where: { conversationId, ...(before && !Number.isNaN(before.getTime()) ? { createdAt: { lt: before } } : {}) },
+      // Messages this person deleted "for me" are left out.
+      where: { conversationId, hiddenFor: { none: { userId: this.userId } }, ...(before && !Number.isNaN(before.getTime()) ? { createdAt: { lt: before } } : {}) },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 50,
       include: {
@@ -289,6 +290,7 @@ export class ChatService {
         } },
         attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
         receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
+        reactions: { select: { userId: true, emoji: true } },
       },
     });
     return rows.reverse().map((message) => ({
@@ -329,6 +331,7 @@ export class ChatService {
     const rows = await this.db.message.findMany({
       where: {
         conversationId,
+        hiddenFor: { none: { userId: this.userId } },
         ...(cursor ? {
           OR: [
             { createdAt: { gt: cursor.createdAt } },
@@ -345,7 +348,7 @@ export class ChatService {
           sender: { select: { id: true, username: true, displayName: true } },
         } },
         attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
-        receipts: { where: { userId: this.userId }, select: { status: true, deliveredAt: true, readAt: true } },
+        receipts: { where: { userId: this.userId }, select: { status: true, deliveredAt: true, readAt: true } },        reactions: { select: { userId: true, emoji: true } },
       },
     });
     const hasMore = rows.length > 100;
@@ -364,8 +367,16 @@ export class ChatService {
       take: 200,
       select: { id: true, receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } } },
     });
+    // Reactions change on old messages too, so every sync carries the current ones.
+    const reactionUpdates = await this.db.messageReaction.findMany({
+      where: { message: { conversationId } },
+      orderBy: { createdAt: "desc" },
+      take: 500,
+      select: { messageId: true, userId: true, emoji: true },
+    });
     return {
       messages: safeMessages,
+      reactionUpdates,
       receiptUpdates: outgoing.map((message) => ({ messageId: message.id, receipts: message.receipts })),
       hasMore,
       nextCursor: last ? `${last.createdAt.toISOString()}~${last.id}` : cursorValue ?? null,
@@ -383,6 +394,7 @@ export class ChatService {
         } },
         attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
         receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
+        reactions: { select: { userId: true, emoji: true } },
       },
     });
     if (!message) return null;
@@ -603,6 +615,7 @@ export class ChatService {
         id: true,
         senderId: true,
         receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
+        reactions: { select: { userId: true, emoji: true } },
       },
     });
     timing.receiptReadbackMs = Math.round((performance.now() - readbackStartedAt) * 10) / 10;

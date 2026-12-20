@@ -4,7 +4,7 @@ import { useUserSettingsStore } from '@/store/userSettingsStore'
 import { useChatStore } from '@/store/chatStore'
 import { isRealtimeConnected, watchSallamPresence } from '@/lib/sallam-realtime'
 import { ArrowLeft, MoreVertical, Search, Trash2, Users, X } from 'lucide-react'
-import MessageBubble, { ReactionsBar } from './MessageBubble'
+import MessageBubble, { ReactionsBar, QUICK_REACTIONS } from './MessageBubble'
 import MessageInput from './MessageInput'
 import GroupSettingsModal from './GroupSettingsModal'
 
@@ -28,6 +28,8 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
     startReply,
     startEdit,
     deleteMessage,
+    reactSallamMessage,
+    hideSallamMessageForMe,
   } = useChatStore()
   const t = useT()
   const language = useUserSettingsStore((state) => state.language)
@@ -322,12 +324,13 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
               />
 
               {/* Reactions */}
-              {!isSallamChat && msg.reactions && msg.reactions.length > 0 && (
+              {msg.reactions && msg.reactions.length > 0 && (!isSallamChat || !msg.deleted) && (
                 <div className={isOwn ? 'flex justify-end' : 'flex justify-start'}>
                   <ReactionsBar
                     reactions={msg.reactions}
                     currentUserId={CURRENT_USER_ID}
                     onReactionClick={(emoji) => {
+                      if (isSallamChat) { void reactSallamMessage(msg.id, emoji); return }
                       const exists = msg.reactions?.some(
                         (r) => r.emoji === emoji && r.userId === CURRENT_USER_ID
                       )
@@ -360,6 +363,28 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
             }}
             onClick={(e) => e.stopPropagation()}
           >
+            {isSallamChat && menuMessage && !menuMessage.deleted && (
+              <div className="flex justify-between gap-1 px-3 pb-2 mb-1 border-b border-gray-200/60 dark:border-gray-700/60">
+                {QUICK_REACTIONS.map((emoji) => {
+                  const chosen = !!menuMessage.reactions?.some((r) => r.emoji === emoji && r.userId === CURRENT_USER_ID)
+                  return (
+                    <button
+                      key={emoji}
+                      type="button"
+                      aria-label={emoji}
+                      aria-pressed={chosen}
+                      onClick={() => {
+                        void reactSallamMessage(contextMenu.messageId, emoji)
+                        setContextMenu(null)
+                      }}
+                      className={`w-9 h-9 rounded-full text-[22px] leading-none flex items-center justify-center transition-transform active:scale-125 ${chosen ? 'bg-brand/15 ring-1 ring-brand/40' : 'hover:bg-gray-100 dark:hover:bg-surface-variant-dark'}`}
+                    >
+                      {emoji}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
             <button
               onClick={() => {
                 startReply(contextMenu.messageId)
@@ -392,6 +417,16 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
             >
               <span className="text-lg">🗑️</span>
               {isSallamChat ? t('chat.deleteForAll') : t('chat.remove')}
+            </button>}
+            {isSallamChat && <button
+              onClick={() => {
+                void hideSallamMessageForMe(contextMenu.messageId)
+                setContextMenu(null)
+              }}
+              className="w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark transition-colors flex items-center gap-3"
+            >
+              <span className="text-lg">🙈</span>
+              {t('chat.deleteForMe')}
             </button>}
           </div>
         </div>

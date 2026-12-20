@@ -4,9 +4,9 @@ import type { Chat, Message, Reaction, StickerPack } from '@/types'
 import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createImageDrafty, uploadFile, getFileUrl } from '@/lib/tinode-client'
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
 import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
-import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, attachSallamFile, discardSallamUpload } from '@/lib/sallam-api'
+import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, attachSallamFile, discardSallamUpload } from '@/lib/sallam-api'
 import type { SallamMessage } from '@/lib/sallam-api'
-import { mapSallamConversationToChat, mapSallamMessageToMessage } from '@/lib/sallam-chat-adapter'
+import { mapSallamConversationToChat, mapSallamMessageToMessage, mapSallamReactions } from '@/lib/sallam-chat-adapter'
 import { markSallamConversationReadRealtime, sendSallamMessageRealtime } from '@/lib/sallam-realtime'
 
 // в”Ђв”Ђв”Ђ Mock Data (removed - using real Tinode data only) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
@@ -460,6 +460,10 @@ interface ChatState {
   sendMessage: (text: string, imageFile?: File, stickerId?: string, draftyContent?: unknown) => Promise<void>
   editMessage: (messageId: string, newText: string, draftyContent?: unknown) => Promise<void>
   deleteMessage: (messageId: string, hard?: boolean) => Promise<void>
+  /** SALLAM chats: sets my reaction, or removes it when the same emoji is chosen again. */
+  reactSallamMessage: (messageId: string, emoji: Reaction['emoji']) => Promise<void>
+  /** SALLAM chats: "delete for me". */
+  hideSallamMessageForMe: (messageId: string) => Promise<void>
   replyToMessage: (messageId: string, text: string, draftyContent?: unknown) => Promise<void>
   startReply: (messageId: string | null) => void
   startEdit: (messageId: string | null) => void
@@ -1103,6 +1107,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const hasLocalHistory = currentMessages.length > 0
       let incoming: Awaited<ReturnType<typeof listSallamMessages>> = []
       let nextCursor = cursor
+      let reactionUpdates: Array<{ messageId: string; userId: string; emoji: string }> | undefined
       let receiptUpdates: Array<{ messageId: string; receipts: Array<{ userId: string; status: 'SENT' | 'DELIVERED' | 'READ'; deliveredAt?: string | null; readAt?: string | null }> }> = []
 
       if (!cursor || !hasLocalHistory) {
@@ -1115,6 +1120,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         const sync = await syncSallamMessages(conversationId, cursor)
         incoming = sync.messages
         receiptUpdates = sync.receiptUpdates || []
+        reactionUpdates = sync.reactionUpdates
         nextCursor = sync.nextCursor || cursor
         // Drain bounded pages so a device that was offline for a long time catches up.
         let hasMore = sync.hasMore
@@ -1124,6 +1130,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           const page = await syncSallamMessages(conversationId, pageCursor)
           incoming = incoming.concat(page.messages)
           receiptUpdates = page.receiptUpdates || receiptUpdates
+          reactionUpdates = page.reactionUpdates || reactionUpdates
           pageCursor = page.nextCursor || pageCursor
           hasMore = page.hasMore
           pages += 1
@@ -1152,6 +1159,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
               ? 'DELIVERED'
               : 'SENT'
           mergedById.set(update.messageId, { ...existing, deliveryStatus: status, read: status === 'READ' })
+        }
+        if (reactionUpdates) {
+          // The server sent every current reaction, so a message it does not name has none.
+          const byMessage = new Map<string, Array<{ userId: string; emoji: string }>>()
+          for (const item of reactionUpdates) byMessage.set(item.messageId, [...(byMessage.get(item.messageId) || []), item])
+          for (const [id, existing] of mergedById) {
+            if (id.startsWith('pending:')) continue
+            const next = existing.deleted ? [] : mapSallamReactions(byMessage.get(id) || [], session.userId)
+            if (next.length || existing.reactions?.length) mergedById.set(id, { ...existing, reactions: next })
+          }
         }
         const merged = Array.from(mergedById.values())
         merged.sort((a, b) => a.ts.getTime() - b.ts.getTime())
@@ -1197,7 +1214,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const nextMessages = Array.from(byId.values()).sort((a, b) => a.ts.getTime() - b.ts.getTime())
       return {
         messages: { ...state.messages, [sallamMessage.conversationId]: nextMessages },
+        // A reaction or edit on an older message must not replace the chat's last message.
         chats: sortChatsByPinnedAndTime(state.chats.map((chat) => chat.id === sallamMessage.conversationId
+          && (!chat.lastMessageTs || mapped.ts.getTime() >= new Date(chat.lastMessageTs).getTime())
           ? { ...chat, lastMessage: messageToPreview(mapped), lastMessageTs: mapped.ts }
           : chat)),
       }
@@ -1858,6 +1877,60 @@ export const useChatStore = create<ChatState>((set, get) => ({
     } catch (err) {
       console.error('Edit message failed:', err)
     }
+  },
+
+  reactSallamMessage: async (messageId, emoji) => {
+    const { activeChatId, messages, sallamConversationIds } = get()
+    if (!activeChatId || !sallamConversationIds.includes(activeChatId)) return
+    const msg = messages[activeChatId]?.find((m) => m.id === messageId)
+    if (!msg || msg.deleted || msg.id.startsWith('pending:')) return
+    const previous = msg.reactions || []
+    const mine = previous.find((reaction) => reaction.userId === CURRENT_USER_ID)
+    const next = mine?.emoji === emoji ? null : emoji
+    const others = previous.filter((reaction) => reaction.userId !== CURRENT_USER_ID)
+    const apply = (reactions: Reaction[]) => {
+      set((state) => ({
+        messages: {
+          ...state.messages,
+          [activeChatId]: (state.messages[activeChatId] || []).map((m) => m.id === messageId ? { ...m, reactions } : m),
+        },
+      }))
+      const session = readSallamSession()
+      if (session?.userId) writeSallamMessagesCache(session.userId, activeChatId, get().messages[activeChatId] || [])
+    }
+    // Shown at once; taken back if the server refuses.
+    apply(next ? [...others, { emoji: next, userId: CURRENT_USER_ID, userName: t('common.you') }] : others)
+    try {
+      await setSallamReaction(messageId, next)
+    } catch (error) {
+      apply(previous)
+      console.warn('SALLAM reaction could not be saved:', error)
+    }
+  },
+
+  hideSallamMessageForMe: async (messageId) => {
+    const { activeChatId, messages, sallamConversationIds } = get()
+    if (!activeChatId || !sallamConversationIds.includes(activeChatId)) return
+    const msg = messages[activeChatId]?.find((m) => m.id === messageId)
+    if (!msg || msg.id.startsWith('pending:')) return
+    try {
+      await hideSallamMessage(messageId)
+    } catch (error) {
+      console.warn('SALLAM message could not be hidden:', error)
+      return
+    }
+    set((state) => {
+      const rest = (state.messages[activeChatId] || []).filter((m) => m.id !== messageId)
+      const last = rest[rest.length - 1]
+      return {
+        messages: { ...state.messages, [activeChatId]: rest },
+        chats: state.chats.map((chat) => chat.id === activeChatId && last
+          ? { ...chat, lastMessage: messageToPreview(last), lastMessageTs: last.ts }
+          : chat),
+      }
+    })
+    const session = readSallamSession()
+    if (session?.userId) writeSallamMessagesCache(session.userId, activeChatId, get().messages[activeChatId] || [])
   },
 
   deleteMessage: async (messageId, hard = false) => {

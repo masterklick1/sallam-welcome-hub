@@ -1,4 +1,4 @@
-import type { Chat, Message } from '@/types'
+import type { Chat, Message, Reaction, ReactionType } from '@/types'
 import type { SallamConversation, SallamMessage } from './sallam-api'
 import { t } from './i18n'
 
@@ -48,6 +48,18 @@ export function mapSallamConversationToChat(
   }
 }
 
+const SALLAM_REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🔥']
+
+export function mapSallamReactions(reactions: Array<{ userId: string; emoji: string }>, currentUserId: string): Reaction[] {
+  return reactions
+    .filter((reaction) => SALLAM_REACTIONS.includes(reaction.emoji))
+    .map((reaction) => ({
+      emoji: reaction.emoji as ReactionType,
+      userId: reaction.userId === currentUserId ? 'usr_me' : reaction.userId,
+      userName: reaction.userId === currentUserId ? t('common.you') : '',
+    }))
+}
+
 export function mapSallamMessageToMessage(message: SallamMessage, currentUserId: string): Message {
   const isOwnMessage = message.senderId === currentUserId
   const recipientReceipts = (message.receipts || []).filter((receipt) => receipt.userId !== currentUserId);
@@ -68,6 +80,10 @@ export function mapSallamMessageToMessage(message: SallamMessage, currentUserId:
     ts: new Date(message.createdAt),
     read: isOwnMessage && deliveryStatus === 'READ',
     deliveryStatus: isOwnMessage ? deliveryStatus : undefined,
+    // Only replace reactions when the server sent them; other updates keep what is shown.
+    ...(Array.isArray(message.reactions) ? {
+      reactions: message.deletedAt ? [] : mapSallamReactions(message.reactions, currentUserId),
+    } : {}),
     ...(message.replyTo && message.replyTo.conversationId === message.conversationId ? {
       replyTo: {
         id: message.replyTo.id,

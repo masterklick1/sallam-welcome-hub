@@ -80,6 +80,8 @@ model User {
   sentMessages      Message[]             @relation("MessageSender")
   receipts          MessageReceipt[]
   typingStates      TypingState[]
+  reactions         MessageReaction[]     @relation("ReactionUser")
+  hiddenMessages    MessageHidden[]       @relation("HiddenMessageUser")
 
   @@index([createdAt])
 }
@@ -245,6 +247,8 @@ model Message {
   replies           Message[]    @relation("MessageReplies")
   attachments       Attachment[]
   receipts          MessageReceipt[]
+  reactions         MessageReaction[]
+  hiddenFor         MessageHidden[]
 
   @@unique([senderId, clientMessageId])
   @@index([conversationId, createdAt, id])
@@ -309,4 +313,33 @@ model DeviceLinkChallenge {
 
   @@index([expiresAt])
   @@index([approvedByUserId, consumedAt])
+}
+
+// One reaction per person per message, as in WhatsApp.
+model MessageReaction {
+  id        String   @id @default(uuid()) @db.Uuid
+  messageId String   @db.Uuid
+  userId    String   @db.Uuid
+  emoji     String   @db.VarChar(16)
+  createdAt DateTime @default(now())
+
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user      User     @relation("ReactionUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId])
+}
+
+// "Delete for me": the message stays for everyone else.
+model MessageHidden {
+  id        String   @id @default(uuid()) @db.Uuid
+  messageId String   @db.Uuid
+  userId    String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user      User     @relation("HiddenMessageUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId])
 }

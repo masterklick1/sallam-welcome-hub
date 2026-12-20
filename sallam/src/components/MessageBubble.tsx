@@ -130,7 +130,7 @@ interface MessageBubbleProps {
   menuOnTap?: boolean
 }
 
-const QUICK_REACTIONS: ReactionType[] = ['❤️', '🔥', '😂', '👍', '😮', '😢']
+export const QUICK_REACTIONS: ReactionType[] = ['❤️', '🔥', '😂', '👍', '😮', '😢']
 
 export default function MessageBubble({
   message,

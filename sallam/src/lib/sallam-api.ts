@@ -49,12 +49,16 @@ export type SallamMessage = {
     sizeBytes: number; width?: number | null; height?: number | null; durationMs?: number | null;
   }>;
   receipts?: Array<{ userId: string; status: 'SENT' | 'DELIVERED' | 'READ'; deliveredAt?: string | null; readAt?: string | null }>;
+  /** One reaction per person. Absent when the server did not load reactions for this event. */
+  reactions?: Array<{ userId: string; emoji: string }>;
 };
 
 export type SallamMessageSync = {
   messages: SallamMessage[];
   hasMore: boolean;
   nextCursor: string | null;
+  /** Every current reaction in the conversation (newest 500). */
+  reactionUpdates?: Array<{ messageId: string; userId: string; emoji: string }>;
   receiptUpdates?: Array<{ messageId: string; receipts: Array<{ userId: string; status: 'SENT' | 'DELIVERED' | 'READ'; deliveredAt?: string | null; readAt?: string | null }> }>;
 };
 
@@ -312,6 +316,16 @@ export function deleteSallamMessage(messageId: string): Promise<{
   id: string; conversationId: string; senderId: string; deletedAt: string;
 }> {
   return request(`/api/v1/messages/${encodeURIComponent(messageId)}`, {}, requireAccessToken(), 'DELETE');
+}
+
+/** Sets my one reaction on a message; `null` removes it. */
+export function setSallamReaction(messageId: string, emoji: string | null): Promise<{ id: string; conversationId: string; userId: string; emoji: string | null }> {
+  return request(`/api/v1/messages/${encodeURIComponent(messageId)}/reaction`, { emoji }, requireAccessToken());
+}
+
+/** "Delete for me": the message disappears only from my account. */
+export function hideSallamMessage(messageId: string): Promise<{ id: string; conversationId: string; hidden: boolean }> {
+  return request(`/api/v1/messages/${encodeURIComponent(messageId)}/hide`, {}, requireAccessToken());
 }
 
 export function markSallamConversationRead(conversationId: string): Promise<{

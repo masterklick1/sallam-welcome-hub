@@ -9,6 +9,7 @@ describe("ChatService receipt synchronization", () => {
       conversationMember: { findFirst: vi.fn().mockResolvedValue({ id: "membership", role: "MEMBER" }) },
       messageReceipt: { updateMany },
       message: { findMany: vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce(outgoing) },
+      messageReaction: { findMany: vi.fn().mockResolvedValue([]) },
     };
     const service = new ChatService(db as never, "current-user");
     const result = await service.syncMessages("conversation-id");
@@ -209,9 +210,13 @@ describe("ChatService cursor synchronization", () => {
       conversationMember: { findFirst: vi.fn().mockResolvedValue({ id: "membership" }) },
       messageReceipt: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
       message: { findMany },
+      messageReaction: { findMany: vi.fn().mockResolvedValue([{ messageId: first.id, userId: "peer", emoji: "🔥" }]) },
     } as never, "current-user");
 
     const result = await service.syncMessages("conversation-id");
+
+    // Messages this person deleted "for me" never come back.
+    expect(findMany.mock.calls[0]![0].where).toMatchObject({ hiddenFor: { none: { userId: "current-user" } } });
 
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -219,6 +224,7 @@ describe("ChatService cursor synchronization", () => {
     }));
     expect(result).toEqual({
       messages: [{ ...first, replyTo: null, attachments: [] }, { ...second, replyTo: null, attachments: [] }],
+      reactionUpdates: [{ messageId: first.id, userId: "peer", emoji: "🔥" }],
       receiptUpdates: [],
       hasMore: false,
       nextCursor: "2026-12-15T10:00:00.000Z~00000000-0000-4000-8000-000000000002",

@@ -187,6 +187,7 @@ const rows = {
   'err.signInToChat': ['Войдите в аккаунт, чтобы начать чат.', 'Sign in to start a chat.', 'Chat boshlash uchun hisobga kiring.', 'Чат бастау үшін аккаунтқа кіріңіз.', 'Барои оғози чат ба ҳисоб ворид шавед.'],
   'err.chatLoad': ['Не удалось открыть новый чат.', "Couldn't open the new chat.", 'Yangi chatni ochib boʻlmadi.', 'Жаңа чатты ашу мүмкін болмады.', 'Чати нав кушода нашуд.'],
   'err.accountNotCreated': ['Email подтверждён, но аккаунт не создан. Попробуйте ещё раз.', "Your email is confirmed, but the account wasn't created. Please try again.", 'Email tasdiqlandi, lekin hisob yaratilmadi. Qayta urinib koʻring.', 'Email расталды, бірақ аккаунт жасалмады. Қайталап көріңіз.', 'Email тасдиқ шуд, вале ҳисоб сохта нашуд. Боз кӯшиш кунед.'],
+  'chat.deleteForMe': ['Удалить у меня', 'Delete for me', 'Faqat menda oʻchirish', 'Тек менде жою', 'Танҳо барои ман нест кардан'],
   'chat.deleteForAll': ['Удалить у всех', 'Delete for everyone', 'Hammadan oʻchirish', 'Барлығынан жою', 'Нест кардан барои ҳама'],
   'voice.record': ['Записать голосовое', 'Record a voice message', 'Ovozli xabar yozish', 'Дауыстық хабар жазу', 'Сабти паёми овозӣ'],
   'voice.hold': ['Отпустите — отправить, влево — отмена', 'Release to send, slide left to cancel', 'Qoʻyib yuboring — joʻnatish, chapga — bekor qilish', 'Жіберу үшін босатыңыз, солға — болдырмау', 'Раҳо кунед — фиристодан, ба чап — бекор'],

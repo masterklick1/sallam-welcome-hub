@@ -84,4 +84,69 @@ describe("MessageMutationService", () => {
       .rejects.toMatchObject({ status: 422, code: "VALIDATION_FAILED" });
     expect(findFirst).not.toHaveBeenCalled();
   });
+
+  it("lets any member set one reaction and replaces the earlier one", async () => {
+    const upsert = vi.fn().mockResolvedValue({});
+    const db = {
+      message: { findFirst: vi.fn().mockResolvedValue({ id: ownedMessage.id, conversationId: ownedMessage.conversationId, deletedAt: null }) },
+      messageReaction: { upsert, deleteMany: vi.fn() },
+    };
+    const service = new MessageMutationService(db as never, "reader-id");
+
+    await expect(service.setReaction(ownedMessage.id, { emoji: "🔥" })).resolves.toEqual({
+      id: ownedMessage.id, conversationId: ownedMessage.conversationId, userId: "reader-id", emoji: "🔥",
+    });
+    expect(upsert).toHaveBeenCalledWith({
+      where: { messageId_userId: { messageId: ownedMessage.id, userId: "reader-id" } },
+      create: { messageId: ownedMessage.id, userId: "reader-id", emoji: "🔥" },
+      update: { emoji: "🔥" },
+    });
+    expect(db.message.findFirst.mock.calls[0]![0].where).toEqual({
+      id: ownedMessage.id,
+      conversation: { members: { some: { userId: "reader-id", leftAt: null } } },
+    });
+  });
+
+  it("removes the reaction when emoji is null", async () => {
+    const deleteMany = vi.fn().mockResolvedValue({ count: 1 });
+    const db = {
+      message: { findFirst: vi.fn().mockResolvedValue({ id: ownedMessage.id, conversationId: ownedMessage.conversationId, deletedAt: null }) },
+      messageReaction: { upsert: vi.fn(), deleteMany },
+    };
+    const service = new MessageMutationService(db as never, "reader-id");
+
+    await service.setReaction(ownedMessage.id, { emoji: null });
+    expect(deleteMany).toHaveBeenCalledWith({ where: { messageId: ownedMessage.id, userId: "reader-id" } });
+    expect(db.messageReaction.upsert).not.toHaveBeenCalled();
+  });
+
+  it("rejects reactions outside the allowed set, on deleted messages and from non-members", async () => {
+    const findFirst = vi.fn().mockResolvedValue({ id: ownedMessage.id, conversationId: ownedMessage.conversationId, deletedAt: new Date() });
+    const service = new MessageMutationService({ message: { findFirst }, messageReaction: { upsert: vi.fn() } } as never, "reader-id");
+
+    await expect(service.setReaction(ownedMessage.id, { emoji: "💩" })).rejects.toMatchObject({ status: 422 });
+    await expect(service.setReaction(ownedMessage.id, { emoji: "👍" })).rejects.toMatchObject({ status: 404 });
+    findFirst.mockResolvedValue(null);
+    await expect(service.setReaction(ownedMessage.id, { emoji: "👍" })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("hides a message only for the person who asked and leaves the message itself alone", async () => {
+    const upsert = vi.fn().mockResolvedValue({});
+    const updateMany = vi.fn();
+    const db = {
+      message: { findFirst: vi.fn().mockResolvedValue({ id: ownedMessage.id, conversationId: ownedMessage.conversationId, deletedAt: null }), updateMany },
+      messageHidden: { upsert },
+    };
+    const service = new MessageMutationService(db as never, "reader-id");
+
+    await expect(service.hideMessage(ownedMessage.id)).resolves.toEqual({
+      id: ownedMessage.id, conversationId: ownedMessage.conversationId, hidden: true,
+    });
+    expect(upsert).toHaveBeenCalledWith({
+      where: { messageId_userId: { messageId: ownedMessage.id, userId: "reader-id" } },
+      create: { messageId: ownedMessage.id, userId: "reader-id" },
+      update: {},
+    });
+    expect(updateMany).not.toHaveBeenCalled();
+  });
 });

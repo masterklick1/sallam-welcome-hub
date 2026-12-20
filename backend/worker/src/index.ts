@@ -264,6 +264,11 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
         // Only the people whose messages were read need the update.
         realtimeRecipients = [...new Set(readResult.receiptUpdates.map((item) => item.senderId))];
       }
+    } else if (/^\/api\/v1\/messages\/[0-9a-f-]{36}\/reaction$/i.test(path) && request.method === "POST") {
+      data = await messageMutations.setReaction(path.split("/")[4], await readJsonBody(request));
+      changedMessageId = path.split("/")[4]!;
+    } else if (/^\/api\/v1\/messages\/[0-9a-f-]{36}\/hide$/i.test(path) && request.method === "POST") {
+      data = await messageMutations.hideMessage(path.split("/")[4]);
     } else if (/^\/api\/v1\/messages\/[0-9a-f-]{36}$/i.test(path) && request.method === "PATCH") {
       data = await messageMutations.editMessage(path.split("/").pop(), await readJsonBody(request));
       changedMessageId = path.split("/").pop()!;
@@ -294,7 +299,9 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
         : null;
       if (changed && typeof conversationId === "string") {
         realtimePayload = { event: "message_updated", conversationId, message: changed };
-        realtimeRecipients = [...receiptsOf(changed).map((receipt) => receipt.userId), session.userId];
+        // Receipts name everyone but the sender; a reaction by a recipient must reach the sender too.
+        const senderId = typeof changed.senderId === "string" ? [changed.senderId] : [];
+        realtimeRecipients = [...new Set([...receiptsOf(changed).map((receipt) => receipt.userId), ...senderId, session.userId])];
       }
     }
     if (createdMessage) {
@@ -511,6 +518,7 @@ export default {
         /^\/api\/v1\/media\/upload\/[0-9a-f-]{36}$/i.test(url.pathname) ||
         /^\/api\/v1\/media\/[0-9a-f-]{36}$/i.test(url.pathname) ||
         /^\/api\/v1\/messages\/[0-9a-f-]{36}\/attachments$/i.test(url.pathname) ||
+        /^\/api\/v1\/messages\/[0-9a-f-]{36}\/(reaction|hide)$/i.test(url.pathname) ||
         /^\/api\/v1\/messages\/[0-9a-f-]{36}$/i.test(url.pathname) ||
         url.pathname === "/api/v1/receipts/read" ||
         /^\/api\/v1\/conversations\/[0-9a-f-]{36}\/(messages|sync|typing)$/i.test(url.pathname)
