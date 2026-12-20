@@ -17,6 +17,10 @@ export type SallamUser = {
   online?: boolean;
   lastSeenAt?: string | null;
   typing?: boolean;
+  /** The person does not show when they are online (their choice or a block). */
+  presenceHidden?: boolean;
+  /** I blocked this person. */
+  blockedByMe?: boolean;
 };
 
 export type SallamContact = SallamUser & {
@@ -34,6 +38,8 @@ export type SallamMessage = {
   createdAt: string;
   editedAt?: string | null;
   deletedAt?: string | null;
+  /** Disappearing message: the moment it stops being shown. */
+  expiresAt?: string | null;
   sender: SallamUser;
   replyTo?: {
     id: string;
@@ -69,6 +75,8 @@ export type SallamConversation = {
   avatarKey?: string | null;
   createdAt: string;
   lastMessageAt?: string | null;
+  /** Lifetime of new messages in seconds; null or absent keeps them forever. */
+  disappearAfterSeconds?: number | null;
   members: SallamUser[];
   lastMessage: Pick<SallamMessage, 'id' | 'senderId' | 'kind' | 'text' | 'createdAt'> | null;
 };
@@ -217,6 +225,8 @@ export function loginWithSallam(identifier: string, password: string): Promise<A
   return request('/api/v1/auth/login', {
     identifier,
     password,
+    // The "new sign-in" email is written in the language chosen in the app.
+    locale: localStorage.getItem('sallam-language') || document.documentElement.lang || 'ru',
     device: {
       platform: 'WEB',
       installationId: installationId(),
@@ -342,6 +352,44 @@ export function getMySallamProfile(): Promise<SallamUser> {
 
 export function updateMySallamProfile(input: { displayName?: string; bio?: string | null }): Promise<SallamUser> {
   return request('/api/v1/users/me', input, requireAccessToken(), 'PATCH');
+}
+
+export type SallamAudience = 'EVERYONE' | 'CONTACTS' | 'NOBODY';
+export type SallamPrivacy = { showOnlineTo: SallamAudience; messagesFrom: SallamAudience };
+export type SallamBlockedUser = Pick<SallamUser, 'id' | 'username' | 'displayName' | 'sallamGoNumber'> & { blockedAt: string };
+
+export function getSallamPrivacy(): Promise<SallamPrivacy> {
+  return get('/api/v1/privacy', requireAccessToken());
+}
+
+export function updateSallamPrivacy(input: Partial<SallamPrivacy>): Promise<SallamPrivacy> {
+  return request('/api/v1/privacy', input, requireAccessToken(), 'PATCH');
+}
+
+export function listSallamBlocked(): Promise<SallamBlockedUser[]> {
+  return get('/api/v1/blocks', requireAccessToken());
+}
+
+export function blockSallamUser(userId: string): Promise<{ userId: string; blocked: boolean }> {
+  return request('/api/v1/blocks', { userId }, requireAccessToken());
+}
+
+export function unblockSallamUser(userId: string): Promise<{ userId: string; blocked: boolean }> {
+  return request(`/api/v1/blocks/${encodeURIComponent(userId)}`, {}, requireAccessToken(), 'DELETE');
+}
+
+/** How long new messages in a chat live: 86400 (24 hours), 604800 (7 days) or null (forever). */
+export function setSallamDisappearing(conversationId: string, disappearAfterSeconds: number | null): Promise<{ conversationId: string; disappearAfterSeconds: number | null }> {
+  return request(`/api/v1/conversations/${encodeURIComponent(conversationId)}`, { disappearAfterSeconds }, requireAccessToken(), 'PATCH');
+}
+
+export function changeSallamPassword(currentPassword: string, newPassword: string): Promise<{ passwordUpdated: boolean; revokedSessions: number }> {
+  return request('/api/v1/auth/password', { currentPassword, newPassword }, requireAccessToken());
+}
+
+/** Signs the account out on every device except this one. */
+export function revokeOtherSallamSessions(): Promise<{ revokedSessions: number }> {
+  return request('/api/v1/devices/revoke-others', {}, requireAccessToken());
 }
 
 export function requestPasswordReset(email: string): Promise<{ accepted: boolean; message: string; challengeId: string }> {

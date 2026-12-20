@@ -278,7 +278,8 @@ export class ChatService {
     // duplicate DIRECT conversations without requiring a destructive data migration.
     const pairKey = [this.userId, targetUserId].sort().join(":");
     return this.db.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${pairKey}, 0))`;
+      // The lock function returns "void", which the database driver cannot read back; cast it to text.
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${pairKey}, 0))::text AS locked`;
       const existing = await tx.conversation.findFirst({
         where: { type: "DIRECT", AND: [
           { members: { some: { userId: this.userId, leftAt: null } } },
