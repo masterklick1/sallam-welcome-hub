@@ -226,7 +226,7 @@ export function loginWithSallam(identifier: string, password: string): Promise<A
     identifier,
     password,
     // The "new sign-in" email is written in the language chosen in the app.
-    locale: localStorage.getItem('sallam-language') || document.documentElement.lang || 'ru',
+    locale: document.documentElement.lang || 'ru',
     device: {
       platform: 'WEB',
       installationId: installationId(),

@@ -13,15 +13,17 @@
 
 # SALLAM GO: approved plan (2026-12-20), one stage at a time, owner confirms each
 - [x] Stage 1. Finish translation.
-- [ ] Database changes apply automatically on deploy: script rehearsed on a copy with data (tables added, data unchanged). First real run waits on the owner fixing the GitHub secret SALLAM_DATABASE_URL (run 46 failed: value is not a postgres:// address); then confirm the run is green.
-- [ ] Stage 2. Live chat.
-  - [x] Instant typing and online over the socket.
-  - [x] Voice messages (hold or tap to record, waveform, 1x/1.5x/2x).
-  - [x] Swipe right to reply; message menu in real chats (reply, edit own text, delete own for everyone).
-  - [x] Reactions seen by both sides (built and checked with a stand-in server; live once the deploy passes).
-  - [x] Delete "for me" (same).
-  - [ ] Check reactions and "delete for me" on the live server after the first green deploy.
-- [ ] Stage 3. Privacy and protection: who sees online, who can write first, block list, end all other sessions, PIN lock, disappearing messages, new-device email.
+- [x] Database changes apply automatically on deploy (run 48 green: tables added, 3 users / 92 messages / 9 chats unchanged).
+- [x] Stage 2. Live chat: typing/online, voice, swipe reply, menu, reactions, delete for me.
+- [ ] Stage 3. Privacy and protection.
+  - [x] Server (tested, 117 tests + rehearsal on a real Postgres copy): who sees online (everyone/contacts/nobody), who can write first, block list, end all other sessions, change password, new-device email in 5 languages, disappearing messages (24 h / 7 d) with timed erasing, migration 20261221000100 (adds columns only).
+  - [x] Client groundwork: texts in 5 languages and API calls in `sallam/src/lib/sallam-api.ts`.
+  - [ ] Confirm the deploy run for this commit is green (migration + Worker).
+  - [ ] Settings → Privacy screen: replace the three local-only switches with the real choices and the block list.
+  - [ ] Settings → Security: real "change password" (changeSallamPassword), remove the fake 2FA switch; "Save profile" through updateMySallamProfile.
+  - [ ] Settings → Devices: "End all other sessions" button.
+  - [ ] Chat: menu with block/unblock and disappearing timer; "last seen recently" when hidden; hide expired messages on the device; handle `conversation_updated`.
+  - [ ] Passcode lock (4 digits, lock on hide / 1 / 5 minutes) — device only.
+  - [ ] "Who can add me to groups" waits for group chats on the server.
 - [ ] Stage 4. What makes SALLAM GO different: secret end-to-end chats, hidden chats, one-tap translation, no-forward chats (agree each item first).
 - [ ] Stage 5. Comfort: browser notifications, install as app, folders/archive/mute, search inside a chat.
-- [ ] Known gap: "Save profile" and "Change password" in Settings still call the disabled old service; connect them to the SALLAM API (stage 3).
