@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Copy, Link2, Plus, RefreshCcw, Users, X } from 'lucide-react'
 import { useChatStore } from '@/store/chatStore'
+import { useT } from '@/lib/i18n'
 
 const PRESET_ICONS = ['👥', '💼', '🚀', '❤️', '🎯', '🔥', '📌', '🕊️']
 
@@ -18,6 +19,7 @@ export default function GroupSettingsModal() {
     regenerateGroupInviteLink,
   } = useChatStore()
 
+  const t = useT()
   const [copied, setCopied] = useState(false)
   const [groupName, setGroupName] = useState('')
   const [groupDescription, setGroupDescription] = useState('')
@@ -83,7 +85,7 @@ export default function GroupSettingsModal() {
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200/60 dark:border-gray-700/40">
-          <h3 className="text-[17px] font-semibold text-gray-900 dark:text-gray-100">Настройки группы</h3>
+          <h3 className="text-[17px] font-semibold text-gray-900 dark:text-gray-100">{t('group.settings')}</h3>
           <button
             onClick={closeGroupSettingsModal}
             className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
@@ -94,31 +96,31 @@ export default function GroupSettingsModal() {
 
         <div className="px-5 py-4 space-y-5">
           <div className="space-y-2.5">
-            <p className="text-[13px] font-medium text-gray-600 dark:text-gray-300">Профиль группы</p>
+            <p className="text-[13px] font-medium text-gray-600 dark:text-gray-300">{t('group.profile')}</p>
             <input
               type="text"
               value={groupName}
               onChange={(event) => setGroupName(event.target.value)}
-              placeholder="Название группы"
+              placeholder={t('group.name')}
               className="w-full h-11 rounded-xl px-3 bg-gray-50 dark:bg-surface-variant-dark border border-gray-200/60 dark:border-gray-700/40 text-sm text-gray-800 dark:text-gray-100"
             />
             <input
               type="text"
               value={groupDescription}
               onChange={(event) => setGroupDescription(event.target.value)}
-              placeholder="Описание группы"
+              placeholder={t('group.description')}
               className="w-full h-11 rounded-xl px-3 bg-gray-50 dark:bg-surface-variant-dark border border-gray-200/60 dark:border-gray-700/40 text-sm text-gray-800 dark:text-gray-100"
             />
             <button
               onClick={handleSaveProfile}
               className="h-10 px-4 rounded-xl bg-brand text-white text-sm font-medium"
             >
-              Сохранить профиль
+              {t('profile.save')}
             </button>
           </div>
 
           <div>
-            <p className="text-[13px] font-medium text-gray-600 dark:text-gray-300 mb-2">Иконка группы</p>
+            <p className="text-[13px] font-medium text-gray-600 dark:text-gray-300 mb-2">{t('group.icon')}</p>
             <div className="flex items-center gap-2 flex-wrap">
               {PRESET_ICONS.map((icon) => (
                 <button
@@ -137,7 +139,7 @@ export default function GroupSettingsModal() {
           </div>
 
           <div>
-            <p className="text-[13px] font-medium text-gray-600 dark:text-gray-300 mb-2">Тип группы</p>
+            <p className="text-[13px] font-medium text-gray-600 dark:text-gray-300 mb-2">{t('group.type')}</p>
             <div className="grid grid-cols-2 gap-2">
               <button
                 onClick={() => updateGroupSettings(group.id, { groupType: 'public' })}
@@ -147,7 +149,7 @@ export default function GroupSettingsModal() {
                     : 'bg-gray-100 dark:bg-surface-variant-dark text-gray-700 dark:text-gray-300'
                 }`}
               >
-                Публичная
+                {t('group.public')}
               </button>
               <button
                 onClick={() => updateGroupSettings(group.id, { groupType: 'private' })}
@@ -157,7 +159,7 @@ export default function GroupSettingsModal() {
                     : 'bg-gray-100 dark:bg-surface-variant-dark text-gray-700 dark:text-gray-300'
                 }`}
               >
-                Приватная
+                {t('group.private')}
               </button>
             </div>
           </div>
@@ -166,7 +168,7 @@ export default function GroupSettingsModal() {
             <div className="flex items-center gap-2 mb-2">
               <Users size={14} className="text-gray-500" />
               <p className="text-[13px] font-medium text-gray-600 dark:text-gray-300">
-                Участники ({settings.members.length})
+                {t('group.members', { n: settings.members.length })}
               </p>
             </div>
             <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
@@ -180,7 +182,7 @@ export default function GroupSettingsModal() {
                     <button
                       onClick={() => removeGroupMember(group.id, member.id)}
                       className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-red-100 dark:hover:bg-red-900/30 text-red-600 dark:text-red-300"
-                      title="Удалить участника"
+                      title={t('group.removeMember')}
                     >
                       <X size={14} />
                     </button>
@@ -192,19 +194,19 @@ export default function GroupSettingsModal() {
 
           <div>
             <p className="text-[13px] font-medium text-gray-600 dark:text-gray-300 mb-2">
-              Добавить участников
+              {t('group.addMembers')}
             </p>
             <input
               type="text"
               value={memberSearch}
               onChange={(event) => setMemberSearch(event.target.value)}
-              placeholder="Поиск по имени, логину, телефону"
+              placeholder={t('group.memberSearch')}
               className="w-full h-10 rounded-xl px-3 mb-2.5 bg-gray-50 dark:bg-surface-variant-dark border border-gray-200/60 dark:border-gray-700/40 text-sm text-gray-800 dark:text-gray-100"
             />
             <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
               {availableUsers.length === 0 && (
                 <div className="px-3 py-2 rounded-lg bg-gray-50 dark:bg-surface-variant-dark text-sm text-gray-500 dark:text-gray-400">
-                  Нет пользователей для добавления
+                  {t('group.noUsers')}
                 </div>
               )}
               {availableUsers.map((user) => (
@@ -219,7 +221,7 @@ export default function GroupSettingsModal() {
                   <button
                     onClick={() => addGroupMember(group.id, user.id)}
                     className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-brand/15 text-brand"
-                    title="Добавить участника"
+                    title={t('group.addMember')}
                   >
                     <Plus size={14} />
                   </button>
@@ -231,7 +233,7 @@ export default function GroupSettingsModal() {
           <div>
             <div className="flex items-center gap-2 mb-2">
               <Link2 size={14} className="text-gray-500" />
-              <p className="text-[13px] font-medium text-gray-600 dark:text-gray-300">Пригласительная ссылка</p>
+              <p className="text-[13px] font-medium text-gray-600 dark:text-gray-300">{t('group.invite')}</p>
             </div>
             <div className="flex items-center gap-2">
               <input
@@ -243,19 +245,19 @@ export default function GroupSettingsModal() {
               <button
                 onClick={handleCopy}
                 className="h-11 px-3 rounded-xl bg-gray-100 dark:bg-surface-variant-dark text-gray-700 dark:text-gray-200"
-                title="Копировать"
+                title={t('common.copy')}
               >
                 <Copy size={16} />
               </button>
               <button
                 onClick={() => regenerateGroupInviteLink(group.id)}
                 className="h-11 px-3 rounded-xl bg-gray-100 dark:bg-surface-variant-dark text-gray-700 dark:text-gray-200"
-                title="Обновить ссылку"
+                title={t('group.refreshLink')}
               >
                 <RefreshCcw size={16} />
               </button>
             </div>
-            {copied && <p className="text-xs text-brand mt-1.5">Ссылка скопирована</p>}
+            {copied && <p className="text-xs text-brand mt-1.5">{t('group.copied')}</p>}
           </div>
         </div>
       </div>

@@ -101,7 +101,7 @@ function ChatItem({ chat, isActive, onClick }: ChatItemProps) {
                 : 'text-gray-500 dark:text-gray-400',
             )}
           >
-            {chat.sallamGoNumber || messagePreview}
+            {messagePreview || chat.sallamGoNumber}
           </p>
 
           <div className="flex items-center gap-1.5 flex-shrink-0">

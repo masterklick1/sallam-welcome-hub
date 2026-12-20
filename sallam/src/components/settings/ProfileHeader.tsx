@@ -1,9 +1,11 @@
 import { Camera } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
+import { useT } from '@/lib/i18n'
 
 export default function ProfileHeader() {
+  const t = useT()
   const { displayName, username, sallamGoNumber, avatar, userId } = useAuthStore()
-  const name = displayName || 'Пользователь'
+  const name = displayName || t('common.user')
   const initials = name.split(' ').map((w) => w[0]).join('').toUpperCase().slice(0, 2)
 
   return (
@@ -16,7 +18,7 @@ export default function ProfileHeader() {
             {initials}
           </div>
         )}
-        <button className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-white dark:bg-surface-dark border-2 border-brand flex items-center justify-center shadow-md" aria-label="Изменить фото профиля">
+        <button className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-white dark:bg-surface-dark border-2 border-brand flex items-center justify-center shadow-md" aria-label={t('profile.changePhoto')}>
           <Camera size={14} className="text-brand" />
         </button>
       </div>
@@ -24,7 +26,7 @@ export default function ProfileHeader() {
       {username && <p className="text-sm text-brand mt-1">@{username}</p>}
       {sallamGoNumber && (
         <div className="mt-3 rounded-xl border border-brand/20 bg-brand/5 px-4 py-2 text-center">
-          <p className="text-[11px] uppercase tracking-wider text-gray-400">Ваш номер SALLAM-GO</p>
+          <p className="text-[11px] uppercase tracking-wider text-gray-400">{t('profile.yourNumber')}</p>
           <p className="mt-0.5 text-base font-semibold tracking-wide text-gray-800 dark:text-gray-100">{sallamGoNumber}</p>
         </div>
       )}

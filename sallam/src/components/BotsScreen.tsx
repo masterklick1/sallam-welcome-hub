@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Bot, KeyRound, Plus, RefreshCw, Save, Send, ShieldOff, Trash2, Webhook } from 'lucide-react'
 import { useChatStore } from '@/store/chatStore'
 import { useAuthStore } from '@/store/auth'
+import { t as translateNow, useT } from '@/lib/i18n'
 import {
   createBot,
   createTestUpdate,
@@ -16,9 +17,9 @@ import {
 } from '@/lib/bot-api'
 
 function provisionStatusLabel(status?: BotRecord['provision_status']): string {
-  if (status === 'ready') return 'Готов'
-  if (status === 'failed') return 'Ошибка'
-  return 'Подготовка'
+  if (status === 'ready') return translateNow('bots.status.ready')
+  if (status === 'failed') return translateNow('bots.status.failed')
+  return translateNow('bots.status.pending')
 }
 
 function provisionStatusClasses(status?: BotRecord['provision_status']): string {
@@ -32,6 +33,7 @@ interface BotsScreenProps {
 }
 
 export default function BotsScreen({ embedded = false }: BotsScreenProps) {
+  const t = useT()
   const { goBack } = useChatStore()
   const { userId } = useAuthStore()
   const [bots, setBots] = useState<BotRecord[]>([])
@@ -105,7 +107,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
       setSelectedBotId((prev) => prev ?? data[0]?.id ?? null)
     } catch (err) {
       if (!silent) {
-        setError(err instanceof Error ? err.message : 'Не удалось загрузить ботов')
+        setError(err instanceof Error ? err.message : t('bots.err.load'))
       }
     } finally {
       if (!silent) {
@@ -131,7 +133,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
       setNewUsername('')
       setNewAbout('')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось создать бота')
+      setError(err instanceof Error ? err.message : t('bots.err.create'))
     }
   }
 
@@ -146,7 +148,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
       })
       setBots((prev) => prev.map((bot) => (bot.id === updated.id ? updated : bot)))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось сохранить изменения')
+      setError(err instanceof Error ? err.message : t('bots.err.save'))
     }
   }
 
@@ -158,7 +160,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
       setBots((prev) => prev.map((bot) => (bot.id === data.bot.id ? data.bot : bot)))
       setTokenPreview(data.api_token)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось сгенерировать новый ключ')
+      setError(err instanceof Error ? err.message : t('bots.err.newKey'))
     }
   }
 
@@ -170,7 +172,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
       setBots((prev) => prev.map((bot) => (bot.id === data.id ? data : bot)))
       setTokenPreview(null)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось отозвать ключ')
+      setError(err instanceof Error ? err.message : t('bots.err.revokeKey'))
     }
   }
 
@@ -185,7 +187,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
       setBots((prev) => prev.map((bot) => (bot.id === updated.id ? updated : bot)))
       setWebhookSecret('')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось сохранить webhook')
+      setError(err instanceof Error ? err.message : t('bots.err.saveWebhook'))
     }
   }
 
@@ -198,13 +200,13 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
       setWebhookUrl('')
       setWebhookSecret('')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось удалить webhook')
+      setError(err instanceof Error ? err.message : t('bots.err.deleteWebhook'))
     }
   }
 
   async function handleDeleteBot() {
     if (!userId || !selectedBot) return
-    if (!window.confirm(`Удалить бота "${selectedBot.display_name}"?`)) return
+    if (!window.confirm(t('bots.deleteConfirm', { name: selectedBot.display_name }))) return
     setError(null)
     setTokenPreview(null)
     try {
@@ -213,7 +215,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
       setBots(nextBots)
       setSelectedBotId((prev) => (prev === selectedBot.id ? (nextBots[0]?.id ?? null) : prev))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось удалить бота')
+      setError(err instanceof Error ? err.message : t('bots.err.delete'))
     }
   }
 
@@ -228,7 +230,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
       })
       await reloadBots(userId)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось создать тестовый апдейт')
+      setError(err instanceof Error ? err.message : t('bots.err.test'))
     }
   }
 
@@ -242,30 +244,30 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
           >
             <ArrowLeft size={22} className="text-gray-700 dark:text-gray-300" />
           </button>
-          <h1 className="text-[20px] font-bold text-gray-900 dark:text-gray-100">Чат-боты</h1>
+          <h1 className="text-[20px] font-bold text-gray-900 dark:text-gray-100">{t('settings.bots')}</h1>
         </header>
       )}
 
       <div className={embedded ? 'p-4 space-y-5' : 'flex-1 overflow-y-auto overscroll-contain p-4 space-y-5'}>
         <section className="glass dark:glass-dark rounded-2xl p-4">
-          <h2 className="text-sm font-semibold text-gray-800 dark:text-gray-100 mb-3">Создать бота</h2>
+          <h2 className="text-sm font-semibold text-gray-800 dark:text-gray-100 mb-3">{t('bots.create')}</h2>
           <div className="grid gap-2">
             <input
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder="Название"
+              placeholder={t('bots.name')}
               className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm"
             />
             <input
               value={newUsername}
               onChange={(e) => setNewUsername(e.target.value.toLowerCase())}
-              placeholder="Логин (например: support_bot)"
+              placeholder={t('bots.login')}
               className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm"
             />
             <textarea
               value={newAbout}
               onChange={(e) => setNewAbout(e.target.value)}
-              placeholder="Описание (опционально)"
+              placeholder={t('bots.about')}
               rows={2}
               className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm resize-none"
             />
@@ -274,26 +276,26 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
               className="mt-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-brand text-white font-medium hover:bg-brand/90 transition"
             >
               <Plus size={16} />
-              Создать
+              {t('common.create')}
             </button>
           </div>
         </section>
 
         <section className="glass dark:glass-dark rounded-2xl p-4">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-semibold text-gray-800 dark:text-gray-100">Мои боты</h2>
+            <h2 className="text-sm font-semibold text-gray-800 dark:text-gray-100">{t('bots.mine')}</h2>
             <button
               onClick={() => userId && void reloadBots(userId)}
               className="inline-flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 hover:text-brand transition"
             >
               <RefreshCw size={13} />
-              Обновить
+              {t('common.refresh')}
             </button>
           </div>
           {isLoading ? (
-            <div className="text-sm text-gray-500">Загрузка...</div>
+            <div className="text-sm text-gray-500">{t('common.loading')}</div>
           ) : bots.length === 0 ? (
-            <div className="text-sm text-gray-500">Ботов пока нет</div>
+            <div className="text-sm text-gray-500">{t('bots.empty')}</div>
           ) : (
             <div className="space-y-2">
               {bots.map((bot) => (
@@ -322,7 +324,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
 
         {selectedBot && (
           <section className="glass dark:glass-dark rounded-2xl p-4 space-y-4">
-            <h2 className="text-sm font-semibold text-gray-800 dark:text-gray-100">Управление ботом</h2>
+            <h2 className="text-sm font-semibold text-gray-800 dark:text-gray-100">{t('bots.manage')}</h2>
             <input
               value={editName}
               onChange={(e) => setEditName(e.target.value)}
@@ -345,28 +347,28 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-brand text-white text-sm"
               >
                 <Save size={14} />
-                Сохранить
+                {t('common.save')}
               </button>
               <button
                 onClick={() => void handleRegenerateToken()}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500 text-white text-sm"
               >
                 <KeyRound size={14} />
-                Новый API ключ
+                {t('bots.newKey')}
               </button>
               <button
                 onClick={() => void handleRevokeToken()}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-500 text-white text-sm"
               >
                 <ShieldOff size={14} />
-                Отозвать ключ
+                {t('bots.revokeKey')}
               </button>
               <button
                 onClick={() => void handleDeleteBot()}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-700 text-white text-sm"
               >
                 <Trash2 size={14} />
-                Удалить бота
+                {t('bots.delete')}
               </button>
             </div>
             <div className="rounded-xl border border-white/40 dark:border-white/10 p-3 space-y-1 text-xs text-gray-600 dark:text-gray-300">
@@ -377,8 +379,8 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
                 </span>
               </div>
               <div>Tinode topic: {selectedBot.tinode_topic || '—'}</div>
-              {selectedBot.provision_status === 'pending' ? <div>Идёт автообновление статуса…</div> : null}
-              {selectedBot.provision_error ? <div>Ошибка: {selectedBot.provision_error}</div> : null}
+              {selectedBot.provision_status === 'pending' ? <div>{t('bots.autoRefresh')}</div> : null}
+              {selectedBot.provision_error ? <div>{t('bots.error', { text: selectedBot.provision_error })}</div> : null}
             </div>
             <div className="rounded-xl border border-white/40 dark:border-white/10 p-3 space-y-2">
               <div className="text-xs font-semibold text-gray-700 dark:text-gray-200 uppercase tracking-wide">Webhook</div>
@@ -391,7 +393,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
               <input
                 value={webhookSecret}
                 onChange={(e) => setWebhookSecret(e.target.value)}
-                placeholder="Secret (для подписи X-Bot-Signature)"
+                placeholder={t('bots.secret')}
                 className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm w-full"
               />
               <div className="flex flex-wrap gap-2">
@@ -400,14 +402,14 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 text-white text-sm"
                 >
                   <Webhook size={14} />
-                  Сохранить webhook
+                  {t('bots.saveWebhook')}
                 </button>
                 <button
                   onClick={() => void handleDeleteWebhook()}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-500 text-white text-sm"
                 >
                   <ShieldOff size={14} />
-                  Удалить webhook
+                  {t('bots.deleteWebhook')}
                 </button>
                 <button
                   onClick={() => void handleTestUpdate()}
@@ -415,7 +417,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 text-white text-sm disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <Send size={14} />
-                  Тестовый апдейт
+                  {t('bots.test')}
                 </button>
               </div>
               <div className="text-xs text-gray-500 dark:text-gray-400 space-y-1">
@@ -429,7 +431,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
 
         {tokenPreview && (
           <section className="glass dark:glass-dark rounded-2xl p-4">
-            <h2 className="text-sm font-semibold text-gray-800 dark:text-gray-100 mb-2">API ключ (показывается один раз)</h2>
+            <h2 className="text-sm font-semibold text-gray-800 dark:text-gray-100 mb-2">{t('bots.keyOnce')}</h2>
             <code className="block text-xs break-all bg-black/80 text-emerald-300 p-3 rounded-xl">{tokenPreview}</code>
           </section>
         )}

@@ -1,4 +1,5 @@
 ﻿import { create } from 'zustand'
+import { t } from '@/lib/i18n'
 import type { Chat, Message, Reaction, StickerPack } from '@/types'
 import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createImageDrafty, uploadFile, getFileUrl } from '@/lib/tinode-client'
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
@@ -178,7 +179,7 @@ function cacheUserDisplayName(userId?: string, name?: string) {
 
 function resolveSenderName(senderId: string, myUserId: string): string {
   if (!senderId || senderId === myUserId || senderId === CURRENT_USER_ID) {
-    return 'Р’С‹'
+    return t('common.you')
   }
   return userDisplayNameCache.get(senderId) || senderId
 }
@@ -266,7 +267,7 @@ function contactToChat(cont: TinodeContact): Chat {
 function botToSearchChat(bot: BotRecord, existingChatId?: string): Chat {
   const topicId = existingChatId || bot.tinode_user_id?.trim() || bot.tinode_topic?.trim() || `bot:${bot.id}`
   const status = bot.provision_status || 'pending'
-  const description = bot.about || (status === 'ready' ? 'Р§Р°С‚-Р±РѕС‚' : 'Р‘РѕС‚ РµС‰С‘ РЅРµ РіРѕС‚РѕРІ')
+  const description = bot.about || (status === 'ready' ? t('bots.chatbot') : t('bots.notReady'))
   return {
     id: topicId,
     botId: bot.id,
@@ -369,9 +370,9 @@ function tinodeMsgToMessage(topicId: string, msg: TinodeMessage, myUserId: strin
 function messageToPreview(msg?: Message): string | undefined {
   if (!msg) return undefined
   if (msg.text) return toChatPreviewText(msg.text)
-  if (msg.imageUrl) return 'рџ“· Р¤РѕС‚Рѕ'
-  if (msg.stickerId) return 'рџ™‚ РЎС‚РёРєРµСЂ'
-  return 'РЎРѕРѕР±С‰РµРЅРёРµ'
+  if (msg.imageUrl) return '📷 ' + t('msg.kind.photo')
+  if (msg.stickerId) return '🙂 ' + t('msg.kind.sticker')
+  return t('msg.kind.message')
 }
 
 function sortChatsByPinnedAndTime(chats: Chat[]): Chat[] {
@@ -495,7 +496,7 @@ const initialGroupSettings: Record<string, GroupSettings> = {
     groupType: 'private',
     inviteLink: 'https://sallam-go.lovable.app/invite/grp_team',
     members: [
-      { id: 'usr_me', name: 'Р’С‹' },
+      { id: 'usr_me', name: t('common.you') },
       { id: 'usr_max', name: 'РњР°РєСЃ' },
       { id: 'usr_anna', name: 'РђРЅРЅР°' },
       { id: 'usr_alice', name: 'РђР»РёСЃР° РРІР°РЅРѕРІР°' },
@@ -506,7 +507,7 @@ const initialGroupSettings: Record<string, GroupSettings> = {
     groupType: 'private',
     inviteLink: 'https://sallam-go.lovable.app/invite/grp_family',
     members: [
-      { id: 'usr_me', name: 'Р’С‹' },
+      { id: 'usr_me', name: t('common.you') },
       { id: 'usr_mom', name: 'РњР°РјР°' },
       { id: 'usr_bob', name: 'Р‘РѕСЂРёСЃ РџРµС‚СЂРѕРІ' },
     ],
@@ -546,7 +547,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   stickerPacks: [
     {
       id: 'funny',
-      name: 'Р’РµСЃС‘Р»С‹Рµ',
+      name: t('stickers.funny'),
       coverUrl: 'рџ„',
       stickers: [
         { id: 'funny-1', pack: 'funny', url: 'рџ„', emoji: 'рџ„' },
@@ -559,7 +560,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     },
     {
       id: 'love',
-      name: 'Р›Р°Р№Рє Рё Р»СЋР±РѕРІСЊ',
+      name: t('stickers.love'),
       coverUrl: 'вќ¤пёЏ',
       stickers: [
         { id: 'love-1', pack: 'love', url: 'вќ¤пёЏ', emoji: 'вќ¤пёЏ' },
@@ -717,7 +718,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       unread: 0,
       pinned: false,
       muted: false,
-      lastMessage: 'Р“СЂСѓРїРїР° СЃРѕР·РґР°РЅР°',
+      lastMessage: t('group.created'),
       lastMessageTs: nowTs,
     }
 
@@ -725,14 +726,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
       id: `msg_created_${Date.now()}`,
       chatId: groupId,
       senderId: CURRENT_USER_ID,
-      senderName: 'Р’С‹',
-      text: `РЎРѕР·РґР°РЅР° РіСЂСѓРїРїР° В«${cleanName}В»`,
+      senderName: t('common.you'),
+      text: t('group.createdNamed', { name: cleanName }),
       ts: nowTs,
       read: true,
     }
 
     const groupMembers: GroupMemberLite[] = [
-      { id: CURRENT_USER_ID, name: 'Р’С‹' },
+      { id: CURRENT_USER_ID, name: t('common.you') },
       ...uniqueMembers.map((memberId) => {
         const user = state.chats.find((chat) => chat.id === memberId)
         return { id: memberId, name: user?.name || memberId }
@@ -878,7 +879,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           })
         }
       } catch (err) {
-        searchError = err instanceof Error ? err.message : 'Не удалось выполнить поиск SALLAM.'
+        searchError = err instanceof Error ? err.message : t('err.search')
         console.warn('SALLAM user search failed:', err)
       }
     }
@@ -928,7 +929,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   openSallamUserChat: async (userId) => {
     const session = readSallamSession()
-    if (!session?.accessToken) throw new Error('Войдите в SALLAM, чтобы начать чат.')
+    if (!session?.accessToken) throw new Error(t('err.signInToChat'))
 
     // Reuse a chat already loaded in this session instead of creating and
     // refetching the full conversation list on every tap.
@@ -945,7 +946,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const result = await createSallamDirectConversation(userId)
     const conversations = await listSallamConversations()
     const conversation = conversations.find((item) => item.id === result.id)
-    if (!conversation) throw new Error('Не удалось загрузить созданный чат SALLAM.')
+    if (!conversation) throw new Error(t('err.chatLoad'))
     const chat = {
       ...mapSallamConversationToChat(conversation, session.userId),
       sallamPeerId: userId,
@@ -1030,7 +1031,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   initFromSallam: async () => {
     const session = readSallamSession()
     if (!session?.userId || !session.accessToken) {
-      throw new Error('Сессия SALLAM не найдена. Войдите в аккаунт SALLAM.')
+      throw new Error(t('err.session'))
     }
 
     const conversations = await listSallamConversations()
@@ -1087,7 +1088,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     const session = readSallamSession()
     if (!session?.userId || !session.accessToken) {
-      throw new Error('Сессия SALLAM не найдена. Войдите в аккаунт SALLAM.')
+      throw new Error(t('err.session'))
     }
 
     if (sallamMessageLoadsInFlight.has(conversationId)) return
@@ -1421,7 +1422,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           chat.id === topicId
             ? {
                 ...chat,
-                lastMessage: messageToPreview(mapped) || 'РЎРѕРѕР±С‰РµРЅРёРµ',
+                lastMessage: messageToPreview(mapped) || t('msg.kind.message'),
                 lastMessageTs: mapped.ts,
               }
             : chat,
@@ -1445,7 +1446,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         id: optimisticId,
         chatId: activeChatId,
         senderId: CURRENT_USER_ID,
-        senderName: 'Вы',
+        senderName: t('common.you'),
         text: safeText,
         ts: optimisticTs,
         read: false,
@@ -1566,7 +1567,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         id: `msg_${Date.now()}`,
         chatId: activeChatId,
         senderId: CURRENT_USER_ID,
-        senderName: 'Р’С‹',
+        senderName: t('common.you'),
         text: safeText,
         ts: nowTs,
         read: false,
@@ -1629,7 +1630,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           id: `msg_${Date.now()}`,
           chatId: activeChatId,
           senderId: CURRENT_USER_ID,
-          senderName: 'Р’С‹',
+          senderName: t('common.you'),
           text,
           imageUrl: getFileUrl(uploadResult.ref),
           ts: nowTs,
@@ -1642,7 +1643,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             messages: { ...state.messages, [activeChatId]: [...chatMessages, optimisticMsg] },
             chats: state.chats.map((chat) =>
               chat.id === activeChatId
-                ? { ...chat, lastMessage: toChatPreviewText(text) || 'рџ“· Р¤РѕС‚Рѕ', lastMessageTs: nowTs }
+                ? { ...chat, lastMessage: toChatPreviewText(text) || '📷 ' + t('msg.kind.photo'), lastMessageTs: nowTs }
                 : chat
             ),
           }
@@ -1664,7 +1665,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         id: `msg_${Date.now()}`,
         chatId: activeChatId,
         senderId: CURRENT_USER_ID,
-        senderName: 'Р’С‹',
+        senderName: t('common.you'),
         text: '',
         stickerId,
         ts: nowTs,
@@ -1677,7 +1678,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           messages: { ...state.messages, [activeChatId]: [...chatMessages, optimisticMsg] },
           chats: state.chats.map((chat) =>
             chat.id === activeChatId
-              ? { ...chat, lastMessage: 'рџ™‚ РЎС‚РёРєРµСЂ', lastMessageTs: nowTs }
+              ? { ...chat, lastMessage: '🙂 ' + t('msg.kind.sticker'), lastMessageTs: nowTs }
               : chat,
           ),
         }
@@ -1707,7 +1708,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       id: `msg_${Date.now()}`,
       chatId: activeChatId,
       senderId: CURRENT_USER_ID,
-      senderName: 'Р’С‹',
+      senderName: t('common.you'),
       text: safeText,
       ts: nowTs,
       read: false,
@@ -1746,7 +1747,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         const alreadyExists = existingReactions.some((r) => r.emoji === emoji && r.userId === CURRENT_USER_ID)
         if (alreadyExists) return msg
 
-        const nextReactions = [...existingReactions, { emoji, userId: CURRENT_USER_ID, userName: 'Вы' }]
+        const nextReactions = [...existingReactions, { emoji, userId: CURRENT_USER_ID, userName: t('common.you') }]
         setCachedReactions(msg.id, nextReactions)
         return {
           ...msg,
@@ -1866,7 +1867,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         messages: {
           ...state.messages,
           [activeChatId]: state.messages[activeChatId]?.map((m) =>
-            m.id === messageId ? { ...m, text: 'Сообщение удалено', deleted: true, edited: false } : m
+            m.id === messageId ? { ...m, text: t('msg.deleted'), deleted: true, edited: false } : m
           ) || [],
         },
       }))
@@ -1913,14 +1914,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
         id: optimisticId,
         chatId: activeChatId,
         senderId: CURRENT_USER_ID,
-        senderName: 'Вы',
+        senderName: t('common.you'),
         text: text.trim(),
         ts: nowTs,
         read: false,
         replyTo: {
           id: originalMsg.id,
           seq: 0,
-          senderName: originalMsg.senderName || 'Пользователь',
+          senderName: originalMsg.senderName || t('common.user'),
           text: originalMsg.text.substring(0, 50) + (originalMsg.text.length > 50 ? '...' : ''),
         },
       }
@@ -1976,13 +1977,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
       id: `msg_${Date.now()}`,
       chatId: activeChatId,
       senderId: CURRENT_USER_ID,
-      senderName: 'Вы',
+      senderName: t('common.you'),
       text,
       ts: nowTs,
       read: false,
       replyTo: {
         seq: originalMsg.seq || 0,
-        senderName: originalMsg.senderName || 'Пользователь',
+        senderName: originalMsg.senderName || t('common.user'),
         text: originalMsg.text.substring(0, 50) + (originalMsg.text.length > 50 ? '...' : ''),
       },
     }

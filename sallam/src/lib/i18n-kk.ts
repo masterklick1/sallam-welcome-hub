@@ -1,6 +1,6 @@
-import type { TranslationKey } from './i18n'
+import type { BaseTranslationKey } from './i18n'
 
-export const kk: Record<TranslationKey, string> = {
+export const kk: Record<BaseTranslationKey, string> = {
   'brand.tagline': 'М Е С С Е Н Д Ж Е Р',
   'common.back': 'Артқа',
   'common.cancel': 'Бас тарту',

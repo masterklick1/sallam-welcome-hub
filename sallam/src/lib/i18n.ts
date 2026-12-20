@@ -3,6 +3,7 @@ import { useUserSettingsStore, type AppLanguage } from '@/store/userSettingsStor
 import { uz } from './i18n-uz'
 import { kk } from './i18n-kk'
 import { tg } from './i18n-tg'
+import { appDictionaries, type AppKey } from './i18n-app'
 
 /** Languages offered in the switcher; add a dictionary below for each new code. */
 export const LANGUAGES: Array<{ code: AppLanguage; short: string; label: string }> = [
@@ -204,9 +205,10 @@ const ru = {
   'group.create': 'Создать группу',
 } as const
 
-export type TranslationKey = keyof typeof ru
+export type BaseTranslationKey = keyof typeof ru
+export type TranslationKey = BaseTranslationKey | AppKey
 
-const en: Record<TranslationKey, string> = {
+const en: Record<BaseTranslationKey, string> = {
   'brand.tagline': 'M E S S E N G E R',
   'common.back': 'Back',
   'common.cancel': 'Cancel',
@@ -397,12 +399,18 @@ const en: Record<TranslationKey, string> = {
   'group.create': 'Create group',
 }
 
-const dictionaries: Record<AppLanguage, Record<TranslationKey, string>> = { ru, en, uz, kk, tg }
+const dictionaries: Record<AppLanguage, Record<TranslationKey, string>> = {
+  ru: { ...ru, ...appDictionaries.ru },
+  en: { ...en, ...appDictionaries.en },
+  uz: { ...uz, ...appDictionaries.uz },
+  kk: { ...kk, ...appDictionaries.kk },
+  tg: { ...tg, ...appDictionaries.tg },
+}
 
 type Vars = Record<string, string | number>
 
 export function translate(language: AppLanguage, key: TranslationKey, vars?: Vars): string {
-  const template = (dictionaries[language] ?? ru)[key] ?? ru[key]
+  const template = (dictionaries[language] ?? dictionaries.ru)[key] ?? dictionaries.ru[key]
   if (!vars) return template
   return template.replace(/\{(\w+)\}/g, (match, name: string) => (name in vars ? String(vars[name]) : match))
 }
@@ -415,4 +423,39 @@ export function t(key: TranslationKey, vars?: Vars): string {
 export function useT() {
   const language = useUserSettingsStore((state) => state.language)
   return useCallback((key: TranslationKey, vars?: Vars) => translate(language, key, vars), [language])
+}
+
+const LOCALES: Record<AppLanguage, string> = { ru: 'ru-RU', en: 'en-GB', uz: 'uz-Latn-UZ', kk: 'kk-KZ', tg: 'tg-TJ' }
+
+export function localeOf(language: AppLanguage): string {
+  return LOCALES[language] ?? 'ru-RU'
+}
+
+/** "last seen ..." line under a contact's name, in the chosen language. */
+export function formatLastSeen(language: AppLanguage, iso: string, now: Date = new Date()): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return translate(language, 'chat.offline')
+  const pad = (value: number) => String(value).padStart(2, '0')
+  // Numbers only: browsers lack month names for some of our languages.
+  const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`
+  if (date.toDateString() === now.toDateString()) return translate(language, 'chat.lastSeenToday', { time: clock })
+  const day = `${pad(date.getDate())}.${pad(date.getMonth() + 1)}`
+  return translate(language, 'chat.lastSeen', { time: `${day}, ${clock}` })
+}
+
+/**
+ * Text for a failed server call: the server sends a code, the app picks the words.
+ * The server's own sentence is kept only when it is already in the reader's language.
+ */
+export function apiErrorText(code: string | undefined, status: number, serverMessage?: string | null, language?: AppLanguage): string {
+  const lang = language ?? useUserSettingsStore.getState().language
+  if (code === 'INVALID_REFRESH_TOKEN') return translate(lang, 'err.session')
+  const detail = serverMessage?.trim()
+  if (detail) {
+    const cyrillic = /[А-Яа-яЁё]/.test(detail)
+    if ((lang === 'ru' && cyrillic) || (lang === 'en' && !cyrillic)) return detail
+  }
+  const key = `err.${code ?? ''}`
+  if (key in dictionaries.ru) return translate(lang, key as TranslationKey)
+  return translate(lang, 'err.server', { status })
 }

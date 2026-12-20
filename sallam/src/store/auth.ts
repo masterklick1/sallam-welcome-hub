@@ -124,7 +124,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ isLoading: true, error: null })
     try {
       const result = await verifyRegistration({ registrationId, challengeId, code })
-      if (!result.accountCreated) throw new Error('Email подтверждён, но сервер не завершил создание аккаунта.')
+      if (!result.accountCreated) throw new Error(t('err.accountNotCreated'))
       const tokens = await loginWithSallam(loginForVerification, passwordForVerification)
       saveSallamSession(tokens)
       authenticated(tokens.userId, displayNameForVerification)

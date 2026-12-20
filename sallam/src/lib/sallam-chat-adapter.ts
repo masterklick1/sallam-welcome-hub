@@ -1,14 +1,15 @@
 import type { Chat, Message } from '@/types'
 import type { SallamConversation, SallamMessage } from './sallam-api'
+import { t } from './i18n'
 
 function messageKindLabel(kind: SallamMessage['kind']): string {
   switch (kind) {
-    case 'IMAGE': return 'Фото'
-    case 'VIDEO': return 'Видео'
+    case 'IMAGE': return t('msg.kind.photo')
+    case 'VIDEO': return t('msg.kind.video')
     case 'AUDIO':
-    case 'VOICE': return 'Голосовое сообщение'
-    case 'FILE': return 'Файл'
-    default: return 'Сообщение'
+    case 'VOICE': return t('msg.kind.voice')
+    case 'FILE': return t('msg.kind.file')
+    default: return t('msg.kind.message')
   }
 }
 
@@ -27,13 +28,13 @@ export function mapSallamConversationToChat(
   return {
     id: conversation.id,
     name: conversation.type === 'GROUP'
-      ? (conversation.title?.trim() || 'Группа')
-      : (peer?.displayName || peer?.username || 'Пользователь'),
+      ? (conversation.title?.trim() || t('common.group'))
+      : (peer?.displayName || peer?.username || t('common.user')),
     login: peer?.username,
     sallamGoNumber: peer?.sallamGoNumber,
     online: peer?.online ?? false,
     typing: peer?.typing ?? false,
-    lastSeenText: peer?.lastSeenAt ? 'был(а) ' + new Date(peer.lastSeenAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'не в сети',
+    ...(peer?.lastSeenAt ? { lastSeenAt: peer.lastSeenAt } : {}),
     description: peer?.bio || undefined,
     isGroup: conversation.type === 'GROUP',
     membersCount: conversation.type === 'GROUP' ? conversation.members.length : undefined,
@@ -58,8 +59,8 @@ export function mapSallamMessageToMessage(message: SallamMessage, currentUserId:
     id: message.id,
     chatId: message.conversationId,
     senderId: isOwnMessage ? 'usr_me' : message.senderId,
-    senderName: isOwnMessage ? 'Вы' : (message.sender?.displayName || message.sender?.username || 'Пользователь'),
-    text: message.deletedAt ? 'Сообщение удалено' : (message.text?.trim() || (message.attachments?.length ? '' : (message.kind === 'TEXT' ? '' : messageKindLabel(message.kind)))),
+    senderName: isOwnMessage ? t('common.you') : (message.sender?.displayName || message.sender?.username || t('common.user')),
+    text: message.deletedAt ? t('msg.deleted') : (message.text?.trim() || (message.attachments?.length ? '' : (message.kind === 'TEXT' ? '' : messageKindLabel(message.kind)))),
     edited: !!message.editedAt,
     deleted: !!message.deletedAt,
     attachments: message.deletedAt ? undefined : message.attachments?.map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
@@ -70,9 +71,9 @@ export function mapSallamMessageToMessage(message: SallamMessage, currentUserId:
       replyTo: {
         id: message.replyTo.id,
         seq: 0,
-        senderName: message.replyTo.sender?.displayName || message.replyTo.sender?.username || 'Пользователь',
+        senderName: message.replyTo.sender?.displayName || message.replyTo.sender?.username || t('common.user'),
         text: message.replyTo.deletedAt
-          ? 'Сообщение удалено'
+          ? t('msg.deleted')
           : (message.replyTo.text?.trim() || messageKindLabel(message.replyTo.kind)),
       },
     } : {}),

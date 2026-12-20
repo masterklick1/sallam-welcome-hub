@@ -78,6 +78,8 @@ export interface Chat {
   description?: string
   typing?: boolean
   lastSeenText?: string
+  /** ISO time of the contact's last activity; shown in the reader's language. */
+  lastSeenAt?: string
 }
 
 // ─── Group ───────────────────────────────────────────────────────

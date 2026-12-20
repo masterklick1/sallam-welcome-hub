@@ -1,5 +1,6 @@
 import { useRef, useEffect, useMemo, useState } from 'react'
-import { useT } from '@/lib/i18n'
+import { formatLastSeen, useT } from '@/lib/i18n'
+import { useUserSettingsStore } from '@/store/userSettingsStore'
 import { useChatStore } from '@/store/chatStore'
 import { isRealtimeConnected } from '@/lib/sallam-realtime'
 import { ArrowLeft, MoreVertical, Search, Trash2, Users, X } from 'lucide-react'
@@ -29,6 +30,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
     deleteMessage,
   } = useChatStore()
   const t = useT()
+  const language = useUserSettingsStore((state) => state.language)
   const scrollRef = useRef<HTMLDivElement>(null)
   const chat = useChatStore((s) => s.chats.find((c) => c.id === activeChatId))
   const isSallamChat = !!activeChatId && sallamConversationIds.includes(activeChatId)
@@ -146,6 +148,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
           <button
             onClick={goBack}
             className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/5 transition-all tap-target"
+            aria-label={t('chat.backToList')}
           >
             <ArrowLeft size={22} className="text-gray-700 dark:text-gray-300" />
           </button>
@@ -177,7 +180,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
                 {t('chat.members', { n: chat.membersCount ?? 0 })}
               </span>
             ) : (
-              chat.lastSeenText || t('chat.offline')
+              chat.lastSeenAt ? formatLastSeen(language, chat.lastSeenAt) : (chat.lastSeenText || t('chat.offline'))
             )}
           </p>
         </div>
@@ -185,6 +188,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
         <button
           onClick={() => setSearchOpen((prev) => !prev)}
           className="w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 hover:bg-white dark:hover:bg-surface-dark transition-all duration-200 tap-target shadow-sm"
+          aria-label={t('common.search')}
         >
           <Search size={20} className="text-gray-700 dark:text-gray-300" />
         </button>

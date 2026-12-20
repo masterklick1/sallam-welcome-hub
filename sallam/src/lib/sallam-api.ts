@@ -1,4 +1,4 @@
-import { t } from '@/lib/i18n';
+import { apiErrorText, t } from '@/lib/i18n';
 
 export const API_BASE = 'https://sallam-api.masterklick1.workers.dev';
 
@@ -129,7 +129,7 @@ async function parseResponse<T>(response: Response): Promise<T> {
   const payload = await response.json().catch(() => null) as ApiEnvelope<T> | null;
   if (!response.ok || !payload?.success || payload.data === null) {
     throw new SallamApiError(
-      payload?.error?.message || `Ошибка сервера SALLAM (${response.status})`,
+      apiErrorText(payload?.error?.code, response.status, payload?.error?.message),
       response.status,
       payload?.error?.code,
     );
@@ -156,7 +156,7 @@ async function request<T>(path: string, body: unknown, accessToken?: string, met
   const response = await sendJson(path, body, accessToken, method);
   if (response.status === 401 && accessToken) {
     const session = readSallamSession();
-    if (!session?.refreshToken) throw new SallamApiError('Сессия SALLAM не найдена.', 401, 'INVALID_REFRESH_TOKEN');
+    if (!session?.refreshToken) throw new SallamApiError(t('err.session'), 401, 'INVALID_REFRESH_TOKEN');
     try {
       const tokens = await refreshAndPersist(session.refreshToken);
       return parseResponse<T>(await sendJson(path, body, tokens.accessToken, method));
@@ -179,7 +179,7 @@ async function get<T>(path: string, accessToken: string): Promise<T> {
   const response = await send(accessToken);
   if (response.status === 401) {
     const session = readSallamSession();
-    if (!session?.refreshToken) throw new SallamApiError('Сессия SALLAM не найдена.', 401, 'INVALID_REFRESH_TOKEN');
+    if (!session?.refreshToken) throw new SallamApiError(t('err.session'), 401, 'INVALID_REFRESH_TOKEN');
     try {
       const tokens = await refreshAndPersist(session.refreshToken);
       return parseResponse<T>(await send(tokens.accessToken));
@@ -193,7 +193,7 @@ async function get<T>(path: string, accessToken: string): Promise<T> {
 
 function requireAccessToken(): string {
   const session = readSallamSession();
-  if (!session?.accessToken) throw new Error('Сессия SALLAM не найдена. Войдите в аккаунт повторно.');
+  if (!session?.accessToken) throw new Error(t('err.session'));
   return session.accessToken;
 }
 
@@ -389,7 +389,7 @@ export function revokeSallamDevice(deviceId: string): Promise<{
       deviceId: string; revokedSessions: number; currentSessionRevoked: boolean;
     }> | null;
     if (!response.ok || !payload?.success || payload.data === null) {
-      throw new Error(payload?.error?.message || `Ошибка сервера SALLAM (${response.status})`);
+      throw new Error(apiErrorText(payload?.error?.code, response.status, payload?.error?.message));
     }
     return payload.data;
   });
@@ -412,13 +412,13 @@ async function authenticatedBinaryRequest(path: string, init: RequestInit): Prom
   let response = await send(token);
   if (response.status === 401) {
     const session = readSallamSession();
-    if (!session?.refreshToken) throw new SallamApiError('Сессия SALLAM не найдена.', 401, 'INVALID_REFRESH_TOKEN');
+    if (!session?.refreshToken) throw new SallamApiError(t('err.session'), 401, 'INVALID_REFRESH_TOKEN');
     const refreshed = await refreshAndPersist(session.refreshToken);
     response = await send(refreshed.accessToken);
   }
   if (!response.ok) {
     const payload = await response.clone().json().catch(() => null) as ApiEnvelope<unknown> | null;
-    throw new SallamApiError(payload?.error?.message || `Ошибка сервера SALLAM (${response.status})`, response.status, payload?.error?.code);
+    throw new SallamApiError(apiErrorText(payload?.error?.code, response.status, payload?.error?.message), response.status, payload?.error?.code);
   }
   return response;
 }

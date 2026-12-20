@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
-import { LANGUAGES } from '@/lib/i18n'
+import { LANGUAGES, localeOf, useT } from '@/lib/i18n'
 import { useChatStore } from '@/store/chatStore'
 import { useAuthStore } from '@/store/auth'
 import { changePassword, updateProfile } from '@/lib/email-auth'
@@ -75,6 +75,7 @@ export default function SettingsScreen() {
     cycleMediaAutoload,
   } = useUserSettingsStore()
 
+  const t = useT()
   const [detailView, setDetailView] = useState<DetailView>('none')
   const [savingProfile, setSavingProfile] = useState(false)
   const [devices, setDevices] = useState<SallamDevice[]>([])
@@ -115,20 +116,20 @@ export default function SettingsScreen() {
       bytes += key.length + value.length
     }
     const mb = bytes / (1024 * 1024)
-    return `${mb.toFixed(2)} МБ (local cache)`
-  }, [darkMode, emojiStyle, accentColor, language, mediaAutoload])
+    return t('settings.storage.cache', { mb: mb.toFixed(2) })
+  }, [darkMode, emojiStyle, accentColor, language, mediaAutoload, t])
 
   const accentLabel = accentColor === 'indigo'
-    ? 'Индиго'
+    ? t('settings.accent.indigo')
     : accentColor === 'emerald'
-      ? 'Изумруд'
-      : 'Роза'
+      ? t('settings.accent.emerald')
+      : t('settings.accent.rose')
   const languageLabel = LANGUAGES.find((item) => item.code === language)?.label ?? 'Русский'
   const mediaAutoloadLabel = mediaAutoload === 'all'
-    ? 'Wi‑Fi и мобильные данные'
+    ? t('settings.media.all')
     : mediaAutoload === 'wifi'
-      ? 'Только Wi‑Fi'
-      : 'Выключено'
+      ? t('settings.media.wifi')
+      : t('settings.media.off')
 
   const loadDevices = async () => {
     setDevicesLoading(true)
@@ -136,14 +137,14 @@ export default function SettingsScreen() {
     try {
       setDevices(await listSallamDevices())
     } catch (error) {
-      setDevicesError(error instanceof Error ? error.message : 'Не удалось загрузить устройства')
+      setDevicesError(error instanceof Error ? error.message : t('devices.loadFailed'))
     } finally {
       setDevicesLoading(false)
     }
   }
 
   const handleRevokeDevice = async (device: SallamDevice) => {
-    if (!window.confirm(`Отключить устройство «${device.name}»? Его активные сеансы будут завершены.`)) return
+    if (!window.confirm(t('devices.revokeConfirm', { name: device.name }))) return
     setRevokingDeviceId(device.id)
     setDevicesError('')
     try {
@@ -154,7 +155,7 @@ export default function SettingsScreen() {
       }
       await loadDevices()
     } catch (error) {
-      setDevicesError(error instanceof Error ? error.message : 'Не удалось отключить устройство')
+      setDevicesError(error instanceof Error ? error.message : t('devices.revokeFailed'))
     } finally {
       setRevokingDeviceId(null)
     }
@@ -190,7 +191,7 @@ export default function SettingsScreen() {
   const saveProfile = async () => {
     const safeName = profileName.trim()
     if (!safeName) {
-      setProfileError('Имя не может быть пустым')
+      setProfileError(t('profile.nameEmpty'))
       return
     }
     setSavingProfile(true)
@@ -203,24 +204,24 @@ export default function SettingsScreen() {
     })
     setSavingProfile(false)
     if (!result.success) {
-      setProfileError(result.error || 'Не удалось сохранить профиль')
+      setProfileError(result.error || t('profile.saveFailed'))
       return
     }
     useAuthStore.setState({ displayName: safeName, avatar: avatarDataUrl })
-    setProfileSuccess('Профиль сохранён')
+    setProfileSuccess(t('profile.saved'))
   }
 
   const submitPasswordChange = async () => {
     if (!oldPassword || !newPassword) {
-      setPasswordError('Заполните текущий и новый пароль')
+      setPasswordError(t('security.fill'))
       return
     }
     if (newPassword.length < 6) {
-      setPasswordError('Новый пароль должен быть не менее 6 символов')
+      setPasswordError(t('security.short'))
       return
     }
     if (newPassword !== confirmPassword) {
-      setPasswordError('Подтверждение пароля не совпадает')
+      setPasswordError(t('security.mismatch'))
       return
     }
     setPasswordBusy(true)
@@ -229,18 +230,18 @@ export default function SettingsScreen() {
     const result = await changePassword(oldPassword, newPassword)
     setPasswordBusy(false)
     if (!result.success) {
-      setPasswordError(result.error || 'Не удалось сменить пароль')
+      setPasswordError(result.error || t('security.failed'))
       return
     }
     setOldPassword('')
     setNewPassword('')
     setConfirmPassword('')
-    setPasswordSuccess('Пароль успешно изменён')
+    setPasswordSuccess(t('security.changed'))
   }
 
   const renderDetail = () => {
     if (view === 'profile') {
-      const name = profileName.trim() || 'Пользователь'
+      const name = profileName.trim() || t('common.user')
       const initials = name
         .split(' ')
         .map((w) => w[0])
@@ -269,7 +270,7 @@ export default function SettingsScreen() {
             <input ref={fileInputRef} type="file" accept="image/*" onChange={onAvatarSelected} className="hidden" />
             {sallamGoNumber && (
               <div className="mt-3 rounded-xl bg-brand/10 border border-brand/20 px-4 py-2.5 text-center">
-                <p className="text-[11px] uppercase tracking-wider font-semibold text-brand">Sallam-Go номер</p>
+                <p className="text-[11px] uppercase tracking-wider font-semibold text-brand">{t('profile.number')}</p>
                 <p className="text-base font-semibold text-gray-900 dark:text-gray-100 font-mono tracking-wide">{sallamGoNumber}</p>
               </div>
             )}
@@ -278,22 +279,22 @@ export default function SettingsScreen() {
 
           <div className="space-y-3">
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-              Имя
+              {t('profile.name')}
               <input
                 value={profileName}
                 onChange={(e) => setProfileName(e.target.value)}
                 className="mt-1 w-full h-11 px-3 rounded-xl bg-white dark:bg-[#242f3d] border border-black/10 dark:border-white/10 outline-none"
-                placeholder="Ваше имя"
+                placeholder={t('profile.name.placeholder')}
               />
             </label>
 
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-              О себе
+              {t('profile.bio')}
               <textarea
                 value={profileBio}
                 onChange={(e) => setProfileBio(e.target.value)}
                 className="mt-1 w-full min-h-[96px] px-3 py-2 rounded-xl bg-white dark:bg-[#242f3d] border border-black/10 dark:border-white/10 outline-none"
-                placeholder="Короткий статус"
+                placeholder={t('profile.bio.placeholder')}
               />
             </label>
 
@@ -305,7 +306,7 @@ export default function SettingsScreen() {
               disabled={savingProfile}
               className="w-full h-11 rounded-xl bg-brand text-white font-semibold disabled:opacity-60"
             >
-              {savingProfile ? 'Сохраняем...' : 'Сохранить профиль'}
+              {savingProfile ? t('profile.saving') : t('profile.save')}
             </button>
           </div>
         </div>
@@ -315,27 +316,27 @@ export default function SettingsScreen() {
     if (detailView === 'privacy') {
       return (
         <div className="pt-4">
-          <SettingsSection title="Конфиденциальность">
+          <SettingsSection title={t('settings.privacy')}>
             <SettingsToggle
               icon={<User size={18} />}
-              label="Показывать статус"
-              description="Онлайн и время последнего визита"
+              label={t('privacy.status')}
+              description={t('privacy.status.desc')}
               checked={privacyShowStatus}
               onChange={setPrivacyShowStatus}
             />
             <SettingsDivider />
             <SettingsToggle
               icon={<Globe size={18} />}
-              label="Доступен в поиске"
-              description="По логину и номеру телефона"
+              label={t('privacy.search')}
+              description={t('privacy.search.desc')}
               checked={privacyAllowSearch}
               onChange={setPrivacyAllowSearch}
             />
             <SettingsDivider />
             <SettingsToggle
               icon={<Check size={18} />}
-              label="Отчёты о прочтении"
-              description="Показывать, что вы прочитали сообщение"
+              label={t('privacy.receipts')}
+              description={t('privacy.receipts.desc')}
               checked={privacyReadReceipts}
               onChange={setPrivacyReadReceipts}
             />
@@ -347,37 +348,37 @@ export default function SettingsScreen() {
     if (detailView === 'security') {
       return (
         <div className="pt-4 px-4 space-y-4">
-          <SettingsSection title="Безопасность аккаунта">
+          <SettingsSection title={t('security.account')}>
             <SettingsToggle
               icon={<Shield size={18} />}
               label="2FA"
-              description="Дополнительная проверка входа"
+              description={t('security.2fa.desc')}
               checked={security2FA}
               onChange={setSecurity2FA}
             />
           </SettingsSection>
 
           <div className="glass dark:glass-dark rounded-2xl p-4 space-y-3">
-            <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Сменить пароль</h3>
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{t('security.changePassword')}</h3>
             <input
               type="password"
               value={oldPassword}
               onChange={(e) => setOldPassword(e.target.value)}
-              placeholder="Текущий пароль"
+              placeholder={t('security.current')}
               className="w-full h-11 px-3 rounded-xl bg-white dark:bg-[#242f3d] border border-black/10 dark:border-white/10 outline-none"
             />
             <input
               type="password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Новый пароль"
+              placeholder={t('security.new')}
               className="w-full h-11 px-3 rounded-xl bg-white dark:bg-[#242f3d] border border-black/10 dark:border-white/10 outline-none"
             />
             <input
               type="password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="Повторите новый пароль"
+              placeholder={t('security.repeat')}
               className="w-full h-11 px-3 rounded-xl bg-white dark:bg-[#242f3d] border border-black/10 dark:border-white/10 outline-none"
             />
             {passwordError && <p className="text-sm text-red-500">{passwordError}</p>}
@@ -387,7 +388,7 @@ export default function SettingsScreen() {
               disabled={passwordBusy}
               className="w-full h-11 rounded-xl bg-brand text-white font-semibold disabled:opacity-60"
             >
-              {passwordBusy ? 'Обновляем...' : 'Обновить пароль'}
+              {passwordBusy ? t('security.updating') : t('security.update')}
             </button>
           </div>
         </div>
@@ -400,31 +401,31 @@ export default function SettingsScreen() {
           <DeviceLinkPanel mode="approve" />
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">Подключённые устройства</h2>
-              <p className="text-sm text-gray-500 dark:text-gray-400">Управляйте активными сеансами своего аккаунта.</p>
+              <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">{t('settings.devices')}</h2>
+              <p className="text-sm text-gray-500 dark:text-gray-400">{t('devices.sub')}</p>
             </div>
-            <button onClick={() => void loadDevices()} disabled={devicesLoading} aria-label="Обновить список" className="w-10 h-10 rounded-xl glass dark:glass-dark flex items-center justify-center disabled:opacity-50">
+            <button onClick={() => void loadDevices()} disabled={devicesLoading} aria-label={t('devices.refresh')} className="w-10 h-10 rounded-xl glass dark:glass-dark flex items-center justify-center disabled:opacity-50">
               <RefreshCw size={18} className={devicesLoading ? 'animate-spin' : ''} />
             </button>
           </div>
           {devicesError && <p role="alert" className="text-sm text-red-500">{devicesError}</p>}
-          {devicesLoading && devices.length === 0 && <p className="text-sm text-gray-500">Загружаем устройства…</p>}
-          {!devicesLoading && devices.length === 0 && !devicesError && <div className="rounded-2xl border border-dashed border-black/10 dark:border-white/10 p-5 text-center text-sm text-gray-500">Подключённых устройств пока нет.</div>}
+          {devicesLoading && devices.length === 0 && <p className="text-sm text-gray-500">{t('devices.loading')}</p>}
+          {!devicesLoading && devices.length === 0 && !devicesError && <div className="rounded-2xl border border-dashed border-black/10 dark:border-white/10 p-5 text-center text-sm text-gray-500">{t('devices.empty')}</div>}
           {devices.map((device) => (
             <div key={device.id} className="glass dark:glass-dark rounded-2xl p-4 flex items-center gap-3">
               <div className="w-11 h-11 rounded-xl bg-brand/10 text-brand flex items-center justify-center shrink-0"><MonitorSmartphone size={21} /></div>
               <div className="min-w-0 flex-1">
                 <p className="font-semibold text-sm text-gray-900 dark:text-gray-100 truncate">{device.name}</p>
-                <p className="text-xs text-gray-500 mt-1">{device.platform} · {device.sessions.length} активных сеансов</p>
-                <p className="text-xs text-gray-500 mt-1">Последняя активность: {device.lastActiveAt ? new Date(device.lastActiveAt).toLocaleString() : 'неизвестно'}</p>
-                {device.sessions.some((session) => session.current) && <span className="inline-block mt-2 text-xs font-medium text-emerald-600">Это устройство</span>}
+                <p className="text-xs text-gray-500 mt-1">{device.platform} · {t('devices.sessions', { n: device.sessions.length })}</p>
+                <p className="text-xs text-gray-500 mt-1">{t('devices.lastActive', { time: device.lastActiveAt ? new Date(device.lastActiveAt).toLocaleString(localeOf(language)) : t('common.unknown') })}</p>
+                {device.sessions.some((session) => session.current) && <span className="inline-block mt-2 text-xs font-medium text-emerald-600">{t('devices.this')}</span>}
               </div>
-              <button onClick={() => void handleRevokeDevice(device)} disabled={revokingDeviceId === device.id} className="w-10 h-10 rounded-xl text-red-500 hover:bg-red-500/10 flex items-center justify-center disabled:opacity-50" aria-label={`Отключить ${device.name}`}>
+              <button onClick={() => void handleRevokeDevice(device)} disabled={revokingDeviceId === device.id} className="w-10 h-10 rounded-xl text-red-500 hover:bg-red-500/10 flex items-center justify-center disabled:opacity-50" aria-label={t('devices.revoke', { name: device.name })}>
                 {revokingDeviceId === device.id ? <RefreshCw size={17} className="animate-spin" /> : <Trash2 size={17} />}
               </button>
             </div>
           ))}
-          <p className="text-xs text-gray-500">Отключение завершает все активные сеансы выбранного устройства. Для повторного входа потребуется авторизация.</p>
+          <p className="text-xs text-gray-500">{t('devices.note')}</p>
         </div>
       )
     }
@@ -432,11 +433,11 @@ export default function SettingsScreen() {
     if (detailView === 'accent') {
       return (
         <div className="pt-4">
-          <SettingsSection title="Цвет акцента">
+          <SettingsSection title={t('settings.accent')}>
             {[
-              { key: 'indigo', label: 'Индиго', color: 'bg-indigo-500' },
-              { key: 'emerald', label: 'Изумруд', color: 'bg-emerald-500' },
-              { key: 'rose', label: 'Роза', color: 'bg-rose-500' },
+              { key: 'indigo', label: t('settings.accent.indigo'), color: 'bg-indigo-500' },
+              { key: 'emerald', label: t('settings.accent.emerald'), color: 'bg-emerald-500' },
+              { key: 'rose', label: t('settings.accent.rose'), color: 'bg-rose-500' },
             ].map((item) => (
               <div key={item.key}>
                 <SettingsItem
@@ -456,7 +457,7 @@ export default function SettingsScreen() {
     if (detailView === 'language') {
       return (
         <div className="pt-4">
-          <SettingsSection title="Язык">
+          <SettingsSection title={t('common.language')}>
             {LANGUAGES.map((item, index) => (
               <div key={item.code}>
                 {index > 0 && <SettingsDivider />}
@@ -476,16 +477,16 @@ export default function SettingsScreen() {
     if (detailView === 'storage') {
       return (
         <div className="pt-4">
-          <SettingsSection title="Данные и память">
+          <SettingsSection title={t('settings.storage')}>
             <SettingsItem
               icon={<HardDrive size={18} />}
-              label="Использование памяти"
+              label={t('settings.storage.usage')}
               description={memoryUsageText}
             />
             <SettingsDivider />
             <SettingsItem
               icon={<Shield size={18} />}
-              label="Автозагрузка медиа"
+              label={t('settings.media')}
               description={mediaAutoloadLabel}
               onClick={cycleMediaAutoload}
             />
@@ -497,10 +498,10 @@ export default function SettingsScreen() {
     if (detailView === 'appearance') {
       return (
         <div className="pt-4">
-          <SettingsSection title="Оформление">
+          <SettingsSection title={t('settings.appearance')}>
             <SettingsItem
               icon={darkMode ? <Sun size={18} /> : <Moon size={18} />}
-              label="Тёмная тема"
+              label={t('settings.darkMode')}
               right={
                 <button
                   role="switch"
@@ -525,15 +526,15 @@ export default function SettingsScreen() {
             <SettingsDivider />
             <SettingsItem
               icon={<Palette size={18} />}
-              label="Цвет акцента"
+              label={t('settings.accent')}
               description={accentLabel}
               onClick={() => setDetailView('accent')}
             />
             <SettingsDivider />
             <SettingsItem
               icon={<Smile size={18} />}
-              label="Стиль эмодзи"
-              description={emojiStyle === 'classic' ? 'Классика' : 'Минимал'}
+              label={t('settings.emoji')}
+              description={emojiStyle === 'classic' ? t('settings.emoji.classic') : t('settings.emoji.minimal')}
               right={
                 <div className="flex items-center p-0.5 rounded-lg bg-gray-100 dark:bg-surface-variant-dark gap-0.5">
                   <button
@@ -547,7 +548,7 @@ export default function SettingsScreen() {
                         : 'text-gray-500 dark:text-gray-400'
                     }`}
                   >
-                    Классика
+                    {t('settings.emoji.classic')}
                   </button>
                   <button
                     onClick={(e) => {
@@ -560,7 +561,7 @@ export default function SettingsScreen() {
                         : 'text-gray-500 dark:text-gray-400'
                     }`}
                   >
-                    Минимал
+                    {t('settings.emoji.minimal')}
                   </button>
                 </div>
               }
@@ -569,7 +570,7 @@ export default function SettingsScreen() {
             <SettingsDivider />
             <SettingsItem
               icon={<Globe size={18} />}
-              label="Язык"
+              label={t('common.language')}
               description={languageLabel}
               onClick={() => setDetailView('language')}
             />
@@ -581,10 +582,10 @@ export default function SettingsScreen() {
     if (detailView === 'about') {
       return (
         <div className="pt-4">
-          <SettingsSection title="О приложении">
+          <SettingsSection title={t('settings.about')}>
             <SettingsItem
               icon={<Info size={18} />}
-              label="Версия"
+              label={t('settings.version')}
               description="SALLAM GO 1.0.0 (web)"
             />
           </SettingsSection>
@@ -602,72 +603,72 @@ export default function SettingsScreen() {
   const renderMainList = () => (
     <>
       <div className="pt-2">
-        <SettingsSection title="Аккаунт">
+        <SettingsSection title={t('settings.account')}>
           <SettingsItem
             icon={<User size={18} />}
-            label="Мой профиль"
-            description="Имя, фото, статус"
+            label={t('settings.myProfile')}
+            description={t('settings.myProfile.desc')}
             onClick={openProfile}
           />
           <SettingsDivider />
           <SettingsItem
             icon={<Key size={18} />}
-            label="Конфиденциальность"
-            description="Кто видит ваш профиль"
+            label={t('settings.privacy')}
+            description={t('settings.privacy.desc')}
             onClick={() => setDetailView('privacy')}
           />
           <SettingsDivider />
           <SettingsItem
             icon={<Lock size={18} />}
-            label="Безопасность"
-            description="Пароль и 2FA"
+            label={t('settings.security')}
+            description={t('settings.security.desc')}
             onClick={() => setDetailView('security')}
           />
           <SettingsDivider />
           <SettingsItem
             icon={<MonitorSmartphone size={18} />}
-            label="Подключённые устройства"
-            description="Сеансы и безопасность аккаунта"
+            label={t('settings.devices')}
+            description={t('settings.devices.desc')}
             onClick={() => setDetailView('devices')}
           />
           <SettingsDivider />
           <SettingsItem
             icon={<Bot size={18} />}
-            label="Чат-боты"
-            description="Создание и API ключи"
+            label={t('settings.bots')}
+            description={t('settings.bots.desc')}
             onClick={() => setDetailView('bots')}
           />
         </SettingsSection>
 
-        <SettingsSection title="Уведомления">
+        <SettingsSection title={t('settings.notifications')}>
           <SettingsToggle
             icon={<Bell size={18} />}
-            label="Уведомления"
-            description="Push и звук"
+            label={t('settings.notifications')}
+            description={t('settings.notifications.desc')}
             checked={notificationsEnabled}
             onChange={setNotificationsEnabled}
           />
           <SettingsDivider />
           <SettingsToggle
             icon={<MessageSquare size={18} />}
-            label="Уведомления в чатах"
-            description="Сообщения от контактов"
+            label={t('settings.chatNotifications')}
+            description={t('settings.chatNotifications.desc')}
             checked={chatNotificationsEnabled}
             onChange={setChatNotificationsEnabled}
           />
           <SettingsDivider />
           <SettingsToggle
             icon={<Smartphone size={18} />}
-            label="Вибрация"
+            label={t('settings.vibration')}
             checked={vibrationEnabled}
             onChange={setVibrationEnabled}
           />
         </SettingsSection>
 
-        <SettingsSection title="Оформление">
+        <SettingsSection title={t('settings.appearance')}>
           <SettingsItem
             icon={darkMode ? <Sun size={18} /> : <Moon size={18} />}
-            label="Тёмная тема"
+            label={t('settings.darkMode')}
             right={
               <button
                 role="switch"
@@ -692,15 +693,15 @@ export default function SettingsScreen() {
           <SettingsDivider />
           <SettingsItem
             icon={<Palette size={18} />}
-            label="Цвет акцента"
+            label={t('settings.accent')}
             description={accentLabel}
             onClick={() => setDetailView('accent')}
           />
           <SettingsDivider />
           <SettingsItem
             icon={<Smile size={18} />}
-            label="Стиль эмодзи"
-            description={emojiStyle === 'classic' ? 'Классика' : 'Минимал'}
+            label={t('settings.emoji')}
+            description={emojiStyle === 'classic' ? t('settings.emoji.classic') : t('settings.emoji.minimal')}
             right={
               <div className="flex items-center p-0.5 rounded-lg bg-gray-100 dark:bg-surface-variant-dark gap-0.5">
                 <button
@@ -714,7 +715,7 @@ export default function SettingsScreen() {
                       : 'text-gray-500 dark:text-gray-400'
                   }`}
                 >
-                  Классика
+                  {t('settings.emoji.classic')}
                 </button>
                 <button
                   onClick={(e) => {
@@ -727,7 +728,7 @@ export default function SettingsScreen() {
                       : 'text-gray-500 dark:text-gray-400'
                   }`}
                 >
-                  Минимал
+                  {t('settings.emoji.minimal')}
                 </button>
               </div>
             }
@@ -736,32 +737,32 @@ export default function SettingsScreen() {
           <SettingsDivider />
           <SettingsItem
             icon={<Globe size={18} />}
-            label="Язык"
+            label={t('common.language')}
             description={languageLabel}
             onClick={() => setDetailView('language')}
           />
         </SettingsSection>
 
-        <SettingsSection title="Данные и память">
+        <SettingsSection title={t('settings.storage')}>
           <SettingsItem
             icon={<HardDrive size={18} />}
-            label="Использование памяти"
+            label={t('settings.storage.usage')}
             description={memoryUsageText}
             onClick={() => setDetailView('storage')}
           />
           <SettingsDivider />
           <SettingsItem
             icon={<Shield size={18} />}
-            label="Автозагрузка медиа"
+            label={t('settings.media')}
             description={mediaAutoloadLabel}
             onClick={() => setDetailView('storage')}
           />
         </SettingsSection>
 
-        <SettingsSection title="О приложении">
+        <SettingsSection title={t('settings.about')}>
           <SettingsItem
             icon={<Info size={18} />}
-            label="Версия"
+            label={t('settings.version')}
             description="SALLAM GO 1.0.0 (web)"
           />
         </SettingsSection>
@@ -772,7 +773,7 @@ export default function SettingsScreen() {
             className="w-full flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl bg-red-50 dark:bg-red-900/20 text-red-500 font-semibold text-[15px] hover:bg-red-100 dark:hover:bg-red-900/30 active:scale-[0.98] transition-all"
           >
             <LogOut size={18} />
-            Выйти
+            {t('settings.logout')}
           </button>
         </div>
       </div>
@@ -781,26 +782,26 @@ export default function SettingsScreen() {
 
   const isDetailMode = view === 'profile' || detailView !== 'none'
   const headerTitle = view === 'profile'
-    ? 'Профиль'
+    ? t('settings.profile')
     : detailView === 'privacy'
-      ? 'Конфиденциальность'
+      ? t('settings.privacy')
         : detailView === 'security'
-          ? 'Безопасность'
+          ? t('settings.security')
           : detailView === 'appearance'
-            ? 'Оформление'
+            ? t('settings.appearance')
           : detailView === 'accent'
-            ? 'Цвет акцента'
+            ? t('settings.accent')
           : detailView === 'language'
-            ? 'Язык'
+            ? t('common.language')
             : detailView === 'storage'
-              ? 'Данные и память'
+              ? t('settings.storage')
               : detailView === 'about'
-                ? 'О приложении'
+                ? t('settings.about')
                 : detailView === 'bots'
-                  ? 'Чат-боты'
+                  ? t('settings.bots')
                   : detailView === 'devices'
-                    ? 'Устройства'
-              : 'Настройки'
+                    ? t('settings.devices.short')
+              : t('settings.title')
 
   return (
     <div className="flex flex-col h-full sgo-screen">
@@ -828,7 +829,7 @@ export default function SettingsScreen() {
                     : 'hover:bg-black/5 dark:hover:bg-white/5 text-gray-700 dark:text-gray-300'
                 }`}
               >
-                Профиль
+                {t('settings.profile')}
               </button>
               <button
                 onClick={() => {
@@ -841,7 +842,7 @@ export default function SettingsScreen() {
                     : 'hover:bg-black/5 dark:hover:bg-white/5 text-gray-700 dark:text-gray-300'
                 }`}
               >
-                Конфиденциальность
+                {t('settings.privacy')}
               </button>
               <button
                 onClick={() => {
@@ -854,7 +855,7 @@ export default function SettingsScreen() {
                     : 'hover:bg-black/5 dark:hover:bg-white/5 text-gray-700 dark:text-gray-300'
                 }`}
               >
-                Безопасность
+                {t('settings.security')}
               </button>
               <button
                 onClick={() => {
@@ -867,7 +868,7 @@ export default function SettingsScreen() {
                     : 'hover:bg-black/5 dark:hover:bg-white/5 text-gray-700 dark:text-gray-300'
                 }`}
               >
-                Оформление
+                {t('settings.appearance')}
               </button>
               <button
                 onClick={() => {
@@ -880,7 +881,7 @@ export default function SettingsScreen() {
                     : 'hover:bg-black/5 dark:hover:bg-white/5 text-gray-700 dark:text-gray-300'
                 }`}
               >
-                Цвет акцента
+                {t('settings.accent')}
               </button>
               <button
                 onClick={() => {
@@ -893,7 +894,7 @@ export default function SettingsScreen() {
                     : 'hover:bg-black/5 dark:hover:bg-white/5 text-gray-700 dark:text-gray-300'
                 }`}
               >
-                Язык
+                {t('common.language')}
               </button>
               <button
                 onClick={() => {
@@ -906,7 +907,7 @@ export default function SettingsScreen() {
                     : 'hover:bg-black/5 dark:hover:bg-white/5 text-gray-700 dark:text-gray-300'
                 }`}
               >
-                Данные и память
+                {t('settings.storage')}
               </button>
               <button
                 onClick={() => {
@@ -919,7 +920,7 @@ export default function SettingsScreen() {
                     : 'hover:bg-black/5 dark:hover:bg-white/5 text-gray-700 dark:text-gray-300'
                 }`}
               >
-                О приложении
+                {t('settings.about')}
               </button>
               <button
                 onClick={() => {
@@ -932,13 +933,13 @@ export default function SettingsScreen() {
                     : 'hover:bg-black/5 dark:hover:bg-white/5 text-gray-700 dark:text-gray-300'
                 }`}
               >
-                Чат-боты
+                {t('settings.bots')}
               </button>
               <button
                 onClick={() => void logout()}
                 className="w-full flex items-center justify-start text-left px-3 py-2.5 rounded-xl text-sm font-medium text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
               >
-                Выйти
+                {t('settings.logout')}
               </button>
             </div>
           </aside>
