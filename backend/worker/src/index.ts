@@ -11,6 +11,7 @@ import { LinkedDeviceService } from "./lib/linked-device-service";
 import { MessageMutationService } from "./lib/message-mutation-service";
 import { MediaService } from "./lib/media-service";
 import { createRealtimeTicket, verifyRealtimeTicket } from "./lib/realtime-ticket";
+import { markRealtimeDelivered } from "./lib/realtime-store";
 import { SallamUserGateway } from "./lib/sallam-user-gateway";
 
 export interface Env {
@@ -116,19 +117,55 @@ async function handleAuth(request: Request, env: Env): Promise<Response> {
 }
 type RealtimePayload =
   | { event: "message_created" | "message_updated"; conversationId: string; message: unknown }
-  | { event: "receipts_updated"; conversationId: string; userId: string; readAt: string; receiptUpdates: Array<{ messageId: string; senderId: string; receipts: Array<{ userId: string; status: string; deliveredAt: Date | null; readAt: Date | null }> }> };
+  | { event: "receipts_updated"; conversationId: string; userId: string; readAt: string; receiptUpdates: Array<{ messageId: string; senderId: string; receipts: Array<{ userId: string; status: string; deliveredAt: Date | string | null; readAt: Date | string | null }> }> };
+type MessageReceiptView = { userId: string; status: string; deliveredAt: Date | string | null; readAt: Date | string | null };
 
-async function publishRealtime(env: Env, userIds: string[], payload: RealtimePayload): Promise<void> {
-  if (!env.SALLAM_REALTIME) return;
-  await Promise.allSettled([...new Set(userIds)].map(async (userId) => {
-    const id = env.SALLAM_REALTIME!.idFromName(userId);
-    const stub = env.SALLAM_REALTIME!.get(id);
-    await stub.fetch("https://sallam-realtime/broadcast", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-    });
+/** Relays an event and returns the accounts that had an open connection. */
+async function publishRealtime(env: Env, userIds: string[], payload: RealtimePayload): Promise<string[]> {
+  if (!env.SALLAM_REALTIME) return [];
+  const body = JSON.stringify(payload);
+  const results = await Promise.all([...new Set(userIds)].map(async (userId) => {
+    try {
+      const id = env.SALLAM_REALTIME!.idFromName(userId);
+      const response = await env.SALLAM_REALTIME!.get(id).fetch("https://sallam-realtime/broadcast", {
+        method: "POST", headers: { "content-type": "application/json" }, body,
+      });
+      if (!response.ok) return null;
+      const result = await response.json().catch(() => null) as { delivered?: number } | null;
+      return result?.delivered ? userId : null;
+    } catch { return null; }
   }));
+  return results.filter((userId): userId is string => userId !== null);
+}
+
+const receiptsOf = (message: unknown): MessageReceiptView[] => {
+  const receipts = (message as { receipts?: unknown } | null)?.receipts;
+  return Array.isArray(receipts) ? receipts.filter((receipt): receipt is MessageReceiptView => typeof receipt?.userId === "string") : [];
+};
+
+/**
+ * Relays a stored message, then records and reports "delivered" for every
+ * recipient whose device received it, so the sender sees the second tick at once.
+ */
+async function publishCreatedMessage(env: Env, senderId: string, conversationId: string, message: unknown): Promise<void> {
+  const messageId = (message as { id?: unknown }).id;
+  const receipts = receiptsOf(message);
+  const reached = await publishRealtime(env, [...receipts.map((receipt) => receipt.userId), senderId], { event: "message_created", conversationId, message });
+  const delivered = reached.filter((userId) => userId !== senderId);
+  if (typeof messageId !== "string" || !delivered.length) return;
+  const at = new Date().toISOString();
+  const prisma = createDatabase(env);
+  try {
+    await markRealtimeDelivered((sql, params) => prisma.$queryRawUnsafe(sql, ...params) as Promise<Array<Record<string, unknown>>>, messageId, delivered, at);
+  } finally { await prisma.$disconnect().catch(() => undefined); }
+  await publishRealtime(env, [senderId], {
+    event: "receipts_updated", conversationId, userId: delivered[0]!, readAt: at,
+    receiptUpdates: [{
+      messageId, senderId,
+      receipts: receipts.map((receipt) => delivered.includes(receipt.userId) && receipt.status === "SENT"
+        ? { ...receipt, status: "DELIVERED", deliveredAt: at } : receipt),
+    }],
+  });
 }
 
 async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
@@ -150,6 +187,8 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     let data: unknown;
     let realtimePayload: RealtimePayload | null = null;
     let realtimeRecipients: string[] = [];
+    let createdMessage: { conversationId: string; message: unknown } | null = null;
+    let changedMessageId: string | null = null;
     if (path === "/api/v1/realtime/ticket" && request.method === "POST") {
       data = await createRealtimeTicket(session.userId, session.sessionId, env.SALLAM_ACCESS_TOKEN_SECRET!);
     } else if (path === "/api/v1/media/upload" && request.method === "POST" && media) {
@@ -210,12 +249,8 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       const input = await readJsonBody(request) as Record<string, unknown>;
       data = await service.sendMessage(input);
       if (typeof input.conversationId === "string" && !(data as { duplicate?: boolean }).duplicate) {
-        realtimePayload = { event: "message_created", conversationId: input.conversationId, message: data };
-        const members = await prisma.conversationMember.findMany({
-          where: { conversationId: input.conversationId, leftAt: null },
-          select: { userId: true },
-        });
-        realtimeRecipients = members.map((member) => member.userId);
+        // The stored receipts already name every recipient; no extra lookup.
+        createdMessage = { conversationId: input.conversationId, message: data };
       }
     } else if (path === "/api/v1/receipts/read" && request.method === "POST") {
       const input = await readJsonBody(request) as Record<string, unknown>;
@@ -226,16 +261,15 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
           event: "receipts_updated", conversationId: input.conversationId,
           userId: session.userId, readAt: readResult.readAt, receiptUpdates: readResult.receiptUpdates,
         };
-        const members = await prisma.conversationMember.findMany({
-          where: { conversationId: input.conversationId, leftAt: null, userId: { not: session.userId } },
-          select: { userId: true },
-        });
-        realtimeRecipients = members.map((member) => member.userId);
+        // Only the people whose messages were read need the update.
+        realtimeRecipients = [...new Set(readResult.receiptUpdates.map((item) => item.senderId))];
       }
     } else if (/^\/api\/v1\/messages\/[0-9a-f-]{36}$/i.test(path) && request.method === "PATCH") {
       data = await messageMutations.editMessage(path.split("/").pop(), await readJsonBody(request));
+      changedMessageId = path.split("/").pop()!;
     } else if (/^\/api\/v1\/messages\/[0-9a-f-]{36}$/i.test(path) && request.method === "DELETE") {
       data = await messageMutations.deleteMessage(path.split("/").pop());
+      changedMessageId = path.split("/").pop()!;
     } else {
       const typingMatch = path.match(/^\/api\/v1\/conversations\/([0-9a-f-]{36})\/typing$/i);
       const syncMatch = path.match(/^\/api\/v1\/conversations\/([0-9a-f-]{36})\/sync$/i);
@@ -250,6 +284,22 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       } else {
         throw new ApiError(404, "NOT_FOUND", "Route not found.");
       }
+    }
+    if (changedMessageId) {
+      // An edited or deleted message must change on the other person's screen too.
+      const conversationId = (data as { conversationId?: unknown } | null)?.conversationId;
+      const changed = typeof conversationId === "string"
+        ? await (service as unknown as { loadFullMessage(id: string, conversationId: string): Promise<Record<string, unknown> | null> })
+          .loadFullMessage(changedMessageId, conversationId).catch(() => null)
+        : null;
+      if (changed && typeof conversationId === "string") {
+        realtimePayload = { event: "message_updated", conversationId, message: changed };
+        realtimeRecipients = [...receiptsOf(changed).map((receipt) => receipt.userId), session.userId];
+      }
+    }
+    if (createdMessage) {
+      ctx?.waitUntil(publishCreatedMessage(env, session.userId, createdMessage.conversationId, createdMessage.message)
+        .catch((error) => console.warn("[SALLAM_RT] message relay failed", String(error))));
     }
     if (realtimePayload && realtimeRecipients.length) {
       ctx?.waitUntil(publishRealtime(env, realtimeRecipients, realtimePayload));

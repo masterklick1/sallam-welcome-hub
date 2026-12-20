@@ -1,6 +1,7 @@
 import { API_BASE, markSallamConversationRead, readSallamSession, requestSallamRealtimeTicket } from '@/lib/sallam-api'
 import type { SallamMessage } from '@/lib/sallam-api'
 import { useChatStore } from '@/store/chatStore'
+import { mapSallamMessageToMessage } from '@/lib/sallam-chat-adapter'
 
 type ReceiptUpdate = {
   messageId: string
@@ -20,6 +21,49 @@ let reconnectAttempt = 0
 let generation = 0
 let stopped = true
 let connected = false
+let connecting = false
+let pingTimer: number | null = null
+let pongTimer: number | null = null
+const PING_INTERVAL_MS = 25000
+const PONG_TIMEOUT_MS = 6000
+
+function clearHeartbeat() {
+  if (pingTimer !== null) window.clearInterval(pingTimer)
+  if (pongTimer !== null) window.clearTimeout(pongTimer)
+  pingTimer = null
+  pongTimer = null
+}
+
+// A socket can look open long after the network dropped it. Without this check
+// a send waits for its timeout and incoming messages are silently missed.
+function probeSocket() {
+  const current = socket
+  if (!current || current.readyState !== WebSocket.OPEN || pongTimer !== null) return
+  try { current.send('ping') } catch { try { current.close() } catch { /* already closing */ } return }
+  pongTimer = window.setTimeout(() => {
+    pongTimer = null
+    try { current.close(4000, 'Heartbeat timed out') } catch { /* already closing */ }
+    if (socket === current) {
+      // Browsers can take a long time to report a dead socket as closed.
+      socket = null
+      clearHeartbeat()
+      notifyConnectionChange(false)
+      rejectPendingCommands('SALLAM realtime connection lost')
+      scheduleReconnect(generation)
+    }
+  }, PONG_TIMEOUT_MS)
+}
+
+// Returning to the tab or regaining the network reconnects at once instead of
+// waiting out the retry delay.
+function reviveConnection() {
+  if (stopped || document.visibilityState !== 'visible') return
+  if (isRealtimeConnected()) { probeSocket(); return }
+  if (connecting) return
+  if (reconnectTimer !== null) { window.clearTimeout(reconnectTimer); reconnectTimer = null }
+  reconnectAttempt = 0
+  void connect(generation)
+}
 const readReceiptInFlight = new Set<string>()
 const readReceiptPending = new Set<string>()
 type PendingCommand = { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: number }
@@ -103,7 +147,8 @@ function scheduleReconnect(currentGeneration: number) {
 }
 
 async function connect(currentGeneration: number): Promise<void> {
-  if (stopped || currentGeneration !== generation || !readSallamSession()?.accessToken) return
+  if (stopped || connecting || currentGeneration !== generation || !readSallamSession()?.accessToken) return
+  connecting = true
   try {
     const session = readSallamSession()
     if (!session) return
@@ -117,10 +162,17 @@ async function connect(currentGeneration: number): Promise<void> {
     nextSocket.onopen = () => {
       if (currentGeneration !== generation) { nextSocket.close(); return }
       reconnectAttempt = 0
+      clearHeartbeat()
+      pingTimer = window.setInterval(probeSocket, PING_INTERVAL_MS)
       notifyConnectionChange(true)
     }
     nextSocket.onmessage = (event) => {
       if (currentGeneration !== generation || typeof event.data !== 'string') return
+      if (event.data === 'pong') {
+        if (pongTimer !== null) window.clearTimeout(pongTimer)
+        pongTimer = null
+        return
+      }
       let parsed: Record<string, unknown>
       try { parsed = JSON.parse(event.data) as Record<string, unknown> } catch { return }
       if (parsed.type === 'command_ack' || parsed.type === 'command_error') {
@@ -146,6 +198,22 @@ async function connect(currentGeneration: number): Promise<void> {
             void flushReadReceipt(frame.conversationId)
           }
         } else {
+          if (frame.event === 'message_created') {
+            // Show the new message in the chat list now; the refresh below confirms it.
+            const preview = mapSallamMessageToMessage(frame.message, session.userId)
+            const fromOther = frame.message.senderId !== session.userId
+            useChatStore.setState((current) => ({
+              chats: current.chats.map((chat) => chat.id === frame.conversationId &&
+                (!chat.lastMessageTs || new Date(chat.lastMessageTs).getTime() < preview.ts.getTime())
+                ? {
+                    ...chat,
+                    lastMessage: preview.text || chat.lastMessage,
+                    lastMessageTs: preview.ts,
+                    unread: fromOther ? (chat.unread || 0) + 1 : chat.unread,
+                  }
+                : chat),
+            }))
+          }
           void state.initFromSallam().catch((error) => console.warn('SALLAM realtime inbox refresh failed:', error))
         }
         return
@@ -184,7 +252,9 @@ async function connect(currentGeneration: number): Promise<void> {
       try { nextSocket.close() } catch { /* already closing */ }
     }
     nextSocket.onclose = () => {
-      if (socket === nextSocket) socket = null
+      if (socket !== nextSocket) return
+      socket = null
+      clearHeartbeat()
       notifyConnectionChange(false)
       rejectPendingCommands('SALLAM realtime connection closed')
       scheduleReconnect(currentGeneration)
@@ -193,6 +263,8 @@ async function connect(currentGeneration: number): Promise<void> {
     notifyConnectionChange(false)
     console.warn('SALLAM realtime connection failed; HTTP polling remains active:', error)
     scheduleReconnect(currentGeneration)
+  } finally {
+    connecting = false
   }
 }
 
@@ -200,12 +272,17 @@ export function startSallamRealtime(): void {
   if (!stopped) return
   stopped = false
   generation += 1
+  window.addEventListener('online', reviveConnection)
+  document.addEventListener('visibilitychange', reviveConnection)
   void connect(generation)
 }
 
 export function stopSallamRealtime(): void {
   stopped = true
   generation += 1
+  window.removeEventListener('online', reviveConnection)
+  document.removeEventListener('visibilitychange', reviveConnection)
+  clearHeartbeat()
   notifyConnectionChange(false)
   rejectPendingCommands('SALLAM realtime stopped')
   if (reconnectTimer !== null) {
