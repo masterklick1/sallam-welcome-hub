@@ -1,4 +1,5 @@
 import { useRef, useEffect, useMemo, useState } from 'react'
+import { useT } from '@/lib/i18n'
 import { useChatStore } from '@/store/chatStore'
 import { isRealtimeConnected } from '@/lib/sallam-realtime'
 import { ArrowLeft, MoreVertical, Search, Trash2, Users, X } from 'lucide-react'
@@ -27,6 +28,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
     startEdit,
     deleteMessage,
   } = useChatStore()
+  const t = useT()
   const scrollRef = useRef<HTMLDivElement>(null)
   const chat = useChatStore((s) => s.chats.find((c) => c.id === activeChatId))
   const isSallamChat = !!activeChatId && sallamConversationIds.includes(activeChatId)
@@ -92,8 +94,8 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
     const yesterday = new Date(today)
     yesterday.setDate(today.getDate() - 1)
 
-    if (day.getTime() === today.getTime()) return 'Сегодня'
-    if (day.getTime() === yesterday.getTime()) return 'Вчера'
+    if (day.getTime() === today.getTime()) return t('common.today')
+    if (day.getTime() === yesterday.getTime()) return t('common.yesterday')
     return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
   }
 
@@ -101,13 +103,13 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
 
   if (!chat) {
     return (
-      <div className="flex flex-col h-full bg-gradient-to-br from-[#f8f9fc] via-[#f0f2f7] to-[#e8ecf3] dark:from-[#0a0f18] dark:via-[#0e1621] dark:to-[#111b27]">
+      <div className="flex flex-col h-full sgo-screen">
         <header className="flex items-center gap-3 px-3 pt-4 safe-top pb-3 glass-strong dark:glass-strong-dark z-10">
           {!isDesktop && (
             <button
               onClick={goBack}
               className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/5 transition-all tap-target"
-              aria-label="Назад к списку чатов"
+              aria-label={t('chat.backToList')}
             >
               <ArrowLeft size={22} className="text-gray-700 dark:text-gray-300" />
             </button>
@@ -115,12 +117,12 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
           <div className="font-semibold text-[16px] text-gray-900 dark:text-gray-100">SALLAM</div>
         </header>
         <div className="flex-1 flex flex-col items-center justify-center px-6 text-center">
-          <p className="text-sm text-gray-600 dark:text-gray-300">Данные чата обновляются. Переписка не удалена.</p>
+          <p className="text-sm text-gray-600 dark:text-gray-300">{t('chat.updating')}</p>
           <button
             onClick={goBack}
             className="mt-4 rounded-full bg-brand px-5 py-2 text-sm font-semibold text-white"
           >
-            Вернуться к чатам
+            {t('chat.returnToChats')}
           </button>
         </div>
       </div>
@@ -137,7 +139,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   const avatarColor = `hsl(${(chat.id.charCodeAt(2) * 37) % 360}, 50%, 55%)`
 
   return (
-    <div className="flex flex-col h-full bg-gradient-to-br from-[#f8f9fc] via-[#f0f2f7] to-[#e8ecf3] dark:from-[#0a0f18] dark:via-[#0e1621] dark:to-[#111b27]">
+    <div className="flex flex-col h-full sgo-screen">
       {/* Header */}
       <header className="flex items-center gap-3 px-3 pt-4 safe-top pb-3 glass-strong dark:glass-strong-dark z-10">
         {!isDesktop && (
@@ -166,16 +168,16 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
           </h2>
           <p className="text-[12px] text-gray-500 dark:text-gray-400 truncate">
             {chat.typing ? (
-              <span className="text-brand font-medium">печатает...</span>
+              <span className="text-brand font-medium">{t('chat.typing')}</span>
             ) : chat.online ? (
-              <span className="text-online">в сети</span>
+              <span className="text-online">{t('chat.online')}</span>
             ) : chat.isGroup ? (
               <span className="flex items-center gap-1">
                 <Users size={11} />
-                {chat.membersCount} участников
+                {t('chat.members', { n: chat.membersCount ?? 0 })}
               </span>
             ) : (
-              chat.lastSeenText || 'не в сети'
+              chat.lastSeenText || t('chat.offline')
             )}
           </p>
         </div>
@@ -189,12 +191,12 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
         {!isSallamChat && (
           <button
             onClick={() => {
-              if (window.confirm(`Удалить чат "${chat.name}"?`)) {
+              if (window.confirm(t('chat.deleteConfirm', { name: chat.name }))) {
                 void deleteChat(chat.id)
               }
             }}
             className="w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 hover:bg-white dark:hover:bg-surface-dark transition-all duration-200 tap-target shadow-sm"
-            title="Удалить чат"
+            title={t('chat.delete')}
           >
             <Trash2 size={20} className="text-red-500" />
           </button>
@@ -221,7 +223,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
               type="text"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Поиск по чату..."
+              placeholder={t('chat.search.placeholder')}
               className="flex-1 bg-transparent text-sm text-gray-900 dark:text-gray-100 placeholder-gray-400 outline-none"
             />
             {searchQuery && (
@@ -234,7 +236,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
             )}
           </div>
           <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 px-1">
-            Найдено: {visibleMessages.length}
+            {t('chat.found', { n: visibleMessages.length })}
           </p>
         </div>
       )}
@@ -337,7 +339,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
               className="w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark transition-colors flex items-center gap-3"
             >
               <span className="text-lg">↩️</span>
-              Ответить
+              {t('chat.reply')}
             </button>
             <button
               onClick={() => {
@@ -350,7 +352,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
               className="w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark transition-colors flex items-center gap-3"
             >
               <span className="text-lg">✏️</span>
-              Редактировать
+              {t('chat.edit')}
             </button>
             <button
               onClick={() => {
@@ -360,7 +362,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
               className="w-full px-4 py-3 text-left text-[14px] text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors flex items-center gap-3"
             >
               <span className="text-lg">🗑️</span>
-              Удалить
+              {t('chat.remove')}
             </button>
           </div>
         </div>

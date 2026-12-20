@@ -493,7 +493,7 @@ const initialGroupSettings: Record<string, GroupSettings> = {
   grp_team: {
     icon: 'рџ‘Ґ',
     groupType: 'private',
-    inviteLink: 'https://app.lastochka-m.ru/invite/grp_team',
+    inviteLink: 'https://sallam-go.lovable.app/invite/grp_team',
     members: [
       { id: 'usr_me', name: 'Р’С‹' },
       { id: 'usr_max', name: 'РњР°РєСЃ' },
@@ -504,7 +504,7 @@ const initialGroupSettings: Record<string, GroupSettings> = {
   grp_family: {
     icon: 'вќ¤пёЏ',
     groupType: 'private',
-    inviteLink: 'https://app.lastochka-m.ru/invite/grp_family',
+    inviteLink: 'https://sallam-go.lovable.app/invite/grp_family',
     members: [
       { id: 'usr_me', name: 'Р’С‹' },
       { id: 'usr_mom', name: 'РњР°РјР°' },
@@ -753,7 +753,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         [groupId]: {
           icon: 'рџ‘Ґ',
           groupType: 'private',
-          inviteLink: `https://app.lastochka-m.ru/invite/${groupId}`,
+          inviteLink: `https://sallam-go.lovable.app/invite/${groupId}`,
           members: groupMembers,
         },
       },
@@ -835,7 +835,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       ...state.groupSettings,
       [groupId]: {
         ...state.groupSettings[groupId],
-        inviteLink: `https://app.lastochka-m.ru/invite/${groupId}?t=${Date.now().toString(36)}`,
+        inviteLink: `https://sallam-go.lovable.app/invite/${groupId}?t=${Date.now().toString(36)}`,
       },
     },
   })),

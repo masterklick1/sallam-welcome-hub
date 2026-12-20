@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { LANGUAGES } from '@/lib/i18n'
 import { useChatStore } from '@/store/chatStore'
 import { useAuthStore } from '@/store/auth'
 import { changePassword, updateProfile } from '@/lib/email-auth'
@@ -122,7 +123,7 @@ export default function SettingsScreen() {
     : accentColor === 'emerald'
       ? 'Изумруд'
       : 'Роза'
-  const languageLabel = language === 'ru' ? 'Русский' : 'English'
+  const languageLabel = LANGUAGES.find((item) => item.code === language)?.label ?? 'Русский'
   const mediaAutoloadLabel = mediaAutoload === 'all'
     ? 'Wi‑Fi и мобильные данные'
     : mediaAutoload === 'wifi'
@@ -456,19 +457,17 @@ export default function SettingsScreen() {
       return (
         <div className="pt-4">
           <SettingsSection title="Язык">
-            <SettingsItem
-              icon={<Globe size={18} />}
-              label="Русский"
-              right={language === 'ru' ? <Check size={18} className="text-brand" /> : undefined}
-              onClick={() => setLanguage('ru')}
-            />
-            <SettingsDivider />
-            <SettingsItem
-              icon={<Globe size={18} />}
-              label="English"
-              right={language === 'en' ? <Check size={18} className="text-brand" /> : undefined}
-              onClick={() => setLanguage('en')}
-            />
+            {LANGUAGES.map((item, index) => (
+              <div key={item.code}>
+                {index > 0 && <SettingsDivider />}
+                <SettingsItem
+                  icon={<Globe size={18} />}
+                  label={item.label}
+                  right={language === item.code ? <Check size={18} className="text-brand" /> : undefined}
+                  onClick={() => setLanguage(item.code)}
+                />
+              </div>
+            ))}
           </SettingsSection>
         </div>
       )
@@ -586,7 +585,7 @@ export default function SettingsScreen() {
             <SettingsItem
               icon={<Info size={18} />}
               label="Версия"
-              description="Ласточка 1.0.0 (web)"
+              description="SALLAM GO 1.0.0 (web)"
             />
           </SettingsSection>
         </div>
@@ -763,7 +762,7 @@ export default function SettingsScreen() {
           <SettingsItem
             icon={<Info size={18} />}
             label="Версия"
-            description="Ласточка 1.0.0 (web)"
+            description="SALLAM GO 1.0.0 (web)"
           />
         </SettingsSection>
 
@@ -804,7 +803,7 @@ export default function SettingsScreen() {
               : 'Настройки'
 
   return (
-    <div className="flex flex-col h-full bg-gradient-to-br from-[#f8f9fc] via-[#f0f2f7] to-[#e8ecf3] dark:from-[#0a0f18] dark:via-[#0e1621] dark:to-[#111b27]">
+    <div className="flex flex-col h-full sgo-screen">
       <header className="flex items-center gap-3 px-3 pt-12 pb-3 safe-top glass-strong dark:glass-strong-dark z-10">
         <button
           onClick={handleBack}

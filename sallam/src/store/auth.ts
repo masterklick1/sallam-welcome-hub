@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { t } from '@/lib/i18n'
 import { normalizeEmail } from '@/lib/phone-utils'
 import {
   clearSallamSession, loginWithSallam, logoutSallam, readSallamSession,
@@ -81,7 +82,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       authenticated(tokens.userId, identifier.trim())
       void get().loadProfile()
     } catch (error) {
-      set({ isLoading: false, error: error instanceof Error ? error.message : 'Ошибка входа' })
+      set({ isLoading: false, error: error instanceof Error ? error.message : t('auth.error.login') })
     }
   },
 
@@ -106,7 +107,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         verificationStep: 'email-sent',
       })
     } catch (error) {
-      set({ isLoading: false, error: error instanceof Error ? error.message : 'Ошибка регистрации' })
+      set({ isLoading: false, error: error instanceof Error ? error.message : t('auth.error.register') })
     }
   },
 
@@ -117,7 +118,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   verifyRegistrationEmail: async (code) => {
     const { registrationId, challengeId, loginForVerification, passwordForVerification, displayNameForVerification } = get()
     if (!registrationId || !challengeId || !loginForVerification || !passwordForVerification) {
-      set({ error: 'Сессия регистрации не найдена. Начните регистрацию заново.' })
+      set({ error: t('auth.error.noRegistration') })
       return
     }
     set({ isLoading: true, error: null })
@@ -129,7 +130,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       authenticated(tokens.userId, displayNameForVerification)
       void get().loadProfile()
     } catch (error) {
-      set({ isLoading: false, error: error instanceof Error ? error.message : 'Не удалось подтвердить email' })
+      set({ isLoading: false, error: error instanceof Error ? error.message : t('auth.error.verify') })
     }
   },
 

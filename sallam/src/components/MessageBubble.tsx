@@ -1,4 +1,5 @@
 ﻿import { format } from 'date-fns'
+import { useT } from '@/lib/i18n'
 import clsx from 'clsx'
 import { Check, CheckCheck, Copy, Download, FileText } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -134,6 +135,7 @@ export default function MessageBubble({
   onReactionSelect,
 }: MessageBubbleProps) {
   const { setFullscreenImage, emojiStyle } = useChatStore()
+  const t = useT()
   const [showReactionPicker, setShowReactionPicker] = useState(false)
   const [copiedCodeIndex, setCopiedCodeIndex] = useState<number | null>(null)
   const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({})
@@ -344,7 +346,7 @@ export default function MessageBubble({
         {/* Time + Read status */}
         <div className={clsx('flex items-center gap-1 float-right ml-2.5 -mb-0.5 relative top-[2px]')}>
           {message.edited && (
-            <span className="text-[10px] text-gray-400/80 dark:text-gray-500/80 mr-0.5 font-medium">СЂРµРґ.</span>
+            <span className="text-[10px] text-gray-400/80 dark:text-gray-500/80 mr-0.5 font-medium">{t('chat.edited')}</span>
           )}
           <span className="text-[11px] text-gray-400/80 dark:text-gray-500/80 tabular-nums">
             {format(message.ts, 'HH:mm')}

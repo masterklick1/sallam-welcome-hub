@@ -233,7 +233,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
   }
 
   return (
-    <div className={embedded ? 'h-full' : 'flex flex-col h-full bg-gradient-to-br from-[#f8f9fc] via-[#f0f2f7] to-[#e8ecf3] dark:from-[#0a0f18] dark:via-[#0e1621] dark:to-[#111b27]'}>
+    <div className={embedded ? 'h-full' : 'flex flex-col h-full sgo-screen'}>
       {!embedded && (
         <header className="flex items-center gap-3 px-3 pt-12 pb-3 safe-top glass-strong dark:glass-strong-dark z-10">
           <button

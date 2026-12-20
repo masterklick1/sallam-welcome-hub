@@ -4,7 +4,7 @@ import type { MeTopic, Topic, TinodeContact, TinodeMessage } from 'tinode-sdk'
 const HOST = (import.meta.env.VITE_TINODE_HOST as string) || 'app.lastochka-m.ru'
 const API_KEY = (import.meta.env.VITE_TINODE_API_KEY as string) || 'AQEAAAABAAD_rAp4DJh05a1HAwFT3A6K'
 const SECURE = (import.meta.env.VITE_TINODE_SECURE as string | undefined) === 'false' ? false : true
-const APP_NAME = (import.meta.env.VITE_APP_NAME as string) || 'Ласточка'
+const APP_NAME = (import.meta.env.VITE_APP_NAME as string) || 'SALLAM GO'
 
 // Number of messages to load per page
 export const MESSAGES_PAGE = 24

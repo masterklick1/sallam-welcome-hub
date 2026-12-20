@@ -233,3 +233,114 @@
   .sgo-brand-panel, .sgo-form-panel { min-height: 100vh !important; padding-top: 24px !important; padding-bottom: 24px !important; }
   .sgo-brand-panel > div:nth-child(2) { transform: scale(.88); transform-origin: left center; }
 }
+
+/* SALLAM GO glass system: glowing backdrop + translucent panels, shared by every screen */
+.sgo-app {
+  position: relative;
+  isolation: isolate;
+  background-color: #e9eefb;
+  background-image:
+    radial-gradient(ellipse at 8% 6%, rgba(86, 170, 255, .38), transparent 42%),
+    radial-gradient(ellipse at 94% 10%, rgba(160, 120, 255, .34), transparent 40%),
+    radial-gradient(ellipse at 60% 104%, rgba(64, 205, 225, .30), transparent 46%),
+    linear-gradient(135deg, #eef3ff 0%, #e6ebfb 52%, #efe9fc 100%);
+}
+.dark .sgo-app {
+  background-color: #070b1b;
+  background-image:
+    radial-gradient(ellipse at 10% 8%, rgba(42, 104, 220, .34), transparent 40%),
+    radial-gradient(ellipse at 90% 6%, rgba(125, 70, 220, .30), transparent 38%),
+    radial-gradient(ellipse at 55% 104%, rgba(17, 155, 190, .22), transparent 46%),
+    linear-gradient(135deg, #070b1b 0%, #0b1230 52%, #10102a 100%);
+}
+.sgo-screen {
+  position: relative;
+  background: rgba(255, 255, 255, .46);
+  -webkit-backdrop-filter: blur(28px) saturate(165%);
+  backdrop-filter: blur(28px) saturate(165%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7);
+}
+.dark .sgo-screen {
+  background: rgba(13, 20, 49, .50);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .10);
+}
+.sgo-glass {
+  background: rgba(255, 255, 255, .62);
+  border: 1px solid rgba(255, 255, 255, .78);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  backdrop-filter: blur(20px) saturate(165%);
+  box-shadow: 0 8px 28px rgba(49, 70, 140, .12), inset 0 1px 0 rgba(255, 255, 255, .85);
+}
+.dark .sgo-glass {
+  background: rgba(255, 255, 255, .075);
+  border-color: rgba(196, 214, 255, .18);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, .32), inset 0 1px 0 rgba(255, 255, 255, .14);
+}
+.sgo-glass-focus:focus-within {
+  border-color: rgba(84, 170, 255, .85);
+  box-shadow: 0 0 0 4px rgba(68, 150, 255, .14), 0 8px 28px rgba(49, 70, 140, .14);
+}
+.sgo-title {
+  background: linear-gradient(100deg, #1fa9dc, #4f63f2 55%, #8a52dc);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  letter-spacing: .04em;
+}
+.dark .sgo-title { background-image: linear-gradient(100deg, #9cecff, #6fa8ff 55%, #d49bff); }
+.sgo-fab {
+  position: absolute;
+  right: 18px;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 58px;
+  height: 58px;
+  border-radius: 9999px;
+  color: #fff;
+  background: linear-gradient(135deg, #27b9e8, #5368f5 54%, #8954dc);
+  border: 1px solid rgba(255, 255, 255, .45);
+  box-shadow: 0 14px 34px rgba(67, 103, 240, .42), inset 0 1px 0 rgba(255, 255, 255, .45);
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+.sgo-fab:hover { transform: translateY(-2px) scale(1.04); }
+.sgo-fab:active { transform: scale(.96); }
+.sgo-lang {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, .09);
+  border: 1px solid rgba(196, 214, 255, .26);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18);
+}
+.sgo-lang-icon { margin: 0 4px 0 6px; color: rgba(225, 235, 255, .75); }
+.sgo-lang-item {
+  min-width: 36px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  color: rgba(225, 235, 255, .72);
+  transition: background .18s ease, color .18s ease;
+}
+.sgo-lang-item:hover { color: #fff; }
+.sgo-lang-item-active {
+  color: #fff;
+  background: linear-gradient(105deg, #27b9e8, #5368f5 54%, #8954dc);
+  box-shadow: 0 4px 14px rgba(67, 103, 240, .35);
+}
+.sgo-auth-lang { position: absolute; top: max(16px, env(safe-area-inset-top)); right: 16px; z-index: 30; }
+@media (max-width: 1279px) {
+  .sgo-auth { padding-top: max(70px, calc(env(safe-area-inset-top) + 58px)) !important; }
+}
+.sgo-list-header { padding-top: calc(18px + env(safe-area-inset-top, 0px)); }
+.sgo-card svg + input { padding-left: 58px !important; }
+.sgo-card input[type="password"], .sgo-card input[autocomplete$="password"] { padding-right: 56px !important; }

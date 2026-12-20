@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-export type AppLanguage = 'ru' | 'en'
+export type AppLanguage = 'ru' | 'en' | 'uz' | 'kk' | 'tg'
 export type AccentColor = 'indigo' | 'emerald' | 'rose'
 export type MediaAutoload = 'all' | 'wifi' | 'none'
 
@@ -46,6 +46,15 @@ type SettingsFields = Pick<
   | 'mediaAutoload'
 >
 
+function detectLanguage(): AppLanguage {
+  try {
+    const browser = (navigator.language || '').toLowerCase().slice(0, 2)
+    return browser === 'en' || browser === 'uz' || browser === 'kk' || browser === 'tg' ? browser : 'ru'
+  } catch {
+    return 'ru'
+  }
+}
+
 const defaultSettings: SettingsFields = {
   notificationsEnabled: true,
   chatNotificationsEnabled: true,
@@ -54,7 +63,7 @@ const defaultSettings: SettingsFields = {
   privacyAllowSearch: true,
   privacyReadReceipts: true,
   security2FA: false,
-  language: 'ru',
+  language: detectLanguage(),
   accentColor: 'indigo',
   mediaAutoload: 'all',
 }

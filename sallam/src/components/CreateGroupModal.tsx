@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useT } from '@/lib/i18n'
 import { X, Users } from 'lucide-react'
 import { useChatStore } from '@/store/chatStore'
 
@@ -9,6 +10,7 @@ export default function CreateGroupModal() {
     closeCreateGroupModal,
     createGroup,
   } = useChatStore()
+  const t = useT()
   const [groupName, setGroupName] = useState('')
   const [selectedMembers, setSelectedMembers] = useState<string[]>([])
   const [memberSearch, setMemberSearch] = useState('')
@@ -64,7 +66,7 @@ export default function CreateGroupModal() {
             <div className="w-8 h-8 rounded-full bg-brand/15 text-brand flex items-center justify-center">
               <Users size={18} />
             </div>
-            <h3 className="text-[16px] font-semibold text-gray-900 dark:text-gray-100">Новая группа</h3>
+            <h3 className="text-[16px] font-semibold text-gray-900 dark:text-gray-100">{t('group.new')}</h3>
           </div>
           <button
             onClick={handleClose}
@@ -77,32 +79,32 @@ export default function CreateGroupModal() {
         <div className="px-5 py-4 space-y-4">
           <div>
             <label className="block text-[13px] font-medium text-gray-600 dark:text-gray-300 mb-2">
-              Название группы
+              {t('group.name')}
             </label>
             <input
               type="text"
               value={groupName}
               onChange={(event) => setGroupName(event.target.value)}
-              placeholder="Например: Проект Ласточка"
+              placeholder={t('group.name.placeholder')}
               className="w-full h-11 rounded-xl px-3.5 bg-gray-50 dark:bg-surface-variant-dark border border-gray-200/70 dark:border-gray-600/40 text-gray-900 dark:text-gray-100 placeholder-gray-400 outline-none focus:ring-2 focus:ring-brand/25"
             />
           </div>
 
           <div>
             <label className="block text-[13px] font-medium text-gray-600 dark:text-gray-300 mb-2">
-              Участники ({selectedMembers.length})
+              {t('group.members', { n: selectedMembers.length })}
             </label>
             <input
               type="text"
               value={memberSearch}
               onChange={(event) => setMemberSearch(event.target.value)}
-              placeholder="Поиск по имени, логину, телефону"
+              placeholder={t('group.search')}
               className="w-full h-10 rounded-xl px-3 mb-2.5 bg-gray-50 dark:bg-surface-variant-dark border border-gray-200/70 dark:border-gray-600/40 text-gray-900 dark:text-gray-100 placeholder-gray-400 outline-none focus:ring-2 focus:ring-brand/25"
             />
             <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
               {users.length === 0 && (
                 <div className="text-sm text-gray-500 dark:text-gray-400 px-1 py-2">
-                  Пользователи не найдены
+                  {t('group.noUsers')}
                 </div>
               )}
               {users.map((user) => (
@@ -131,14 +133,14 @@ export default function CreateGroupModal() {
             onClick={handleClose}
             className="h-10 px-4 rounded-xl bg-gray-100 dark:bg-surface-variant-dark text-gray-700 dark:text-gray-300 font-medium"
           >
-            Отмена
+            {t('common.cancel')}
           </button>
           <button
             onClick={handleCreate}
             disabled={!groupName.trim() || selectedMembers.length === 0}
             className="h-10 px-4 rounded-xl bg-brand text-white font-medium disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            Создать группу
+            {t('group.create')}
           </button>
         </div>
       </div>

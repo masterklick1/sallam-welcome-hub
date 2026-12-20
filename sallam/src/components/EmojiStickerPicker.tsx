@@ -1,4 +1,5 @@
 import { useChatStore } from '@/store/chatStore'
+import { useT } from '@/lib/i18n'
 import { X } from 'lucide-react'
 
 const COMMON_EMOJIS: string[][] = [
@@ -24,6 +25,7 @@ export default function EmojiStickerPicker() {
     setSelectedStickerPack,
     emojiStyle,
   } = useChatStore()
+  const t = useT()
 
   if (!showEmojiPicker && !showStickerPicker) return null
 
@@ -52,7 +54,7 @@ export default function EmojiStickerPicker() {
                 : 'bg-white/60 dark:bg-surface-variant-dark/60 text-gray-600 dark:text-gray-300'
             }`}
           >
-            Эмодзи
+            {t('input.emoji')}
           </button>
           <button
             onClick={() => setShowStickerPicker(true)}
@@ -62,7 +64,7 @@ export default function EmojiStickerPicker() {
                 : 'bg-white/60 dark:bg-surface-variant-dark/60 text-gray-600 dark:text-gray-300'
             }`}
           >
-            Стикеры
+            {t('input.stickers')}
           </button>
         </div>
         <button

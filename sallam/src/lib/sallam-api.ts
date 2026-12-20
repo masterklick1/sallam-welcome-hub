@@ -1,3 +1,5 @@
+import { t } from '@/lib/i18n';
+
 export const API_BASE = 'https://sallam-api.masterklick1.workers.dev';
 
 type ApiEnvelope<T> = { success: boolean; data: T | null; error: { code?: string; message?: string } | null };
@@ -146,7 +148,7 @@ async function sendJson(path: string, body: unknown, accessToken?: string, metho
       body: JSON.stringify(body),
     });
   } catch {
-    throw new Error('Не удалось связаться с сервером SALLAM. Проверьте подключение к интернету.');
+    throw new Error(t('auth.error.network'));
   }
 }
 
@@ -171,7 +173,7 @@ async function get<T>(path: string, accessToken: string): Promise<T> {
     try {
       return await fetch(`${API_BASE}${path}`, { method: 'GET', headers: { authorization: `Bearer ${token}` } });
     } catch {
-      throw new Error('Не удалось связаться с сервером SALLAM. Проверьте подключение к интернету.');
+      throw new Error(t('auth.error.network'));
     }
   };
   const response = await send(accessToken);

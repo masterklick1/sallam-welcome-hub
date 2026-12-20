@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { useT } from '@/lib/i18n'
 import { format } from 'date-fns'
 import { isToday, isYesterday } from 'date-fns'
 import clsx from 'clsx'
@@ -12,6 +13,7 @@ interface ChatItemProps {
 }
 
 function ChatItem({ chat, isActive, onClick }: ChatItemProps) {
+  const t = useT()
   const initials = chat.name
     .split(' ')
     .map((w) => w[0])
@@ -25,11 +27,11 @@ function ChatItem({ chat, isActive, onClick }: ChatItemProps) {
   const formatTime = (date?: Date) => {
     if (!date) return ''
     if (isToday(date)) return format(date, 'HH:mm')
-    if (isYesterday(date)) return 'Вчера'
+    if (isYesterday(date)) return t('common.yesterday')
     return format(date, 'dd.MM')
   }
 
-  const messagePreview = chat.typing ? 'печатает...' : (chat.lastMessage || '')
+  const messagePreview = chat.typing ? t('chat.typing') : (chat.lastMessage || '')
   const timeLabel = formatTime(chat.lastMessageTs)
 
   return (
@@ -81,7 +83,7 @@ function ChatItem({ chat, isActive, onClick }: ChatItemProps) {
             </h3>
             {(chat.botId || chat.isBot) && (
               <span className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">
-                Бот
+                {t('chat.bot')}
               </span>
             )}
           </div>

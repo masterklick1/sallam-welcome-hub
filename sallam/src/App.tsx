@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { useT } from '@/lib/i18n'
+import { useUserSettingsStore } from '@/store/userSettingsStore'
 import { useChatStore } from '@/store/chatStore'
 import { useAuthStore } from '@/store/auth'
 import ChatListScreen from '@/components/ChatListScreen'
@@ -16,10 +18,15 @@ export default function App() {
   const { view, darkMode, fullscreenImage, activeChatId } = useChatStore()
   const { isAuthenticated, isLoading, tryAutoLogin } = useAuthStore()
   const isDesktop = useDesktopLayout()
+  const language = useUserSettingsStore((state) => state.language)
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode)
   }, [darkMode])
+
+  useEffect(() => {
+    document.documentElement.lang = language
+  }, [language])
 
   useEffect(() => {
     void tryAutoLogin()
@@ -137,10 +144,10 @@ export default function App() {
   if (showSettings || showSearch || showBots) {
     const standalone = showSearch ? <SearchScreen /> : showBots ? <BotsScreen /> : <SettingsScreen />
     return (
-      <div className="h-full w-full overflow-hidden relative">
+      <div className="sgo-app h-full w-full overflow-hidden relative">
         {isDesktop ? (
           <div className="h-full w-full max-w-[1600px] mx-auto p-3 md:p-4 lg:p-6">
-            <div className="h-full rounded-3xl overflow-hidden shadow-2xl shadow-black/10 dark:shadow-black/30 bg-white/50 dark:bg-[#0e1621]/60 border border-white/30 dark:border-white/10 backdrop-blur-sm">
+            <div className="h-full rounded-3xl overflow-hidden shadow-2xl shadow-black/10 dark:shadow-black/30 border border-white/50 dark:border-white/10">
               {standalone}
             </div>
           </div>
@@ -152,14 +159,14 @@ export default function App() {
   }
 
   return (
-    <div className="h-full w-full overflow-hidden relative">
+    <div className="sgo-app h-full w-full overflow-hidden relative">
       {isDesktop ? (
         <div className="h-full w-full max-w-[1600px] mx-auto p-3 md:p-4 lg:p-6">
           <div className="h-full grid grid-cols-[360px_1fr] gap-4">
-            <div className="h-full rounded-3xl overflow-hidden shadow-2xl shadow-black/10 dark:shadow-black/30">
+            <div className="h-full rounded-3xl overflow-hidden shadow-2xl shadow-black/10 dark:shadow-black/30 border border-white/50 dark:border-white/10">
               <ChatListScreen isDesktop />
             </div>
-            <div className="h-full rounded-3xl overflow-hidden shadow-2xl shadow-black/10 dark:shadow-black/30 bg-white/50 dark:bg-[#0e1621]/60 border border-white/30 dark:border-white/10 backdrop-blur-sm">
+            <div className="h-full rounded-3xl overflow-hidden shadow-2xl shadow-black/10 dark:shadow-black/30 border border-white/50 dark:border-white/10">
               {activeChatId ? (
                 <ChatScreen isDesktop />
               ) : (
@@ -196,14 +203,15 @@ function useDesktopLayout(): boolean {
 }
 
 function EmptyDesktopState() {
+  const t = useT()
   return (
-    <div className="h-full flex flex-col items-center justify-center text-center px-6">
+    <div className="sgo-screen h-full flex flex-col items-center justify-center text-center px-6">
       <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-cyan-400/20 to-violet-500/20 border border-white/20 flex items-center justify-center mb-5 shadow-lg shadow-indigo-500/10">
         <MessageCircle size={36} className="text-cyan-300" />
       </div>
       <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2">SALLAM GO</h2>
       <p className="text-sm text-gray-600 dark:text-gray-400 max-w-sm">
-        Выберите чат слева, чтобы открыть переписку. Общайтесь без границ на mobile, web и desktop.
+        {t('empty.desktop')}
       </p>
     </div>
   )

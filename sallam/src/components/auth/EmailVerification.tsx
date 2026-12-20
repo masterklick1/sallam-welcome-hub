@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
+import { useT } from '@/lib/i18n'
 import { ArrowLeft, Mail } from 'lucide-react'
 
 interface EmailVerificationProps {
@@ -17,10 +18,11 @@ export default function EmailVerification({
   onBack,
   isLoading,
   error,
-  title = 'Введите код из письма',
-  description = 'Мы отправили код подтверждения на ваш email',
+  title,
+  description,
 }: EmailVerificationProps) {
   const [code, setCode] = useState(['', '', '', '', '', ''])
+  const t = useT()
   const inputRefs = useRef<(HTMLInputElement | null)[]>([])
 
   // Форматирование email для отображения (скрываем часть)
@@ -93,7 +95,7 @@ export default function EmailVerification({
         disabled={isLoading}
       >
         <ArrowLeft size={16} />
-        Назад
+        {t('common.back')}
       </button>
 
       {/* Заголовок */}
@@ -102,10 +104,10 @@ export default function EmailVerification({
           <Mail className="w-8 h-8 text-brand" />
         </div>
         <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2">
-          {title}
+          {title ?? t('auth.verify.title')}
         </h2>
         <p className="text-sm text-gray-500 dark:text-gray-400">
-          {description}
+          {description ?? t('auth.verify.description')}
         </p>
         <p className="text-sm font-medium text-brand mt-2">
           {formatEmailForDisplay(email)}
@@ -128,7 +130,7 @@ export default function EmailVerification({
               onKeyDown={(e) => handleKeyDown(index, e)}
               disabled={isLoading}
               className={inputClass}
-              aria-label={`Символ ${index + 1}`}
+              aria-label={t('auth.verify.digit', { n: index + 1 })}
             />
           ))}
         </div>
@@ -144,23 +146,23 @@ export default function EmailVerification({
       {/* Индикатор загрузки */}
       {isLoading && (
         <p className="text-sm text-gray-500 dark:text-gray-400 text-center">
-          Проверяем код...
+          {t('auth.verify.checking')}
         </p>
       )}
 
       {/* Повторная отправка */}
       <div className="text-center">
         <p className="text-sm text-gray-500 dark:text-gray-400">
-          Не получили письмо?{' '}
+          {t('auth.verify.noEmail')}{' '}
           <button 
             className="text-brand dark:text-brand hover:underline font-medium"
             disabled={isLoading}
           >
-            Отправить повторно
+            {t('auth.verify.resend')}
           </button>
         </p>
         <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">
-          Проверьте также папку «Спам»
+          {t('auth.verify.spam')}
         </p>
       </div>
     </div>

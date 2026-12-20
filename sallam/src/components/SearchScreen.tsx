@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react'
+import { useT } from '@/lib/i18n'
 import { ArrowLeft, Search } from 'lucide-react'
 import { useChatStore } from '@/store/chatStore'
 import ChatItem from './ChatItem'
@@ -15,6 +16,7 @@ export default function SearchScreen() {
     setActiveChat,
     openSallamUserChat,
   } = useChatStore()
+  const t = useT()
 
   useEffect(() => {
     const query = searchQuery.trim()
@@ -34,7 +36,7 @@ export default function SearchScreen() {
   }, [searchResults])
 
   return (
-    <div className="flex flex-col h-full bg-gradient-to-br from-[#f8f9fc] via-[#f0f2f7] to-[#e8ecf3] dark:from-[#0a0f18] dark:via-[#0e1621] dark:to-[#111b27]">
+    <div className="flex flex-col h-full sgo-screen">
       <header className="flex items-center gap-3 px-3 pt-12 pb-3 safe-top glass-strong dark:glass-strong-dark z-10">
         <button
           onClick={() => {
@@ -45,23 +47,23 @@ export default function SearchScreen() {
         >
           <ArrowLeft size={22} className="text-gray-700 dark:text-gray-300" />
         </button>
-        <h1 className="text-[20px] font-bold text-gray-900 dark:text-gray-100">Поиск</h1>
+        <h1 className="text-[20px] font-bold text-gray-900 dark:text-gray-100">{t('search.title')}</h1>
       </header>
 
       <div className="px-4 pt-[15px] pb-2">
         <p className="text-[13px] text-gray-600 dark:text-gray-300">
-          Найти человека по Sallam-Go номеру, логину или имени, а также группу
+          {t('search.hint')}
         </p>
       </div>
 
       <div className="px-4 pb-3">
-        <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-white dark:bg-surface-dark shadow-glass">
+        <div className="sgo-glass sgo-glass-focus flex items-center gap-2.5 px-4 h-12 rounded-2xl">
           <Search size={18} className="text-gray-400 flex-shrink-0" />
           <input
             type="text"
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
-            placeholder="Sallam-Go номер, @login или имя"
+            placeholder={t('search.placeholder')}
             className="flex-1 bg-transparent text-[15px] text-gray-900 dark:text-gray-100 placeholder-gray-400 outline-none"
             autoFocus
           />
@@ -71,16 +73,16 @@ export default function SearchScreen() {
       <div className="flex-1 overflow-y-auto overscroll-contain">
         {searchError && searchQuery.trim().length >= 2 && (
           <div className="mx-4 my-2 rounded-xl border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-            Не удалось выполнить поиск SALLAM: {searchError}
+            {t('list.searchError', { error: searchError })}
           </div>
         )}
 
         {isSearching && (
-          <div className="px-4 py-2 text-sm text-gray-500 dark:text-gray-400">Поиск...</div>
+          <div className="px-4 py-2 text-sm text-gray-500 dark:text-gray-400">{t('common.searching')}</div>
         )}
 
         {!isSearching && searchQuery.trim().length >= 2 && results.length === 0 && (
-          <div className="px-4 py-2 text-sm text-gray-500 dark:text-gray-400">Ничего не найдено</div>
+          <div className="px-4 py-2 text-sm text-gray-500 dark:text-gray-400">{t('common.nothingFound')}</div>
         )}
 
         {!isSearching && results.map((chat) => (
@@ -100,7 +102,7 @@ export default function SearchScreen() {
 
         {!isSearching && searchQuery.trim().length < 2 && (
           <div className="px-4 py-2 text-sm text-gray-500 dark:text-gray-400">
-            Введите минимум 2 символа
+            {t('search.min')}
           </div>
         )}
       </div>

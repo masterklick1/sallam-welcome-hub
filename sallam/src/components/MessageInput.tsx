@@ -1,4 +1,5 @@
 ﻿import { useEffect, useState, useRef } from 'react'
+import { useT } from '@/lib/i18n'
 import { useChatStore } from '@/store/chatStore'
 import { draftyToMarkdown } from '@/lib/tinode-client'
 import { setSallamTyping } from '@/lib/sallam-api'
@@ -154,6 +155,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
     startReply, startEdit,
     messages, activeChatId,
   } = useChatStore()
+  const t = useT()
 
   const replyMessage = replyToId && activeChatId
     ? messages[activeChatId]?.find((m) => m.id === replyToId)
@@ -283,13 +285,13 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
     if (!file) return
     const allowed = file.type.startsWith('image/') || (sallamMode && file.type === 'application/pdf')
     if (!allowed) {
-      window.alert('Поддерживаются изображения и PDF-файлы.')
+      window.alert(t('input.unsupported'))
       e.target.value = ''
       return
     }
     void sendMessage('', file).catch((error) => {
       console.error('Attachment send failed:', error)
-      window.alert(error instanceof Error ? error.message : 'Не удалось отправить файл.')
+      window.alert(error instanceof Error ? error.message : t('input.sendFailed'))
     })
     e.target.value = ''
   }
@@ -399,7 +401,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
       sel.addRange(range)
     } else {
       // No selection вЂ” insert placeholder and select it
-      el.textContent = 'текст'
+      el.textContent = t('input.sampleText')
       range.insertNode(el)
       range.selectNodeContents(el)
       sel.removeAllRanges()
@@ -490,7 +492,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
         <div className="flex items-center gap-2 px-3 py-2 glass-strong dark:glass-strong-dark border-t border-gray-200/30 dark:border-gray-700/20">
           <div className="flex-1 min-w-0">
             <p className="text-[12px] font-semibold text-brand truncate">
-              Ответ: {replyMessage.senderName || 'Пользователь'}
+              {t('input.replyTo', { name: replyMessage.senderName || t('input.user') })}
             </p>
             <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
               {replyMessage.text}
@@ -507,7 +509,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
       {editingMessageId && (
         <div className="flex items-center gap-2 px-3 py-2 glass-strong dark:glass-strong-dark border-t border-gray-200/30 dark:border-gray-700/20">
           <div className="flex-1 min-w-0">
-            <p className="text-[12px] font-semibold text-brand truncate">Редактирование сообщения</p>
+            <p className="text-[12px] font-semibold text-brand truncate">{t('input.editing')}</p>
           </div>
           <button type="button" onClick={() => startEdit(null)}
             className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/5 transition-all">
@@ -519,14 +521,14 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
       {/* Formatting toolbar */}
       {isFocused && !showLinkInput && !sallamMode && (
         <div className="flex items-center gap-0.5 px-3 py-1 glass-strong dark:glass-strong-dark border-t border-gray-200/30 dark:border-gray-700/20">
-          <FmtBtn onActivate={() => applyFormat('bold')}   title="Жирный (Ctrl+B)"><Bold         size={14} /></FmtBtn>
-          <FmtBtn onActivate={() => applyFormat('italic')} title="Курсив (Ctrl+I)"><Italic        size={14} /></FmtBtn>
-          <FmtBtn onActivate={() => applyFormat('strike')} title="Зачёркнутый (Ctrl+U)"><Strikethrough size={14} /></FmtBtn>
-          <FmtBtn onActivate={() => applyFormat('code')}   title="Код"><Code          size={14} /></FmtBtn>
+          <FmtBtn onActivate={() => applyFormat('bold')}   title={t('input.bold')}><Bold         size={14} /></FmtBtn>
+          <FmtBtn onActivate={() => applyFormat('italic')} title={t('input.italic')}><Italic        size={14} /></FmtBtn>
+          <FmtBtn onActivate={() => applyFormat('strike')} title={t('input.strike')}><Strikethrough size={14} /></FmtBtn>
+          <FmtBtn onActivate={() => applyFormat('code')}   title={t('input.code')}><Code          size={14} /></FmtBtn>
           <div className="w-px h-4 bg-gray-200/60 dark:bg-gray-600/40 mx-1" />
-          <FmtBtn onActivate={handleLinkButton} title="Ссылка"><Link size={14} /></FmtBtn>
+          <FmtBtn onActivate={handleLinkButton} title={t('input.link')}><Link size={14} /></FmtBtn>
           <div className="flex-1" />
-          <span className="text-[10px] text-gray-400/60 dark:text-gray-600/60 pr-1 select-none">Shift+Enter - новая строка</span>
+          <span className="text-[10px] text-gray-400/60 dark:text-gray-600/60 pr-1 select-none">{t('input.newLine')}</span>
         </div>
       )}
 
@@ -547,7 +549,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
             className="flex-1 bg-transparent text-[13px] text-gray-900 dark:text-gray-100 placeholder-gray-400 outline-none"
           />
           <button type="button" onClick={applyLink} disabled={!linkUrl.trim()}
-            className="text-[13px] font-semibold text-brand disabled:opacity-30 transition-opacity">ОК</button>
+            className="text-[13px] font-semibold text-brand disabled:opacity-30 transition-opacity">{t('common.ok')}</button>
           <button type="button" onClick={cancelLink}>
             <X size={14} className="text-gray-400" />
           </button>
@@ -569,7 +571,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
 
         <button type="button" onClick={handlePickImage}
           className="w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 text-gray-500 dark:text-gray-300 hover:bg-white dark:hover:bg-surface-dark transition-all duration-200 tap-target shadow-sm"
-          title={sallamMode ? 'Прикрепить фото или PDF' : 'Выбрать изображение'}>
+          title={sallamMode ? t('input.attach') : t('input.pickImage')}>
           <ImagePlus size={22} />
         </button>
 
@@ -578,7 +580,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
           {/* Placeholder */}
           {isEmpty && (
             <span className="absolute top-2.5 left-4 text-[15px] text-gray-400 pointer-events-none select-none leading-relaxed">
-              Сообщение...
+              {t('input.placeholder')}
             </span>
           )}
           <div
