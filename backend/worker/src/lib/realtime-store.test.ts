@@ -78,6 +78,7 @@ async function setup() {
           get: async (key: string) => stored.get(key),
           put: async (key: string, value: unknown) => { stored.set(key, value); },
           delete: async (key: string) => stored.delete(key),
+          list: async ({ prefix }: { prefix: string }) => new Map([...stored].filter(([key]) => key.startsWith(prefix))),
         },
         getWebSockets: () => (clients.get(userId) ?? []).filter((client) => !client.closed).map((client) => client.socket),
       } as unknown as DurableObjectState;
@@ -100,7 +101,9 @@ async function setup() {
     command(userId, client, { type: "send_message", conversationId, clientMessageId, text });
   const rows = async (sql: string, params: unknown[] = []) => (await pg.query(sql, params)).rows as Frame[];
 
-  return { pg, order, connect, command, send, rows };
+  const close = (userId: string, client: Client) => gateways.get(userId)!.webSocketClose(client.socket, 1000, "", true);
+
+  return { pg, order, connect, command, send, rows, close };
 }
 
 describe("realtime messaging", () => {
@@ -213,5 +216,41 @@ describe("realtime messaging", () => {
     await ctx.command(CAROL, carol, { type: "mark_read", conversationId: CHAT });
     expect(carol.frames[0]).toMatchObject({ type: "command_error", error: { code: "NOT_FOUND" } });
     expect(await ctx.rows(`SELECT status::text FROM "MessageReceipt"`)).toEqual([{ status: "DELIVERED" }]);
+  });
+
+  it("relays typing to the other person without touching the database", async () => {
+    await ctx.send(ALICE, alice, "hello");
+    bob.frames.length = 0;
+    ctx.order.length = 0;
+
+    await ctx.command(ALICE, alice, { type: "typing", conversationId: CHAT, typing: true });
+
+    expect(bob.frames).toEqual([{ event: "typing", conversationId: CHAT, userId: ALICE, typing: true }]);
+    expect(ctx.order).not.toContain("database");
+  });
+
+  it("refuses typing in a conversation this session was never confirmed in", async () => {
+    const carol = ctx.connect(CAROL, CAROL_SESSION, "carol");
+    await ctx.command(CAROL, carol, { type: "typing", conversationId: CHAT, typing: true });
+
+    expect(carol.frames[0]).toMatchObject({ type: "command_error", error: { code: "ACCESS_NOT_READY" } });
+    expect(alice.frames).toHaveLength(0);
+    expect(bob.frames).toHaveLength(0);
+  });
+
+  it("reports the other person online and tells the watcher when they leave", async () => {
+    await ctx.send(ALICE, alice, "hello");
+    alice.frames.length = 0;
+    ctx.order.length = 0;
+
+    await ctx.command(ALICE, alice, { type: "watch_presence", conversationId: CHAT });
+    expect(alice.frames[0]).toMatchObject({ type: "command_ack", result: { userId: BOB, online: true, lastSeenAt: null } });
+
+    bob.closed = true;
+    await ctx.close(BOB, bob);
+    const notice = alice.frames.find((frame) => frame.event === "presence")!;
+    expect(notice).toMatchObject({ userId: BOB, online: false });
+    expect(typeof notice.lastSeenAt).toBe("string");
+    expect(ctx.order).not.toContain("database");
   });
 });

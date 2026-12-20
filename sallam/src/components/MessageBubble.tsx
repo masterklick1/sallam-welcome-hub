@@ -1,11 +1,12 @@
 ﻿import { format } from 'date-fns'
 import { useT } from '@/lib/i18n'
 import clsx from 'clsx'
-import { Check, CheckCheck, Copy, Download, FileText } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Check, CheckCheck, Copy, Download, FileText, Reply } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import type { Message, Reaction, ReactionType } from '@/types'
 import { useChatStore } from '@/store/chatStore'
 import { downloadSallamAttachment } from '@/lib/sallam-api'
+import VoicePlayer from './VoicePlayer'
 
 // в”Ђв”Ђв”Ђ Markdown renderer в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
@@ -123,6 +124,10 @@ interface MessageBubbleProps {
   showTail: boolean
   onLongPress: () => void
   onReactionSelect: (emoji: ReactionType) => void
+  /** Swiping the message to the right starts a reply. */
+  onSwipeReply?: () => void
+  /** Tapping the message opens its menu instead of the reaction row. */
+  menuOnTap?: boolean
 }
 
 const QUICK_REACTIONS: ReactionType[] = ['❤️', '🔥', '😂', '👍', '😮', '😢']
@@ -133,6 +138,8 @@ export default function MessageBubble({
   showTail,
   onLongPress,
   onReactionSelect,
+  onSwipeReply,
+  menuOnTap = false,
 }: MessageBubbleProps) {
   const { setFullscreenImage, emojiStyle } = useChatStore()
   const t = useT()
@@ -189,17 +196,64 @@ export default function MessageBubble({
   }
 
   // Quick reaction handlers
-  const handleTouchStart = () => {
-    const timer = setTimeout(onLongPress, 500)
-    return () => clearTimeout(timer)
+  const [swipeOffset, setSwipeOffset] = useState(0)
+  const touchRef = useRef<{ x: number; y: number; timer: number | null; swiping: boolean } | null>(null)
+  const SWIPE_REPLY_PX = 56
+
+  const clearLongPress = () => {
+    const touch = touchRef.current
+    if (touch?.timer != null) { window.clearTimeout(touch.timer); touch.timer = null }
+  }
+
+  const handleTouchStart = (event: React.TouchEvent) => {
+    const point = event.touches[0]
+    if (!point) return
+    touchRef.current = {
+      x: point.clientX, y: point.clientY, swiping: false,
+      timer: window.setTimeout(() => { if (touchRef.current) touchRef.current.timer = null; onLongPress() }, 500),
+    }
+  }
+
+  const handleTouchMove = (event: React.TouchEvent) => {
+    const touch = touchRef.current
+    const point = event.touches[0]
+    if (!touch || !point) return
+    const dx = point.clientX - touch.x
+    const dy = point.clientY - touch.y
+    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) clearLongPress()
+    if (!onSwipeReply) return
+    // Only a clearly horizontal move to the right counts; vertical moves scroll the chat.
+    if (!touch.swiping && dx > 12 && Math.abs(dx) > Math.abs(dy) * 1.5) touch.swiping = true
+    if (touch.swiping) setSwipeOffset(Math.max(0, Math.min(72, dx)))
+  }
+
+  const handleTouchEnd = () => {
+    clearLongPress()
+    const reached = swipeOffset >= SWIPE_REPLY_PX
+    touchRef.current = null
+    setSwipeOffset(0)
+    if (reached) onSwipeReply?.()
   }
 
   return (
     <div
-      className={clsx('flex', isOwn ? 'justify-end' : 'justify-start', 'animate-slide-up')}
+      className={clsx('relative flex', isOwn ? 'justify-end' : 'justify-start', 'animate-slide-up')}
       onTouchStart={handleTouchStart}
-      onTouchEnd={() => {}}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchEnd}
+      onContextMenu={(event) => { if (menuOnTap) { event.preventDefault(); onLongPress() } }}
+      style={swipeOffset ? { transform: `translateX(${swipeOffset}px)` } : { transition: 'transform 160ms ease-out' }}
     >
+      {swipeOffset > 0 && (
+        <span
+          aria-hidden
+          className="absolute left-0 flex h-8 w-8 -translate-x-10 items-center justify-center self-center rounded-full bg-brand/15 text-brand"
+          style={{ opacity: Math.min(1, swipeOffset / SWIPE_REPLY_PX) }}
+        >
+          <Reply size={16} />
+        </span>
+      )}
       <div
         className={clsx(
           'relative max-w-[78%] px-3.5 pt-2.5 pb-2',
@@ -209,7 +263,7 @@ export default function MessageBubble({
           showTail && isOwn && 'rounded-br-[16px]',
           showTail && !isOwn && 'rounded-bl-[16px]'
         )}
-        onClick={() => setShowReactionPicker((prev) => !prev)}
+        onClick={() => { if (menuOnTap) onLongPress(); else setShowReactionPicker((prev) => !prev) }}
       >
         {showReactionPicker && (
           <div
@@ -292,6 +346,9 @@ export default function MessageBubble({
         {/* SALLAM private attachments */}
         {message.attachments?.map((attachment) => {
           const imageUrl = attachmentUrls[attachment.id]
+          if (attachment.mimeType.startsWith('audio/')) {
+            return <VoicePlayer key={attachment.id} attachmentId={attachment.id} isOwn={isOwn} />
+          }
           if (attachment.mimeType.startsWith('image/') && imageUrl) {
             return (
               <button

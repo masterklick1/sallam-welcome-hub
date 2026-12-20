@@ -55,6 +55,18 @@ describe("SALLAM private media", () => {
     expect(objects.has(`staging/user-1/${result.uploadId}`)).toBe(true);
   });
 
+  it("accepts a recorded voice message", async () => {
+    const { bucket, objects } = fakeBucket();
+    const service = new MediaService({} as never, bucket, "user-1");
+    const result = await service.upload(new Request("https://sallam.test/api/v1/media/upload", {
+      method: "POST",
+      headers: { "content-type": "audio/webm;codecs=opus", "x-file-name": "voice.webm" },
+      body: new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01]),
+    }));
+    expect(result.mimeType).toBe("audio/webm");
+    expect(objects.has(`staging/user-1/${result.uploadId}`)).toBe(true);
+  });
+
   it("rejects a MIME declaration that does not match the file signature", async () => {
     const { bucket } = fakeBucket();
     const service = new MediaService({} as never, bucket, "user-1");

@@ -16,11 +16,17 @@ type RealtimeEvent =
   // Sent before the read state is stored, so the sender's ticks turn blue at once.
   | { event: "conversation_read"; conversationId: string; userId: string; readAt: string }
   // Retracts a message that was relayed before storage and then rejected.
-  | { event: "message_failed"; conversationId: string; messageId: string; clientMessageId?: string };
+  | { event: "message_failed"; conversationId: string; messageId: string; clientMessageId?: string }
+  // Never stored: "typing..." lives only as long as the sockets that carry it.
+  | { event: "typing"; conversationId: string; userId: string; typing: boolean }
+  // Sent to accounts that are watching this account's online state.
+  | { event: "presence"; userId: string; online: boolean; lastSeenAt: string | null };
 
 type ClientCommand =
   | { type: "send_message"; requestId: string; conversationId: string; clientMessageId: string; text: string; replyToId?: string }
-  | { type: "mark_read"; requestId: string; conversationId: string };
+  | { type: "mark_read"; requestId: string; conversationId: string }
+  | { type: "typing"; requestId: string; conversationId: string; typing: boolean }
+  | { type: "watch_presence"; requestId: string; conversationId: string };
 
 /** One database round trip per call; `close` releases the connection. */
 export type GatewayDatabase = { query: RawQuery; close: () => Promise<void>; loadMessage?: (userId: string, sessionId: string, messageId: string, conversationId: string) => Promise<Record<string, unknown> | null> };
@@ -32,7 +38,11 @@ export type GatewayDatabaseFactory = (env: GatewayEnv) => Promise<GatewayDatabas
 type AccessSnapshot = { sender: RealtimeSender; recipientIds: string[]; at: number };
 const ACCESS_TTL_MS = 10 * 60_000;
 const ID_PATTERN = /^[a-zA-Z0-9._:-]{8,128}$/;
-const EVENTS = ["message_created", "message_updated", "receipts_updated", "conversation_read", "message_failed"];
+const EVENTS = ["message_created", "message_updated", "receipts_updated", "conversation_read", "message_failed", "typing", "presence"];
+// A watcher asks again every minute while the chat is open; after this it is forgotten.
+const WATCH_TTL_MS = 150_000;
+const WATCHER_PREFIX = "watcher:";
+const LAST_SEEN_KEY = "last-seen";
 
 const defaultDatabaseFactory: GatewayDatabaseFactory = async (env) => {
   const [{ createDatabase }, { ChatService }] = await Promise.all([import("./database"), import("./chat-service")]);
@@ -62,8 +72,20 @@ export class SallamUserGateway {
     const url = new URL(request.url);
     if (request.method === "POST" && url.pathname === "/broadcast") {
       const payload = await request.json().catch(() => null) as RealtimeEvent | null;
-      if (!payload || !EVENTS.includes(payload.event) || typeof payload.conversationId !== "string") {
+      if (!payload || !EVENTS.includes(payload.event)) {
         return new Response("Invalid realtime event", { status: 400 });
+      }
+      if (payload.event === "presence") {
+        if (typeof payload.userId !== "string" || typeof payload.online !== "boolean") {
+          return new Response("Invalid presence payload", { status: 400 });
+        }
+        return Response.json({ delivered: this.sendLocal(payload) });
+      }
+      if (typeof payload.conversationId !== "string") {
+        return new Response("Invalid realtime event", { status: 400 });
+      }
+      if (payload.event === "typing" && (typeof payload.userId !== "string" || typeof payload.typing !== "boolean")) {
+        return new Response("Invalid typing payload", { status: 400 });
       }
       if ((payload.event === "message_created" || payload.event === "message_updated") &&
         (!payload.message || typeof payload.message !== "object" ||
@@ -85,6 +107,17 @@ export class SallamUserGateway {
       return Response.json({ delivered: this.sendLocal(payload) });
     }
 
+    if (request.method === "POST" && url.pathname === "/watch") {
+      // Another account's gateway asks to be told when this account goes online or offline.
+      const body = await request.json().catch(() => null) as { watcherId?: unknown } | null;
+      const watcherId = typeof body?.watcherId === "string" ? body.watcherId : "";
+      if (!watcherId || watcherId.length > 64) return new Response("Invalid watcher", { status: 400 });
+      await this.state.storage.put(WATCHER_PREFIX + watcherId, Date.now() + WATCH_TTL_MS);
+      const online = this.openSockets().length > 0;
+      const lastSeenAt = online ? null : (await this.state.storage.get<string>(LAST_SEEN_KEY)) ?? null;
+      return Response.json({ online, lastSeenAt });
+    }
+
     if (request.method === "GET" && url.pathname === "/connect" && request.headers.get("upgrade")?.toLowerCase() === "websocket") {
       const nonce = request.headers.get("x-sallam-ticket-nonce");
       const userId = request.headers.get("x-sallam-user-id");
@@ -103,11 +136,13 @@ export class SallamUserGateway {
       const cutoff = Date.now() - 120_000;
       for (const [storedKey, usedAt] of usedTickets) if (usedAt < cutoff) await this.state.storage.delete(storedKey);
 
+      const wasOnline = this.openSockets().length > 0;
       const pair = new WebSocketPair();
       const client = pair[0];
       const server = pair[1];
       this.state.acceptWebSocket(server);
       server.serializeAttachment({ userId, sessionId } satisfies SocketIdentity);
+      if (!wasOnline) this.state.waitUntil(this.notifyPresence(userId, true));
       return new Response(null, { status: 101, webSocket: client });
     }
     return new Response("Not found", { status: 404 });
@@ -122,7 +157,7 @@ export class SallamUserGateway {
     try { command = JSON.parse(raw) as ClientCommand; }
     catch { this.sendError(socket, "", "INVALID_FRAME", "Realtime frame is invalid."); return; }
     if (!command || typeof command !== "object" ||
-      !["send_message", "mark_read"].includes(command.type) ||
+      !["send_message", "mark_read", "typing", "watch_presence"].includes(command.type) ||
       typeof command.requestId !== "string" || !ID_PATTERN.test(command.requestId) ||
       !isUuid(command.conversationId)) {
       this.sendError(socket, typeof command?.requestId === "string" ? command.requestId : "", "VALIDATION_FAILED", "Realtime command is invalid."); return;
@@ -136,6 +171,11 @@ export class SallamUserGateway {
         typeof command.text !== "string" || !command.text.trim() || command.text.length > 4000 ||
         (command.replyToId !== undefined && !isUuid(command.replyToId)))) {
       this.sendError(socket, command.requestId, "VALIDATION_FAILED", "Text message details are invalid."); return;
+    }
+
+    if (command.type === "typing" || command.type === "watch_presence") {
+      await this.handleLive(socket, identity, command);
+      return;
     }
 
     const startedAt = performance.now();
@@ -306,6 +346,78 @@ export class SallamUserGateway {
     await this.relay([...new Set(stored.receiptUpdates.map((item) => item.senderId))], payload);
   }
 
+  /**
+   * "Typing" and online state never touch the database. They are allowed only
+   * for a conversation this session was already confirmed in (a message sent
+   * or the chat marked read within the snapshot's lifetime).
+   */
+  private async handleLive(
+    socket: WebSocket, identity: SocketIdentity,
+    command: Extract<ClientCommand, { type: "typing" | "watch_presence" }>,
+  ): Promise<void> {
+    const { conversationId } = command;
+    const snapshot = await this.readAccess(this.accessKey(identity.sessionId, conversationId));
+    if (!snapshot) {
+      this.sendError(socket, command.requestId, "ACCESS_NOT_READY", "Open the conversation first."); return;
+    }
+    if (command.type === "typing") {
+      const typing = command.typing === true;
+      await this.relay(snapshot.recipientIds, { event: "typing", conversationId, userId: identity.userId, typing });
+      this.send(socket, { type: "command_ack", requestId: command.requestId, result: { typing } });
+      return;
+    }
+    // Online state is shared only inside one-to-one chats.
+    const peerId = snapshot.recipientIds.length === 1 ? snapshot.recipientIds[0] : undefined;
+    const presence = peerId ? await this.watchPeer(peerId, identity.userId) : null;
+    this.send(socket, {
+      type: "command_ack", requestId: command.requestId,
+      result: presence && peerId ? { userId: peerId, ...presence } : null,
+    });
+  }
+
+  private async watchPeer(peerId: string, watcherId: string): Promise<{ online: boolean; lastSeenAt: string | null } | null> {
+    const namespace = this.env.SALLAM_REALTIME;
+    if (!namespace) return null;
+    try {
+      const id = namespace.idFromName(peerId);
+      if (this.state.id && id.toString() === this.state.id.toString()) return null;
+      const response = await namespace.get(id).fetch("https://sallam-realtime/watch", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ watcherId }),
+      });
+      if (!response.ok) return null;
+      const result = await response.json().catch(() => null) as { online?: unknown; lastSeenAt?: unknown } | null;
+      if (!result || typeof result.online !== "boolean") return null;
+      return { online: result.online, lastSeenAt: typeof result.lastSeenAt === "string" ? result.lastSeenAt : null };
+    } catch { return null; }
+  }
+
+  private openSockets(except?: WebSocket): WebSocket[] {
+    return this.state.getWebSockets().filter((socket) => socket !== except && (socket.readyState === undefined || socket.readyState === 1));
+  }
+
+  /** Tells the accounts watching this one that it came online or went offline. */
+  private async notifyPresence(userId: string, online: boolean): Promise<void> {
+    try {
+      const lastSeenAt = online ? null : new Date().toISOString();
+      if (lastSeenAt) await this.state.storage.put(LAST_SEEN_KEY, lastSeenAt);
+      const watchers = await this.state.storage.list<number>({ prefix: WATCHER_PREFIX, limit: 200 });
+      const now = Date.now();
+      const live: string[] = [];
+      for (const [key, expiresAt] of watchers) {
+        if (expiresAt < now) await this.state.storage.delete(key);
+        else live.push(key.slice(WATCHER_PREFIX.length));
+      }
+      if (live.length) await this.relay(live, { event: "presence", userId, online, lastSeenAt });
+    } catch (error) {
+      console.warn("[SALLAM_RT] presence notice failed", String(error));
+    }
+  }
+
+  private async socketGone(socket: WebSocket): Promise<void> {
+    const identity = socket.deserializeAttachment() as SocketIdentity | null;
+    if (identity?.userId && this.openSockets(socket).length === 0) await this.notifyPresence(identity.userId, false);
+  }
+
   private accessKey(sessionId: string, conversationId: string): string {
     return `access:${sessionId}:${conversationId}`;
   }
@@ -373,8 +485,11 @@ export class SallamUserGateway {
     this.send(socket, { type: "command_error", requestId, error: { code, message } });
   }
 
-  webSocketClose(_socket: WebSocket, _code: number, _reason: string, _wasClean: boolean): void {}
-  webSocketError(socket: WebSocket): void {
+  async webSocketClose(socket: WebSocket, _code: number, _reason: string, _wasClean: boolean): Promise<void> {
+    await this.socketGone(socket);
+  }
+  async webSocketError(socket: WebSocket): Promise<void> {
     try { socket.close(1011, "WebSocket error"); } catch { /* already closed */ }
+    await this.socketGone(socket);
   }
 }

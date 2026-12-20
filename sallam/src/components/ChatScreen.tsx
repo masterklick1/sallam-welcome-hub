@@ -2,7 +2,7 @@ import { useRef, useEffect, useMemo, useState } from 'react'
 import { formatLastSeen, useT } from '@/lib/i18n'
 import { useUserSettingsStore } from '@/store/userSettingsStore'
 import { useChatStore } from '@/store/chatStore'
-import { isRealtimeConnected } from '@/lib/sallam-realtime'
+import { isRealtimeConnected, watchSallamPresence } from '@/lib/sallam-realtime'
 import { ArrowLeft, MoreVertical, Search, Trash2, Users, X } from 'lucide-react'
 import MessageBubble, { ReactionsBar } from './MessageBubble'
 import MessageInput from './MessageInput'
@@ -68,6 +68,27 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [contextMenu, setContextMenu] = useState<{ messageId: string; x: number; y: number } | null>(null)
+  const menuMessage = contextMenu && activeChatId
+    ? messages[activeChatId]?.find((m) => m.id === contextMenu.messageId)
+    : undefined
+  const menuOwn = menuMessage?.senderId === CURRENT_USER_ID
+  // In SALLAM chats only your own messages can be changed, and only text can be edited.
+  const menuCanEdit = !isSallamChat || (menuOwn && !menuMessage?.attachments?.length)
+  const menuCanDelete = !isSallamChat || menuOwn
+
+  // Ask for the other person's online state when the chat opens, and keep asking
+  // while it stays open so the server keeps sending changes.
+  useEffect(() => {
+    if (!isSallamChat || !activeChatId) return
+    const watch = () => { if (isRealtimeConnected()) void watchSallamPresence(activeChatId) }
+    watch()
+    const timer = window.setInterval(watch, 60000)
+    window.addEventListener('sallam-realtime-status', watch)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('sallam-realtime-status', watch)
+    }
+  }, [activeChatId, isSallamChat])
 
   // Scroll to bottom on new messages
   useEffect(() => {
@@ -279,10 +300,14 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
                 isOwn={isOwn}
                 showTail={showTail}
                 onLongPress={() => {
-                  if (isSallamChat) return
+                  if (isSallamChat && (msg.deleted || msg.id.startsWith('pending:'))) return
                   // Show context menu at message position
                   setContextMenu({ messageId: msg.id, x: 0, y: 0 })
                 }}
+                menuOnTap={isSallamChat}
+                {...(isSallamChat && !msg.deleted && !msg.id.startsWith('pending:')
+                  ? { onSwipeReply: () => startReply(msg.id) }
+                  : {})}
                 onReactionSelect={(emoji) => {
                   if (isSallamChat) return
                   const exists = msg.reactions?.some(
@@ -321,7 +346,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
       </div>
 
       {/* Context menu for messages */}
-      {!isSallamChat && contextMenu && (
+      {contextMenu && (
         <div
           className="fixed inset-0 z-50"
           onClick={() => setContextMenu(null)}
@@ -345,7 +370,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
               <span className="text-lg">↩️</span>
               {t('chat.reply')}
             </button>
-            <button
+            {menuCanEdit && <button
               onClick={() => {
                 const msg = messages[activeChatId!]?.find((m) => m.id === contextMenu.messageId)
                 if (msg?.senderId === CURRENT_USER_ID) {
@@ -357,8 +382,8 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
             >
               <span className="text-lg">✏️</span>
               {t('chat.edit')}
-            </button>
-            <button
+            </button>}
+            {menuCanDelete && <button
               onClick={() => {
                 void deleteMessage(contextMenu.messageId)
                 setContextMenu(null)
@@ -366,8 +391,8 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
               className="w-full px-4 py-3 text-left text-[14px] text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors flex items-center gap-3"
             >
               <span className="text-lg">🗑️</span>
-              {t('chat.remove')}
-            </button>
+              {isSallamChat ? t('chat.deleteForAll') : t('chat.remove')}
+            </button>}
           </div>
         </div>
       )}

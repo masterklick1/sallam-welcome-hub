@@ -80,6 +80,8 @@ export interface Chat {
   lastSeenText?: string
   /** ISO time of the contact's last activity; shown in the reader's language. */
   lastSeenAt?: string
+  /** The other person's account in a one-to-one chat. */
+  peerId?: string
 }
 
 // ─── Group ───────────────────────────────────────────────────────

@@ -187,6 +187,19 @@ const rows = {
   'err.signInToChat': ['Войдите в аккаунт, чтобы начать чат.', 'Sign in to start a chat.', 'Chat boshlash uchun hisobga kiring.', 'Чат бастау үшін аккаунтқа кіріңіз.', 'Барои оғози чат ба ҳисоб ворид шавед.'],
   'err.chatLoad': ['Не удалось открыть новый чат.', "Couldn't open the new chat.", 'Yangi chatni ochib boʻlmadi.', 'Жаңа чатты ашу мүмкін болмады.', 'Чати нав кушода нашуд.'],
   'err.accountNotCreated': ['Email подтверждён, но аккаунт не создан. Попробуйте ещё раз.', "Your email is confirmed, but the account wasn't created. Please try again.", 'Email tasdiqlandi, lekin hisob yaratilmadi. Qayta urinib koʻring.', 'Email расталды, бірақ аккаунт жасалмады. Қайталап көріңіз.', 'Email тасдиқ шуд, вале ҳисоб сохта нашуд. Боз кӯшиш кунед.'],
+  'chat.deleteForAll': ['Удалить у всех', 'Delete for everyone', 'Hammadan oʻchirish', 'Барлығынан жою', 'Нест кардан барои ҳама'],
+  'voice.record': ['Записать голосовое', 'Record a voice message', 'Ovozli xabar yozish', 'Дауыстық хабар жазу', 'Сабти паёми овозӣ'],
+  'voice.hold': ['Отпустите — отправить, влево — отмена', 'Release to send, slide left to cancel', 'Qoʻyib yuboring — joʻnatish, chapga — bekor qilish', 'Жіберу үшін босатыңыз, солға — болдырмау', 'Раҳо кунед — фиристодан, ба чап — бекор'],
+  'voice.releaseCancel': ['Отпустите, чтобы отменить', 'Release to cancel', 'Bekor qilish uchun qoʻyib yuboring', 'Болдырмау үшін босатыңыз', 'Барои бекор раҳо кунед'],
+  'voice.recording': ['Идёт запись', 'Recording', 'Yozilmoqda', 'Жазылуда', 'Сабт рафта истодааст'],
+  'voice.cancel': ['Отменить запись', 'Cancel recording', 'Yozuvni bekor qilish', 'Жазбаны болдырмау', 'Бекор кардани сабт'],
+  'voice.send': ['Отправить голосовое', 'Send voice message', 'Ovozli xabarni joʻnatish', 'Дауыстық хабарды жіберу', 'Фиристодани паёми овозӣ'],
+  'voice.micDenied': ['Нет доступа к микрофону. Разрешите его в настройках браузера.', 'No access to the microphone. Allow it in your browser settings.', 'Mikrofonga ruxsat yoʻq. Brauzer sozlamalarida ruxsat bering.', 'Микрофонға рұқсат жоқ. Браузер баптауларында рұқсат беріңіз.', 'Ба микрофон дастрасӣ нест. Дар танзимоти браузер иҷозат диҳед.'],
+  'voice.unsupported': ['Этот браузер не умеет записывать голос.', "This browser can't record voice.", 'Bu brauzer ovoz yoza olmaydi.', 'Бұл браузер дауыс жаза алмайды.', 'Ин браузер овоз сабт карда наметавонад.'],
+  'voice.play': ['Слушать', 'Play', 'Tinglash', 'Тыңдау', 'Шунидан'],
+  'voice.pause': ['Пауза', 'Pause', 'Pauza', 'Кідірту', 'Таваққуф'],
+  'voice.speed': ['Скорость {speed}x', 'Speed {speed}x', 'Tezlik {speed}x', 'Жылдамдық {speed}x', 'Суръат {speed}x'],
+  'voice.failed': ['Не удалось загрузить', "Couldn't load", 'Yuklab boʻlmadi', 'Жүктелмеді', 'Бор нашуд'],
 } as const satisfies Record<string, Row>
 
 export type AppKey = keyof typeof rows

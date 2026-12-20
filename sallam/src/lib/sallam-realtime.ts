@@ -1,4 +1,4 @@
-import { API_BASE, markSallamConversationRead, readSallamSession, requestSallamRealtimeTicket } from '@/lib/sallam-api'
+import { API_BASE, markSallamConversationRead, readSallamSession, requestSallamRealtimeTicket, setSallamTyping } from '@/lib/sallam-api'
 import type { SallamMessage } from '@/lib/sallam-api'
 import { useChatStore } from '@/store/chatStore'
 import { mapSallamMessageToMessage } from '@/lib/sallam-chat-adapter'
@@ -14,6 +14,8 @@ type RealtimeFrame =
   | { event: 'receipts_updated'; conversationId: string; userId: string; readAt: string; receiptUpdates: ReceiptUpdate[] }
   | { event: 'conversation_read'; conversationId: string; userId: string; readAt: string }
   | { event: 'message_failed'; conversationId: string; messageId: string }
+  | { event: 'typing'; conversationId: string; userId: string; typing: boolean }
+  | { event: 'presence'; userId: string; online: boolean; lastSeenAt: string | null }
 
 let socket: WebSocket | null = null
 let reconnectTimer: number | null = null
@@ -109,6 +111,69 @@ export function markSallamConversationReadRealtime(conversationId: string): Prom
   return sendRealtimeCommand({ type: 'mark_read', conversationId })
 }
 
+// "Typing..." disappears by itself if the stop notice never arrives.
+const TYPING_VISIBLE_MS = 6000
+// A page reload closes and reopens the socket; don't flash "offline" for that.
+const OFFLINE_GRACE_MS = 2000
+const typingTimers = new Map<string, number>()
+const offlineTimers = new Map<string, number>()
+
+function applyTyping(conversationId: string, typing: boolean) {
+  const timer = typingTimers.get(conversationId)
+  if (timer !== undefined) { window.clearTimeout(timer); typingTimers.delete(conversationId) }
+  useChatStore.setState((current) => ({
+    chats: current.chats.map((chat) => chat.id === conversationId && !!chat.typing !== typing ? { ...chat, typing } : chat),
+  }))
+  if (typing) typingTimers.set(conversationId, window.setTimeout(() => applyTyping(conversationId, false), TYPING_VISIBLE_MS))
+}
+
+function applyPresence(userId: string, online: boolean, lastSeenAt: string | null, immediate = false) {
+  const pending = offlineTimers.get(userId)
+  if (pending !== undefined) { window.clearTimeout(pending); offlineTimers.delete(userId) }
+  const apply = () => {
+    offlineTimers.delete(userId)
+    useChatStore.setState((current) => ({
+      chats: current.chats.map((chat) => chat.peerId === userId
+        ? { ...chat, online, ...(lastSeenAt ? { lastSeenAt } : {}) }
+        : chat),
+    }))
+  }
+  if (online || immediate) apply()
+  else offlineTimers.set(userId, window.setTimeout(apply, OFFLINE_GRACE_MS))
+}
+
+const isAccessNotReady = (error: unknown) => (error as { code?: string } | null)?.code === 'ACCESS_NOT_READY'
+
+/** The server allows live signals only in a chat it has confirmed; marking it read confirms it. */
+async function sendLiveCommand<T>(command: { type: 'typing' | 'watch_presence'; conversationId: string; typing?: boolean }): Promise<T> {
+  try {
+    return await sendRealtimeCommand<T>(command)
+  } catch (error) {
+    if (!isAccessNotReady(error)) throw error
+    await markSallamConversationReadRealtime(command.conversationId)
+    return sendRealtimeCommand<T>(command)
+  }
+}
+
+/** Tells the other person "typing..." at once; falls back to the slow path without a live connection. */
+export function publishSallamTyping(conversationId: string, typing: boolean): void {
+  void sendLiveCommand({ type: 'typing', conversationId, typing })
+    .catch(() => setSallamTyping(conversationId, typing))
+    .catch(() => undefined)
+}
+
+/** Asks for the other person's online state now and for a notice whenever it changes. */
+export async function watchSallamPresence(conversationId: string): Promise<void> {
+  try {
+    const result = await sendLiveCommand<{ userId: string; online: boolean; lastSeenAt: string | null } | null>({
+      type: 'watch_presence', conversationId,
+    })
+    if (result?.userId) applyPresence(result.userId, result.online === true, result.lastSeenAt ?? null, true)
+  } catch {
+    // The chat list still carries the last known state.
+  }
+}
+
 async function flushReadReceipt(conversationId: string) {
   if (readReceiptInFlight.has(conversationId)) {
     readReceiptPending.add(conversationId)
@@ -183,15 +248,25 @@ async function connect(currentGeneration: number): Promise<void> {
         window.clearTimeout(pending.timer)
         if (parsed.type === 'command_ack') pending.resolve(parsed.result)
         else {
-          const error = parsed.error as { message?: string } | undefined
-          pending.reject(new Error(error?.message || 'SALLAM realtime command failed'))
+          const error = parsed.error as { message?: string; code?: string } | undefined
+          pending.reject(Object.assign(new Error(error?.message || 'SALLAM realtime command failed'), { code: error?.code }))
         }
         return
       }
       const frame = parsed as unknown as RealtimeFrame
       const state = useChatStore.getState()
+      if (frame.event === 'typing') {
+        if (typeof frame.conversationId === 'string' && frame.userId !== session.userId) applyTyping(frame.conversationId, frame.typing === true)
+        return
+      }
+      if (frame.event === 'presence') {
+        if (typeof frame.userId === 'string') applyPresence(frame.userId, frame.online === true, frame.lastSeenAt ?? null)
+        return
+      }
       if (frame.event === 'message_created' || frame.event === 'message_updated') {
         if (!frame.message || frame.message.conversationId !== frame.conversationId) return
+        // A message from someone means they stopped typing it.
+        if (frame.message.senderId !== session.userId) applyTyping(frame.conversationId, false)
         if (state.activeChatId === frame.conversationId && state.sallamConversationIds.includes(frame.conversationId)) {
           state.appendIncomingSallamMessage(frame.message)
           if (frame.message.senderId !== session.userId) {

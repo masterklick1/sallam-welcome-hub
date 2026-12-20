@@ -2,8 +2,9 @@
 import { useT } from '@/lib/i18n'
 import { useChatStore } from '@/store/chatStore'
 import { draftyToMarkdown } from '@/lib/tinode-client'
-import { setSallamTyping } from '@/lib/sallam-api'
-import { Send, Smile, Mic, ImagePlus, X, Bold, Italic, Strikethrough, Code, Link } from 'lucide-react'
+import { publishSallamTyping } from '@/lib/sallam-realtime'
+import { formatVoiceTime } from './VoicePlayer'
+import { Send, Smile, Mic, ImagePlus, X, Bold, Italic, Strikethrough, Code, Link, Trash2 } from 'lucide-react'
 import EmojiStickerPicker from './EmojiStickerPicker'
 
 // в”Ђв”Ђв”Ђ Serialise contentEditable в†’ markdown в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
@@ -157,6 +158,103 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
   } = useChatStore()
   const t = useT()
 
+  // ── Voice messages ───────────────────────────────────────
+  // Hold the microphone to record and release to send; slide left to cancel.
+  // A short tap keeps recording with explicit cancel and send buttons.
+  const [recording, setRecording] = useState<{ locked: boolean } | null>(null)
+  const [recordSeconds, setRecordSeconds] = useState(0)
+  const [cancelArmed, setCancelArmed] = useState(false)
+  const recorderRef = useRef<MediaRecorder | null>(null)
+  const recordStartedAtRef = useRef(0)
+  const recordActionRef = useRef<'send' | 'cancel'>('cancel')
+  const pressRef = useRef<{ x: number; down: boolean }>({ x: 0, down: false })
+  const cancelArmedRef = useRef(false)
+
+  const finishRecording = (action: 'send' | 'cancel') => {
+    recordActionRef.current = action
+    const recorder = recorderRef.current
+    if (recorder && recorder.state !== 'inactive') recorder.stop()
+  }
+
+  const startRecording = async () => {
+    if (recorderRef.current) return
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      window.alert(t('voice.unsupported'))
+      return
+    }
+    let stream: MediaStream
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    } catch {
+      window.alert(t('voice.micDenied'))
+      return
+    }
+    const mimeType = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']
+      .find((type) => MediaRecorder.isTypeSupported(type))
+    const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
+    const chunks: Blob[] = []
+    recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data) }
+    recorder.onstop = () => {
+      stream.getTracks().forEach((track) => track.stop())
+      const elapsed = Date.now() - recordStartedAtRef.current
+      recorderRef.current = null
+      setRecording(null)
+      setRecordSeconds(0)
+      setCancelArmed(false)
+      cancelArmedRef.current = false
+      if (recordActionRef.current !== 'send' || elapsed < 700 || chunks.length === 0) return
+      const type = (recorder.mimeType || mimeType || 'audio/webm').split(';')[0] || 'audio/webm'
+      const extension = type === 'audio/mp4' ? 'm4a' : type === 'audio/ogg' ? 'ogg' : 'webm'
+      const file = new File(chunks, `voice-${Date.now()}.${extension}`, { type })
+      void sendMessage('', file).catch((error) => {
+        console.error('Voice message send failed:', error)
+        window.alert(error instanceof Error ? error.message : t('input.sendFailed'))
+      })
+    }
+    recordActionRef.current = 'cancel'
+    recordStartedAtRef.current = Date.now()
+    recorderRef.current = recorder
+    recorder.start()
+    // The permission prompt can outlast the press; then recording continues hands-free.
+    setRecording({ locked: !pressRef.current.down })
+  }
+
+  const handleMicDown = (event: React.PointerEvent<HTMLButtonElement>) => {
+    if (!sallamMode || recorderRef.current) return
+    pressRef.current = { x: event.clientX, down: true }
+    try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* not supported */ }
+    void startRecording()
+  }
+
+  const handleMicMove = (event: React.PointerEvent<HTMLButtonElement>) => {
+    if (!pressRef.current.down || !recorderRef.current) return
+    const armed = event.clientX - pressRef.current.x < -70
+    if (armed !== cancelArmedRef.current) { cancelArmedRef.current = armed; setCancelArmed(armed) }
+  }
+
+  const handleMicUp = () => {
+    if (!pressRef.current.down) return
+    pressRef.current.down = false
+    if (!recorderRef.current) return
+    if (cancelArmedRef.current) finishRecording('cancel')
+    else if (Date.now() - recordStartedAtRef.current < 600) setRecording({ locked: true })
+    else finishRecording('send')
+  }
+
+  useEffect(() => {
+    if (!recording) return
+    const tick = () => {
+      const seconds = (Date.now() - recordStartedAtRef.current) / 1000
+      setRecordSeconds(seconds)
+      // Voice messages stop by themselves after five minutes.
+      if (seconds >= 300) finishRecording('send')
+    }
+    const timer = window.setInterval(tick, 250)
+    return () => window.clearInterval(timer)
+  }, [recording])
+
+  useEffect(() => () => finishRecording('cancel'), [activeChatId])
+
   const replyMessage = replyToId && activeChatId
     ? messages[activeChatId]?.find((m) => m.id === replyToId)
     : null
@@ -171,7 +269,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
     if (typingActiveRef.current && activeChatId) {
       typingActiveRef.current = false
       lastTypingSentAtRef.current = 0
-      void setSallamTyping(activeChatId, false).catch(() => {})
+      publishSallamTyping(activeChatId, false)
     }
   }
 
@@ -188,7 +286,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
     if (!typingActiveRef.current || now - lastTypingSentAtRef.current >= 3000) {
       typingActiveRef.current = true
       lastTypingSentAtRef.current = now
-      void setSallamTyping(activeChatId, true).catch(() => {})
+      publishSallamTyping(activeChatId, true)
     }
 
     if (typingTimeoutRef.current !== null) window.clearTimeout(typingTimeoutRef.current)
@@ -197,7 +295,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
       if (typingActiveRef.current) {
         typingActiveRef.current = false
         lastTypingSentAtRef.current = 0
-        void setSallamTyping(activeChatId, false).catch(() => {})
+        publishSallamTyping(activeChatId, false)
       }
     }, 4000)
   }
@@ -206,7 +304,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
     return () => {
       if (typingTimeoutRef.current !== null) window.clearTimeout(typingTimeoutRef.current)
       if (typingActiveRef.current && activeChatId) {
-        void setSallamTyping(activeChatId, false).catch(() => {})
+        publishSallamTyping(activeChatId, false)
       }
       typingActiveRef.current = false
       lastTypingSentAtRef.current = 0
@@ -577,6 +675,21 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
 
         {/* Rich text editor */}
         <div className={`relative flex-1 rounded-[24px] px-4 py-2.5 min-h-[46px] flex items-start ${sallamMode ? "bg-slate-100 dark:bg-[#1d2a38] border border-slate-200 dark:border-slate-600/70 shadow-inner" : "bg-white/80 dark:bg-surface-variant-dark/80"}`}>
+          {recording && (
+            <div role="status" className="absolute inset-0 z-10 flex items-center gap-2.5 rounded-[24px] bg-slate-100 px-4 dark:bg-[#1d2a38]">
+              <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-red-500" />
+              <span className="shrink-0 text-[15px] font-medium tabular-nums text-gray-900 dark:text-gray-100">{formatVoiceTime(recordSeconds)}</span>
+              <span className={`min-w-0 flex-1 truncate text-[13px] ${cancelArmed ? 'font-medium text-red-500' : 'text-gray-500 dark:text-gray-400'}`}>
+                {recording.locked ? t('voice.recording') : cancelArmed ? t('voice.releaseCancel') : t('voice.hold')}
+              </span>
+              {recording.locked && (
+                <button type="button" onClick={() => finishRecording('cancel')} aria-label={t('voice.cancel')}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-red-500 hover:bg-red-500/10">
+                  <Trash2 size={18} />
+                </button>
+              )}
+            </div>
+          )}
           {/* Placeholder */}
           {isEmpty && (
             <span className="absolute top-2.5 left-4 text-[15px] text-gray-400 pointer-events-none select-none leading-relaxed">
@@ -592,7 +705,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
             onKeyDown={handleKeyDown}
             onFocus={() => setIsFocused(true)}
             onBlur={(e) => {
-              if (sallamMode && activeChatId) void setSallamTyping(activeChatId, false).catch(() => {})
+              if (sallamMode && activeChatId) publishSallamTyping(activeChatId, false)
               const next = e.relatedTarget as Node | null
               if (next && containerRef.current?.contains(next)) return
               setTimeout(() => {
@@ -606,14 +719,31 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
           />
         </div>
 
-        {!isEmpty ? (
+        {recording?.locked ? (
+          <button type="button" onClick={() => finishRecording('send')} aria-label={t('voice.send')}
+            className="w-10 h-10 rounded-full bg-brand hover:bg-brand-dark text-white flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 tap-target shadow-lg shadow-brand/25">
+            <Send size={18} />
+          </button>
+        ) : !isEmpty && !recording ? (
           <button onClick={handleSend}
             className="w-10 h-10 rounded-full bg-brand hover:bg-brand-dark text-white flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 tap-target shadow-lg shadow-brand/25">
             <Send size={18} />
           </button>
         ) : (
           <button type="button"
-            className="w-10 h-10 rounded-full flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-black/5 dark:hover:bg-white/5 transition-all tap-target">
+            aria-label={t('voice.record')}
+            title={t('voice.record')}
+            onPointerDown={handleMicDown}
+            onPointerMove={handleMicMove}
+            onPointerUp={handleMicUp}
+            onPointerCancel={handleMicUp}
+            onContextMenu={(event) => event.preventDefault()}
+            style={{ touchAction: 'none' }}
+            className={`w-10 h-10 rounded-full flex items-center justify-center transition-all tap-target select-none ${
+              recording
+                ? (cancelArmed ? 'bg-gray-400 text-white scale-110' : 'bg-red-500 text-white scale-125 shadow-lg shadow-red-500/30')
+                : 'text-gray-500 dark:text-gray-400 hover:bg-black/5 dark:hover:bg-white/5'
+            }`}>
             <Mic size={22} />
           </button>
         )}

@@ -37,3 +37,5 @@ use the editor.
 - Use the platform's pinned TanStack runtime; original Vite configuration is retained as source documentation, not as the active host configuration.
 - Check original client types with `tsconfig.sallam.json`; original unused imports are tolerated, but strict type checking remains enabled.
 - The realtime gateway (`backend/worker/src/lib/sallam-user-gateway.ts`) relays a message or read event to recipients before storing it once the session's access to that conversation is confirmed, and stores it with one SQL statement from `realtime-store.ts` that re-validates everything; keep the database off the delivery path so latency to the database never delays delivery.
+- "Typing" and online state travel only through the Durable Objects and are never written to the database; they are allowed only in a conversation the session already has a confirmed access snapshot for, so they add no database load and leak nothing to non-members.
+- Database changes go in `prisma/migrations` and are applied by the deploy workflow (`prisma migrate deploy`, secret `SALLAM_DATABASE_URL`) before the Worker is deployed; never rely on a table the workflow has not created.

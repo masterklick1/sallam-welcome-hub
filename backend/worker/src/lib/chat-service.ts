@@ -400,7 +400,7 @@ export class ChatService {
     const text = typeof value.text === "string" ? value.text.trim() : "";
     const replyToId = cleanString(value.replyToId, 64);
     if (text.length > 4000) throw new ApiError(422, "VALIDATION_FAILED", "Message text must not exceed 4000 characters.");
-    if (!conversationId || !clientMessageId || (!text && value.kind !== "IMAGE" && value.kind !== "FILE")) {
+    if (!conversationId || !clientMessageId || (!text && !["IMAGE", "FILE", "VOICE", "AUDIO"].includes(String(value.kind)))) {
       throw new ApiError(422, "VALIDATION_FAILED", "Message details are invalid.");
     }
     if (!/^[a-zA-Z0-9._:-]{8,128}$/.test(clientMessageId)) throw new ApiError(422, "VALIDATION_FAILED", "Client message ID is invalid.");

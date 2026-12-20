@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "backend/worker/**"
+      - "prisma/**"
       - ".github/workflows/deploy-sallam-worker.yml"
   workflow_dispatch:
 
@@ -31,6 +32,17 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run prisma:validate
+      # New tables and columns are created before the code that needs them goes live.
+      # Needs the repository secret SALLAM_DATABASE_URL (the production Prisma Postgres URL).
+      - name: Apply database changes
+        env:
+          DATABASE_URL: ${{ secrets.SALLAM_DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::warning::SALLAM_DATABASE_URL is not set, database changes were not applied."
+            exit 0
+          fi
+          npm run prisma:migrate:deploy
       - name: Deploy only SALLAM Worker
         run: npx wrangler deploy --config wrangler.jsonc
         env:

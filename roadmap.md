@@ -13,7 +13,13 @@
 
 # SALLAM GO: approved plan (2026-12-20), one stage at a time, owner confirms each
 - [x] Stage 1. Finish translation.
-- [ ] Stage 2. Live chat: instant typing/online over the socket, voice messages, reactions seen by both sides, swipe to reply, delete for me / for everyone.
+- [ ] Database changes apply automatically on deploy: workflow step added; waits on the owner adding the GitHub secret SALLAM_DATABASE_URL, then confirm the first run passed.
+- [ ] Stage 2. Live chat.
+  - [x] Instant typing and online over the socket.
+  - [x] Voice messages (hold or tap to record, waveform, 1x/1.5x/2x).
+  - [x] Swipe right to reply; message menu in real chats (reply, edit own text, delete own for everyone).
+  - [ ] Reactions seen by both sides (needs a new table, waits on the database secret).
+  - [ ] Delete "for me" (needs a new table, waits on the database secret).
 - [ ] Stage 3. Privacy and protection: who sees online, who can write first, block list, end all other sessions, PIN lock, disappearing messages, new-device email.
 - [ ] Stage 4. What makes SALLAM GO different: secret end-to-end chats, hidden chats, one-tap translation, no-forward chats (agree each item first).
 - [ ] Stage 5. Comfort: browser notifications, install as app, folders/archive/mute, search inside a chat.

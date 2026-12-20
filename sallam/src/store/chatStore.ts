@@ -370,6 +370,10 @@ function tinodeMsgToMessage(topicId: string, msg: TinodeMessage, myUserId: strin
 function messageToPreview(msg?: Message): string | undefined {
   if (!msg) return undefined
   if (msg.text) return toChatPreviewText(msg.text)
+  const attachment = msg.attachments?.[0]
+  if (attachment?.mimeType.startsWith('audio/')) return '🎤 ' + t('msg.kind.voice')
+  if (attachment?.mimeType.startsWith('image/')) return '📷 ' + t('msg.kind.photo')
+  if (attachment) return '📎 ' + attachment.fileName
   if (msg.imageUrl) return '📷 ' + t('msg.kind.photo')
   if (msg.stickerId) return '🙂 ' + t('msg.kind.sticker')
   return t('msg.kind.message')
@@ -1442,12 +1446,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const clientMessageId = crypto.randomUUID()
       const optimisticId = `pending:${clientMessageId}`
       const optimisticTs = new Date()
+      const voiceLabel = !safeText && imageFile?.type.startsWith('audio/') ? '🎤 ' + t('msg.kind.voice') : ''
       const optimisticMessage: Message = {
         id: optimisticId,
         chatId: activeChatId,
         senderId: CURRENT_USER_ID,
         senderName: t('common.you'),
-        text: safeText,
+        text: safeText || voiceLabel,
         ts: optimisticTs,
         read: false,
       }
@@ -1458,7 +1463,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         },
         chats: state.chats.map((chat) =>
           chat.id === activeChatId
-            ? { ...chat, lastMessage: toChatPreviewText(safeText), lastMessageTs: optimisticTs }
+            ? { ...chat, lastMessage: toChatPreviewText(safeText) || voiceLabel, lastMessageTs: optimisticTs }
             : chat,
         ),
       }))
@@ -1475,7 +1480,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           sent = await sendSallamMessage({
             conversationId: activeChatId,
             text: safeText,
-            kind: imageFile.type.startsWith('image/') ? 'IMAGE' : 'FILE',
+            kind: imageFile.type.startsWith('image/') ? 'IMAGE' : imageFile.type.startsWith('audio/') ? 'VOICE' : 'FILE',
             clientMessageId,
           })
           sentMessageId = sent.id
