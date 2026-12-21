@@ -69,15 +69,22 @@ export default function ChatListScreen({ isDesktop = false }: ChatListScreenProp
     })
   }, [visibleChats, query])
 
+  const hiddenPeerIds = useMemo(
+    () => new Set(chats.filter((chat) => !hiddenState.unlocked && hiddenState.ids.includes(chat.id)).map((chat) => chat.peerId).filter(Boolean)),
+    [chats, hiddenState.ids, hiddenState.unlocked],
+  )
+
   const people = useMemo(() => {
     if (!searchingPeople) return []
     const seen = new Set(filteredChats.map((chat) => chat.id))
     return searchResults.filter((chat) => {
+      const searchedUserId = chat.id.startsWith('sallam-user:') ? chat.id.slice('sallam-user:'.length) : ''
+      if (!hiddenState.unlocked && (hiddenState.ids.includes(chat.id) || (!!chat.peerId && hiddenPeerIds.has(chat.peerId)) || (!!searchedUserId && hiddenPeerIds.has(searchedUserId)))) return false
       if (seen.has(chat.id)) return false
       seen.add(chat.id)
       return true
     })
-  }, [filteredChats, searchResults, searchingPeople])
+  }, [filteredChats, hiddenPeerIds, hiddenState.ids, hiddenState.unlocked, searchResults, searchingPeople])
 
   const pinned = filteredChats.filter((c) => c.pinned)
   const unpinned = filteredChats.filter((c) => !c.pinned)
@@ -167,7 +174,7 @@ export default function ChatListScreen({ isDesktop = false }: ChatListScreenProp
               </p>
             )}
             {unpinned.map((chat) => (
-              <ChatItem key={chat.id} chat={chat} onClick={() => setActiveChat(chat.id)} />
+              <ChatItem key={chat.id} chat={chat} isHidden={hiddenState.unlocked && hiddenState.ids.includes(chat.id)} onClick={() => setActiveChat(chat.id)} />
             ))}
           </div>
         )}
