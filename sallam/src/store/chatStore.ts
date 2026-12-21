@@ -1043,8 +1043,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
 
     const conversations = await listSallamConversations()
-    // Do not repopulate chats if the user signed out or changed accounts while loading.
-    if (readSallamSession()?.accessToken !== session.accessToken) return
+    // Do not repopulate chats if the user signed out or switched to a different account while loading.
+    const currentSession = readSallamSession()
+    if (!currentSession?.userId || currentSession.userId !== session.userId) return
 
     // A direct conversation is unique per pair of users. If legacy data already
     // contains duplicates, show only the most recently active one without deleting history.
@@ -1138,7 +1139,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         nextCursor = pageCursor
       }
 
-      if (readSallamSession()?.accessToken !== session.accessToken) return
+      const currentSession = readSallamSession()
+      if (!currentSession?.userId || currentSession.userId !== session.userId) return
       if (nextCursor) writeSallamSyncCursor(session.userId, conversationId, nextCursor)
 
       const mappedMessages = incoming

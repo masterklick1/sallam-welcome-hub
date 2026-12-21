@@ -42,7 +42,10 @@ let autoLoginInFlight: Promise<void> | null = null
 const savedSession = readSallamSession()
 
 function authenticated(userId: string, displayName: string | null) {
-  useChatStore.getState().cleanup()
+  const previousUserId = useAuthStore.getState().userId
+  if (previousUserId && previousUserId !== userId) {
+    useChatStore.getState().cleanup()
+  }
   useAuthStore.setState({
     isAuthenticated: true, userId, displayName, username: null, isLoading: false, error: null,
     emailForVerification: null, loginForVerification: null, passwordForVerification: null,
@@ -171,6 +174,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         } else {
           authenticated(session.userId, session.userId)
           void get().loadProfile()
+        }
+        if (useChatStore.getState().chats.length === 0) {
+          void useChatStore.getState().initFromSallam().catch((err) => {
+            console.warn('Auto-login chat initialization failed:', err)
+          })
         }
       } catch (error) {
         // Only a definitive server rejection invalidates a saved login.
