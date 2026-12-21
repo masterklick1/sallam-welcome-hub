@@ -401,34 +401,70 @@ export default function MessageBubble({
         {message.text && (
           <>
             <MarkdownText
-              text={showOriginal && message.originalText ? message.originalText : (translatedText ?? message.text)}
+              text={
+                isOwn
+                  ? (showOriginal ? message.text : (message.originalText ?? message.text))
+                  : (showOriginal && message.originalText ? message.originalText : (translatedText ?? message.text))
+              }
               className="text-[14px] leading-relaxed text-gray-900 dark:text-gray-100 break-words whitespace-pre-wrap"
               copiedCodeIndex={copiedCodeIndex}
               onCopyCode={handleCopyCode}
             />
-            {message.originalText && (
-              <button type="button" onClick={(event) => { event.stopPropagation(); setShowOriginal((value) => !value) }}
-                className="mt-1 block text-[11px] text-brand hover:underline">
+
+            {/* Sender: show the translated copy without replacing the author's text. */}
+            {isOwn && message.originalText && (
+              <div className="mt-1 flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400">
+                <span className="opacity-75">🌐 {t('translation.sentAs')}:</span>
+                <button
+                  type="button"
+                  onClick={(event) => { event.stopPropagation(); setShowOriginal((value) => !value) }}
+                  className="text-brand hover:underline font-medium"
+                >
+                  {showOriginal ? message.originalText : message.text}
+                </button>
+              </div>
+            )}
+
+            {/* Recipient: switch between the translated message and its original. */}
+            {!isOwn && message.originalText && (
+              <button
+                type="button"
+                onClick={(event) => { event.stopPropagation(); setShowOriginal((value) => !value) }}
+                className="mt-1 block text-[11px] text-brand hover:underline"
+              >
                 {showOriginal ? t('translation.showTranslated') : t('translation.showOriginal')}
               </button>
             )}
+
+            {/* Manual translation for messages without automatic translation metadata. */}
             {!message.originalText && !translatedText && (
-              <button type="button" disabled={translationBusy} onClick={(event) => {
-                event.stopPropagation()
-                const target = (['ru', 'en', 'uz', 'kk', 'ar', 'tr', 'zh', 'de', 'fr', 'es'].includes(language) ? language : 'ru') as TranslationLanguage
-                const source = message.translatedFrom as TranslationLanguage | null || detectLanguage(message.text, target === 'ru' ? 'en' : 'ru')
-                const targetLanguage: TranslationLanguage = source === target ? (target === 'ru' ? 'en' : 'ru') : target
-                setTranslationBusy(true)
-                void translateSallamText(message.text, source, targetLanguage).then((result) => setTranslatedText(result.text))
-                  .catch((error) => console.warn('Message translation failed:', error))
-                  .finally(() => setTranslationBusy(false))
-              }} className="mt-1 block text-[11px] text-brand hover:underline disabled:opacity-50">
+              <button
+                type="button"
+                disabled={translationBusy}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  const target = (['ru', 'en', 'uz', 'kk', 'ar', 'tr', 'zh', 'de', 'fr', 'es'].includes(language) ? language : 'ru') as TranslationLanguage
+                  const source = message.translatedFrom as TranslationLanguage | null || detectLanguage(message.text, target === 'ru' ? 'en' : 'ru')
+                  const targetLanguage: TranslationLanguage = source === target ? (target === 'ru' ? 'en' : 'ru') : target
+                  setTranslationBusy(true)
+                  void translateSallamText(message.text, source, targetLanguage)
+                    .then((result) => setTranslatedText(result.text))
+                    .catch((error) => console.warn('Message translation failed:', error))
+                    .finally(() => setTranslationBusy(false))
+                }}
+                className="mt-1 block text-[11px] text-brand hover:underline disabled:opacity-50"
+              >
                 {translationBusy ? t('translation.translating') : t('translation.translate')}
               </button>
             )}
-            {translatedText && !message.originalText && (
-              <button type="button" onClick={(event) => { event.stopPropagation(); setShowOriginal((value) => !value) }}
-                className="mt-1 block text-[11px] text-brand hover:underline">
+
+            {/* Toggle a manual translation. */}
+            {!isOwn && translatedText && !message.originalText && (
+              <button
+                type="button"
+                onClick={(event) => { event.stopPropagation(); setShowOriginal((value) => !value) }}
+                className="mt-1 block text-[11px] text-brand hover:underline"
+              >
                 {showOriginal ? t('translation.showTranslated') : t('translation.showOriginal')}
               </button>
             )}
