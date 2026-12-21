@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react'
+
 const PIN_KEY = 'sgo_hidden_pin_v1'
 const IDS_KEY = 'sgo_hidden_chat_ids_v1'
 const ITERATIONS = 210_000
@@ -121,7 +123,7 @@ if (typeof window !== 'undefined') {
 }
 
 export function useHiddenChatsState() {
-  const [state, setState] = React.useState(() => ({ unlocked, ids: readIds(), hasPin: !!readPin() }))
-  React.useEffect(() => hiddenChats.subscribe(() => setState({ unlocked, ids: readIds(), hasPin: !!readPin() })), [])
+  const [state, setState] = useState(() => ({ unlocked, ids: readIds(), hasPin: !!readPin() }))
+  useEffect(() => hiddenChats.subscribe(() => setState({ unlocked, ids: readIds(), hasPin: !!readPin() })), [])
   return state
 }
