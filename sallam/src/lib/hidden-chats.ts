@@ -106,7 +106,7 @@ export const hiddenChats = {
 
   subscribe(listener: Listener): () => void {
     listeners.add(listener)
-    return () => listeners.delete(listener)
+    return () => { listeners.delete(listener) }
   },
 }
 
