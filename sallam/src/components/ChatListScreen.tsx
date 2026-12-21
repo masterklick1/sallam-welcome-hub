@@ -32,7 +32,7 @@ export default function ChatListScreen({ isDesktop = false }: ChatListScreenProp
   const query = searchQuery.trim()
 
   useEffect(() => {
-    if (!/^\\d{4}$/.test(query) || !hiddenState.hasPin || hiddenState.unlocked || pinAttempt.current === query) return
+    if (!/^\d{4}$/.test(query) || !hiddenState.hasPin || hiddenState.unlocked || pinAttempt.current === query) return
     pinAttempt.current = query
     let active = true
     void hiddenChats.verifyPin(query).then((valid) => {
@@ -49,7 +49,7 @@ export default function ChatListScreen({ isDesktop = false }: ChatListScreenProp
 
   // One field searches both the user's own chats and everyone on SALLAM GO.
   useEffect(() => {
-    if (/^\\d{4}$/.test(query)) return
+    if (/^\d{4}$/.test(query)) return
     const timer = window.setTimeout(() => { void searchUsers(query) }, 250)
     return () => window.clearTimeout(timer)
   }, [query, searchUsers])
@@ -57,7 +57,7 @@ export default function ChatListScreen({ isDesktop = false }: ChatListScreenProp
   const visibleChats = useMemo(() => hiddenState.unlocked ? chats : chats.filter((chat) => !hiddenState.ids.includes(chat.id)), [chats, hiddenState.ids, hiddenState.unlocked])
 
   const filteredChats = useMemo(() => {
-    if (!query || /^\\d{4}$/.test(query)) return visibleChats
+    if (!query || /^\d{4}$/.test(query)) return visibleChats
     const q = query.toLowerCase()
     const phoneDigits = q.replace(/\D/g, '')
     return visibleChats.filter((chat) => {
