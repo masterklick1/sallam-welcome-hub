@@ -3,6 +3,7 @@ import { useT } from '@/lib/i18n'
 import { ArrowLeft, Search } from 'lucide-react'
 import { useChatStore } from '@/store/chatStore'
 import ChatItem from './ChatItem'
+import { useHiddenChatsState } from '@/lib/hidden-chats'
 
 export default function SearchScreen() {
   const {
@@ -11,12 +12,14 @@ export default function SearchScreen() {
     setSearchQuery,
     searchUsers,
     searchResults,
+    chats,
     searchError,
     isSearching,
     setActiveChat,
     openSallamUserChat,
   } = useChatStore()
   const t = useT()
+  const hiddenState = useHiddenChatsState()
 
   useEffect(() => {
     const query = searchQuery.trim()
@@ -26,14 +29,21 @@ export default function SearchScreen() {
     return () => window.clearTimeout(timer)
   }, [searchQuery, searchUsers])
 
+  const hiddenPeerIds = useMemo(
+    () => new Set(chats.filter((chat) => !hiddenState.unlocked && hiddenState.ids.includes(chat.id)).map((chat) => chat.peerId).filter(Boolean)),
+    [chats, hiddenState.ids, hiddenState.unlocked],
+  )
+
   const results = useMemo(() => {
     const seen = new Set<string>()
     return searchResults.filter((chat) => {
+      const searchedUserId = chat.id.startsWith('sallam-user:') ? chat.id.slice('sallam-user:'.length) : ''
+      if (!hiddenState.unlocked && (hiddenState.ids.includes(chat.id) || (!!chat.peerId && hiddenPeerIds.has(chat.peerId)) || (!!searchedUserId && hiddenPeerIds.has(searchedUserId)))) return false
       if (seen.has(chat.id)) return false
       seen.add(chat.id)
       return true
     })
-  }, [searchResults])
+  }, [hiddenPeerIds, hiddenState.ids, hiddenState.unlocked, searchResults])
 
   return (
     <div className="flex flex-col h-full sgo-screen">

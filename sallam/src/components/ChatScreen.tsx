@@ -46,6 +46,13 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   const chat = useChatStore((s) => s.chats.find((c) => c.id === activeChatId))
   const isSallamChat = !!activeChatId && sallamConversationIds.includes(activeChatId)
 
+  // A hidden conversation must never remain visible after the protected area locks.
+  useEffect(() => {
+    if (activeChatId && hiddenState.ids.includes(activeChatId) && !hiddenState.unlocked) {
+      goBack()
+    }
+  }, [activeChatId, goBack, hiddenState.ids, hiddenState.unlocked])
+
   // WebSocket carries complete messages. Keep HTTP sync only as a recovery path.
   useEffect(() => {
     if (!isSallamChat || !activeChatId) return
