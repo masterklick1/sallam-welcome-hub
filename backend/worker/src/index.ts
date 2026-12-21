@@ -16,6 +16,7 @@ import { SallamUserGateway } from "./lib/sallam-user-gateway";
 import { PrivacyService, loadLivePrivacy, purgeExpiredMessages } from "./lib/privacy-service";
 import { AccountSecurityService } from "./lib/account-security-service";
 import { newDeviceNotice } from "./lib/security-notice";
+import { isTranslationLanguage, translateText, type TranslationAI } from "./lib/translation";
 
 export interface Env {
   APP_ENV: string;
@@ -27,6 +28,7 @@ export interface Env {
   RESEND_FROM_EMAIL?: string;
   SALLAM_MEDIA?: R2Bucket;
   SALLAM_REALTIME?: DurableObjectNamespace;
+  AI?: TranslationAI;
 }
 
 type HealthPayload = {
@@ -307,8 +309,33 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       data = await service.listConversations();
     } else if (path === "/api/v1/conversations" && request.method === "POST") {
       data = await service.createDirectConversation(await readJsonBody(request));
+    } else if (path === "/api/v1/translate" && request.method === "POST") {
+      const input = await readJsonBody(request) as Record<string, unknown>;
+      if (typeof input.text !== "string" || input.text.length > 4000 ||
+          !isTranslationLanguage(input.sourceLanguage) || !isTranslationLanguage(input.targetLanguage)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Translation details are invalid.");
+      }
+      data = { text: await translateText(env.AI, input.text, input.sourceLanguage, input.targetLanguage),
+        sourceLanguage: input.sourceLanguage, targetLanguage: input.targetLanguage };
     } else if (path === "/api/v1/messages" && request.method === "POST") {
       const input = await readJsonBody(request) as Record<string, unknown>;
+      if (input.translateTo !== undefined) {
+        if (!isTranslationLanguage(input.translateTo) || !isTranslationLanguage(input.translateFrom)) {
+          throw new ApiError(422, "VALIDATION_FAILED", "Translation languages are invalid.");
+        }
+        if (typeof input.text === "string" && input.text.trim()) {
+          const originalText = input.text.trim();
+          try {
+            input.text = await translateText(env.AI, originalText, input.translateFrom, input.translateTo);
+            input.originalText = originalText;
+            input.translatedFrom = input.translateFrom;
+            input.translatedTo = input.translateTo;
+          } catch (error) {
+            console.warn("[SALLAM_TRANSLATION] send fallback to original:", String(error));
+            input.text = originalText;
+          }
+        }
+      }
       data = await service.sendMessage(input);
       if (typeof input.conversationId === "string" && !(data as { duplicate?: boolean }).duplicate) {
         // The stored receipts already name every recipient; no extra lookup.
