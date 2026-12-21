@@ -1,7 +1,7 @@
 ﻿import { format } from 'date-fns'
 import { useT } from '@/lib/i18n'
 import clsx from 'clsx'
-import { Check, CheckCheck, Copy, Download, FileText, Reply, LoaderCircle } from 'lucide-react'
+import { Check, CheckCheck, Copy, Download, FileText, Reply, LoaderCircle, Image as ImageIcon, RefreshCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Message, Reaction, ReactionType } from '@/types'
 import { useChatStore } from '@/store/chatStore'
@@ -160,12 +160,15 @@ export default function MessageBubble({
   const [showReactionPicker, setShowReactionPicker] = useState(false)
   const [copiedCodeIndex, setCopiedCodeIndex] = useState<number | null>(null)
   const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({})
+  const [attachmentLoadErrors, setAttachmentLoadErrors] = useState<Record<string, boolean>>({})
   const attachmentIdsKey = (message.attachments || []).filter((item) => item.mimeType.startsWith('image/')).map((item) => item.id).join('|')
 
   useEffect(() => {
     let cancelled = false
     const created: string[] = []
     const imageAttachments = (message.attachments || []).filter((item) => item.mimeType.startsWith('image/'))
+    setAttachmentUrls({})
+    setAttachmentLoadErrors({})
     void Promise.all(imageAttachments.map(async (item) => {
       try {
         const blob = await downloadSallamAttachment(item.id)
@@ -174,6 +177,7 @@ export default function MessageBubble({
         return [item.id, url] as const
       } catch (error) {
         console.error('SALLAM attachment download failed:', error)
+        if (!cancelled) setAttachmentLoadErrors((current) => ({ ...current, [item.id]: true }))
         return null
       }
     })).then((entries) => {
@@ -364,7 +368,28 @@ export default function MessageBubble({
             return <VoicePlayer key={attachment.id} attachmentId={attachment.id} isOwn={isOwn} />
           }
           if (attachment.mimeType.startsWith('image/')) {
-            if (!imageUrl) return <div key={attachment.id} className="mb-2 flex max-w-[260px] items-center gap-2 rounded-xl bg-black/5 px-3 py-3 text-[12px] text-gray-500 dark:bg-white/5 dark:text-gray-400"><LoaderCircle size={18} className="shrink-0 animate-spin text-brand" /><span className="min-w-0 flex-1 truncate">{attachment.fileName}</span><span className="shrink-0">{formatAttachmentSize(attachment.sizeBytes)}</span></div>
+            if (!imageUrl) return (
+              <div key={attachment.id} role="status" aria-live="polite" className="mb-2 w-[min(260px,70vw)] overflow-hidden rounded-xl border border-black/10 bg-black/[0.035] dark:border-white/10 dark:bg-white/[0.045]">
+                <div className="relative flex h-[116px] items-center justify-center overflow-hidden bg-slate-200/70 dark:bg-slate-700/40">
+                  <div className="absolute inset-0 animate-pulse bg-gradient-to-r from-transparent via-white/35 to-transparent dark:via-white/10" />
+                  <ImageIcon size={34} className="relative text-gray-400 dark:text-gray-500" />
+                  <span className="absolute bottom-2 right-2 flex items-center gap-1.5 rounded-full bg-black/55 px-2 py-1 text-[10px] font-medium text-white">
+                    {attachmentLoadErrors[attachment.id] ? <RefreshCw size={12} /> : <LoaderCircle size={12} className="animate-spin" />}
+                    {attachmentLoadErrors[attachment.id] ? 'Не загрузилось' : 'Загружается'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 px-3 py-2.5">
+                  <ImageIcon size={16} className="shrink-0 text-brand" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[12px] font-medium text-gray-700 dark:text-gray-200">{attachmentLoadErrors[attachment.id] ? 'Фото не загрузилось' : 'Фото'}</span>
+                    <span className="block truncate text-[10px] text-gray-500">{attachment.fileName} · {formatAttachmentSize(attachment.sizeBytes)}</span>
+                  </span>
+                  {attachmentLoadErrors[attachment.id] ? (
+                    <button type="button" onClick={(event) => { event.stopPropagation(); setAttachmentLoadErrors((current) => ({ ...current, [attachment.id]: false })); void downloadSallamAttachment(attachment.id).then((blob) => { const url = URL.createObjectURL(blob); setAttachmentUrls((current) => ({ ...current, [attachment.id]: url })) }).catch(() => setAttachmentLoadErrors((current) => ({ ...current, [attachment.id]: true }))) }} className="shrink-0 rounded-full bg-brand px-2.5 py-1 text-[10px] font-semibold text-white">Повторить</button>
+                  ) : <span className="text-[10px] text-gray-500">Откроется автоматически</span>}
+                </div>
+              </div>
+            )
             return (
               <button key={attachment.id} type="button" onClick={(event) => { event.stopPropagation(); setFullscreenImage(imageUrl) }} className="mb-2 rounded-xl overflow-hidden cursor-zoom-in block">
                 <img src={imageUrl} alt={attachment.fileName} className="max-w-[260px] max-h-[260px] object-contain rounded-xl" loading="lazy" />
