@@ -12,6 +12,10 @@ const rows = {
   'translation.translating': ['Перевод...', 'Translating...', 'Tarjima qilinmoqda...', 'Аударылуда...', 'Тарҷума шуда истодааст...'],
   'translation.showOriginal': ['Оригинал', 'Original', 'Asl matn', 'Түпнұсқа', 'Матни аслӣ'],
   'translation.showTranslated': ['Показать перевод', 'Show translation', 'Tarjimani koʻrsatish', 'Аударманы көрсету', 'Тарҷумаро нишон додан'],
+  'translation.auto': ['Автоперевод для этого чата', 'Auto-translate this chat', 'Bu chat uchun avtomatik tarjima', 'Осы чат үшін автоматты аударма', 'Тарҷумаи худкор барои ин чат'],
+  'translation.autoOn': ['Автоперевод включён · нажмите, чтобы выключить', 'Auto-translate is on · tap to turn off', 'Avtomatik tarjima yoqilgan · oʻchirish uchun bosing', 'Автоматты аударма қосулы · өшіру үшін басыңыз', 'Тарҷумаи худкор фаъол аст · барои хомӯш кардан пахш кунед'],
+  'translation.autoOff': ['Автоперевод выключен · нажмите, чтобы включить', 'Auto-translate is off · tap to turn on', 'Avtomatik tarjima oʻchiq · yoqish uchun bosing', 'Автоматты аударма өшірулі · қосу үшін басыңыз', 'Тарҷумаи худкор хомӯш аст · барои фаъол кардан пахш кунед'],
+  'translation.recipientLanguage': ['Язык перевода для собеседника', 'Recipient translation language', 'Suhbatdosh uchun tarjima tili', 'Әңгімелесушіге аудару тілі', 'Забони тарҷума барои ҳамсуҳбат'],
 
   'common.you': ['Вы', 'You', 'Siz', 'Сіз', 'Шумо'],
   'common.group': ['Группа', 'Group', 'Guruh', 'Топ', 'Гурӯҳ'],
