@@ -16,6 +16,7 @@ export type ApiErrorCode =
   | "FORBIDDEN"
   | "WRONG_PASSWORD"
   | "PRIVACY_RESTRICTED"
+  | "TRANSLATION_UNAVAILABLE"
   | "INTERNAL_ERROR";
 
 export class ApiError extends Error {
