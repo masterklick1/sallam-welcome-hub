@@ -54,8 +54,18 @@ function readSallamMessagesCache(): Record<string, Message[]> {
     const userCache = parsed[session.userId] || {}
     return Object.fromEntries(Object.entries(userCache).flatMap(([conversationId, messages]) => {
       if (!Array.isArray(messages)) return []
-      const restored = messages.slice(-50).map((message) => ({ ...message, ts: new Date(String(message.ts)) }))
-        .filter((message) => message.id && !Number.isNaN(message.ts.getTime()))
+      // JSON cache entries turn Date values into strings. Restore every date
+      // field used by chat rendering, not only the message timestamp.
+      const restored = messages.slice(-50).map((message) => {
+        const ts = new Date(String(message.ts))
+        const rawExpiresAt = message.expiresAt
+        const expiresAt = rawExpiresAt == null ? null : new Date(String(rawExpiresAt))
+        return {
+          ...message,
+          ts,
+          expiresAt: expiresAt && !Number.isNaN(expiresAt.getTime()) ? expiresAt : null,
+        }
+      }).filter((message) => message.id && !Number.isNaN(message.ts.getTime()))
       return restored.length ? [[conversationId, restored]] : []
     }))
   } catch { return {} }
