@@ -1548,7 +1548,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           ...(existingEcho || {}),
           id: sent.id,
           // Keep the author's source text locally; the translated copy remains metadata/text.
-          text: sentTranslation.originalText ?? sent.text ?? (attachment ? '' : safeText),
+          text: sent.text ?? (attachment ? '' : safeText),
           originalText: sentTranslation.originalText ?? (sent.text !== safeText ? safeText : null),
           translatedFrom: sentTranslation.translatedFrom ?? null,
           translatedTo: sentTranslation.translatedTo ?? null,
