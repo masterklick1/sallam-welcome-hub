@@ -1,0 +1,1 @@
+ALTER TABLE "Conversation" ADD COLUMN IF NOT EXISTS "protectedContent" BOOLEAN NOT NULL DEFAULT false;

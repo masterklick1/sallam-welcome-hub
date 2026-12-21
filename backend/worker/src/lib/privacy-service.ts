@@ -89,6 +89,24 @@ export class PrivacyService {
     return { userId: targetUserId, blocked: false };
   }
 
+  /** Enables or disables client-side copy/forward restrictions for a conversation. */
+  async setProtectedContent(conversationId: string, value: unknown) {
+    if (!isRecord(value) || typeof value.protectedContent !== "boolean" || Object.keys(value).some((key) => key !== "protectedContent")) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Protected content setting is invalid.");
+    }
+    const conversation = await this.db.conversation.findFirst({
+      where: { id: conversationId, members: { some: { userId: this.userId, leftAt: null } } },
+      select: { type: true, members: { where: { leftAt: null }, select: { userId: true, role: true } } },
+    });
+    if (!conversation) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
+    const me = conversation.members.find((member) => member.userId === this.userId);
+    if (conversation.type === "GROUP" && me?.role === "MEMBER") {
+      throw new ApiError(403, "FORBIDDEN", "Only group admins can change this.");
+    }
+    await this.db.conversation.update({ where: { id: conversationId }, data: { protectedContent: value.protectedContent } });
+    return { conversationId, protectedContent: value.protectedContent, memberIds: conversation.members.map((member) => member.userId) };
+  }
+
   /** Sets how long new messages in a chat live; `null` keeps them forever. */
   async setDisappearing(conversationId: string, value: unknown) {
     const seconds = isRecord(value) ? value.disappearAfterSeconds : undefined;

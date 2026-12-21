@@ -206,6 +206,8 @@ model Conversation {
   lastMessageAt     DateTime?
   // Lifetime of new messages in seconds; null keeps them forever.
   disappearAfterSeconds Int?
+  // Client-side UI restrictions; does not prevent screenshots or external capture.
+  protectedContent Boolean @default(false)
 
   members           ConversationMember[]
   messages          Message[]

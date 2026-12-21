@@ -158,7 +158,7 @@ async function handleAuth(request: Request, env: Env, ctx?: ExecutionContext): P
 }
 type RealtimePayload =
   | { event: "message_created" | "message_updated"; conversationId: string; message: unknown }
-  | { event: "conversation_updated"; conversationId: string; disappearAfterSeconds: number | null }
+  | { event: "conversation_updated"; conversationId: string; disappearAfterSeconds?: number | null; protectedContent?: boolean }
   | { event: "receipts_updated"; conversationId: string; userId: string; readAt: string; receiptUpdates: Array<{ messageId: string; senderId: string; receipts: Array<{ userId: string; status: string; deliveredAt: Date | string | null; readAt: Date | string | null }> }> };
 type MessageReceiptView = { userId: string; status: string; deliveredAt: Date | string | null; readAt: Date | string | null };
 
@@ -301,10 +301,19 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       data = result;
       await syncLivePrivacy(env, prisma, [session.userId, result.userId]);
     } else if (/^\/api\/v1\/conversations\/[0-9a-f-]{36}$/i.test(path) && request.method === "PATCH") {
-      const { memberIds, ...result } = await privacy.setDisappearing(path.split("/").pop()!, await readJsonBody(request));
-      data = result;
-      realtimePayload = { event: "conversation_updated", ...result };
-      realtimeRecipients = memberIds;
+      const conversationId = path.split("/").pop()!;
+      const patch = await readJsonBody(request);
+      if (patch && typeof patch === "object" && !Array.isArray(patch) && "protectedContent" in patch) {
+        const { memberIds, ...result } = await privacy.setProtectedContent(conversationId, patch);
+        data = result;
+        realtimePayload = { event: "conversation_updated", ...result };
+        realtimeRecipients = memberIds;
+      } else {
+        const { memberIds, ...result } = await privacy.setDisappearing(conversationId, patch);
+        data = result;
+        realtimePayload = { event: "conversation_updated", ...result };
+        realtimeRecipients = memberIds;
+      }
     } else if (path === "/api/v1/conversations" && request.method === "GET") {
       data = await service.listConversations();
     } else if (path === "/api/v1/conversations" && request.method === "POST") {
