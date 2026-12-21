@@ -81,10 +81,10 @@ function aad(conversationId: string, senderId: string, messageId: string): Uint8
 
 export async function encryptE2EMessage(input: {
   plaintext: string; ownPrivateKey: string; peerPublicKey: string;
-  conversationId: string; ownUserId: string; messageId: string;
+  conversationId: string; ownUserId: string; peerUserId: string; messageId: string;
 }): Promise<E2ECiphertext> {
   if (typeof input.plaintext !== "string" || input.plaintext.length > 100_000) throw new Error("E2E message is invalid or too large.");
-  const key = await deriveAesKey(input.ownPrivateKey, input.peerPublicKey, input.conversationId, input.ownUserId, "peer");
+  const key = await deriveAesKey(input.ownPrivateKey, input.peerPublicKey, input.conversationId, input.ownUserId, input.peerUserId);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const encrypted = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv, additionalData: aad(input.conversationId, input.ownUserId, input.messageId), tagLength: 128 },
@@ -95,10 +95,10 @@ export async function encryptE2EMessage(input: {
 
 export async function decryptE2EMessage(input: {
   ciphertext: E2ECiphertext; ownPrivateKey: string; peerPublicKey: string;
-  conversationId: string; peerUserId: string; messageId: string;
+  conversationId: string; ownUserId: string; peerUserId: string; messageId: string;
 }): Promise<string> {
   if (input.ciphertext.version !== E2E_VERSION) throw new Error("Unsupported E2E encryption version.");
-  const key = await deriveAesKey(input.ownPrivateKey, input.peerPublicKey, input.conversationId, input.peerUserId, "peer");
+  const key = await deriveAesKey(input.ownPrivateKey, input.peerPublicKey, input.conversationId, input.ownUserId, input.peerUserId);
   const plaintext = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: fromBase64Url(input.ciphertext.iv), additionalData: aad(input.conversationId, input.peerUserId, input.messageId), tagLength: 128 },
     key, fromBase64Url(input.ciphertext.data),
