@@ -78,6 +78,7 @@ const rows = {
 
   'security.account': ['Безопасность аккаунта', 'Account security', 'Hisob xavfsizligi', 'Аккаунт қауіпсіздігі', 'Амнияти ҳисоб'],
   'security.2fa.desc': ['Дополнительная проверка входа', 'An extra check at sign-in', 'Kirishda qoʻshimcha tekshiruv', 'Кіру кезінде қосымша тексеру', 'Санҷиши иловагӣ ҳангоми воридшавӣ'],
+  'security.newDeviceEmail': ['Уведомления о входе с нового устройства включены на почту', 'New-device sign-in alerts are enabled by email', 'Yangi qurilmadan kirish xabarlari email orqali yoqilgan', 'Жаңа құрылғыдан кіру туралы хабарламалар email арқылы қосылған', 'Огоҳии воридшавӣ аз дастгоҳи нав тавассути почта фаъол аст'],
   'security.changePassword': ['Сменить пароль', 'Change password', 'Parolni oʻzgartirish', 'Құпиясөзді өзгерту', 'Иваз кардани рамз'],
   'security.current': ['Текущий пароль', 'Current password', 'Joriy parol', 'Ағымдағы құпиясөз', 'Рамзи ҷорӣ'],
   'security.new': ['Новый пароль', 'New password', 'Yangi parol', 'Жаңа құпиясөз', 'Рамзи нав'],
