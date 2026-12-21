@@ -1,7 +1,6 @@
 import { ClientOnly, createFileRoute } from "@tanstack/react-router";
-import { lazy, Suspense } from "react";
 
-const SallamClient = lazy(() => import("../components/SallamClient.jsx"));
+import { SallamClientLoader } from "../components/SallamClientLoader";
 
 // The home route ships no og:image, so serve-time hosting can inject the
 // project's social preview (explicit og:image or latest screenshot).
@@ -21,9 +20,7 @@ export const Route = createFileRoute("/")({
 function Index() {
   return (
     <ClientOnly fallback={<div role="status">Загрузка SALLAM…</div>}>
-      <Suspense fallback={<div role="status">Загрузка SALLAM…</div>}>
-        <div id="root"><SallamClient /></div>
-      </Suspense>
+      <SallamClientLoader />
     </ClientOnly>
   );
 }
