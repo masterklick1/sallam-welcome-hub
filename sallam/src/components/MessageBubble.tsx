@@ -363,11 +363,14 @@ export default function MessageBubble({
 
         {/* SALLAM private attachments */}
         {message.attachments?.map((attachment) => {
+          // Older or partially synced messages may not include a MIME type.
+          // Treat an absent/invalid value as a generic file instead of crashing the whole chat.
+          const mimeType = typeof attachment.mimeType === 'string' ? attachment.mimeType : ''
           const imageUrl = attachmentUrls[attachment.id]
-          if (attachment.mimeType.startsWith('audio/')) {
+          if (mimeType.startsWith('audio/')) {
             return <VoicePlayer key={attachment.id} attachmentId={attachment.id} isOwn={isOwn} />
           }
-          if (attachment.mimeType.startsWith('image/')) {
+          if (mimeType.startsWith('image/')) {
             if (!imageUrl) return (
               <div key={attachment.id} role="status" aria-live="polite" className="mb-2 w-[min(260px,70vw)] overflow-hidden rounded-xl border border-black/10 bg-black/[0.035] dark:border-white/10 dark:bg-white/[0.045]">
                 <div className="relative flex h-[116px] items-center justify-center overflow-hidden bg-slate-200/70 dark:bg-slate-700/40">
