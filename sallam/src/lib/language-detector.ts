@@ -5,8 +5,8 @@ export function detectLanguage(text: string, defaultFallback: TranslationLanguag
   const trimmed = text.trim()
   if (!trimmed) return defaultFallback
 
-  if (/[\\u0600-\\u06FF]/.test(trimmed)) return 'ar'
-  if (/[\\u4E00-\\u9FFF]/.test(trimmed)) return 'zh'
+  if (/[\u0600-\u06FF]/.test(trimmed)) return 'ar'
+  if (/[\u4E00-\u9FFF]/.test(trimmed)) return 'zh'
   if (/[әғқңөұүһіӘҒҚҢӨҰҮҺІ]/.test(trimmed)) return 'kk'
   if (/[ўқғҳЎҚҒҲ]/.test(trimmed) || /[oO][ʻ'’`][a-zA-Z]|[gG][ʻ'’`]/.test(trimmed)) return 'uz'
   if (/[а-яА-ЯёЁ]/.test(trimmed)) return 'ru'
