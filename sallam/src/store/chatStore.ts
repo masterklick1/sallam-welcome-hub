@@ -1495,10 +1495,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const sendSession = readSallamSession()
       let translation: { translateFrom: TranslationLanguage; translateTo: TranslationLanguage } | undefined
       try {
-        const prefs = JSON.parse(localStorage.getItem('sallam.translation.preferences.v1') || '{}') as Record<string, { enabled?: boolean; targetLanguage?: TranslationLanguage }>
+        const prefs = JSON.parse(localStorage.getItem('sallam.translation.preferences.v1') || '{}') as Record<string, { enabled?: boolean; sourceLanguage?: TranslationLanguage; targetLanguage?: TranslationLanguage }>
         const preference = prefs[activeChatId]
-        const source = useUserSettingsStore.getState().language as TranslationLanguage
-        if (preference?.enabled && preference.targetLanguage && preference.targetLanguage !== source) translation = { translateFrom: source, translateTo: preference.targetLanguage }
+        if (preference?.enabled && preference.sourceLanguage && preference.targetLanguage && preference.sourceLanguage !== preference.targetLanguage) {
+          translation = { translateFrom: preference.sourceLanguage, translateTo: preference.targetLanguage }
+        }
       } catch { /* Translation preferences are optional; send normally if unavailable. */ }
       if (sendSession?.userId) writeSallamMessagesCache(sendSession.userId, activeChatId, get().messages[activeChatId] || [])
       let stagedUploadId: string | null = null

@@ -8,6 +8,7 @@ import { useChatStore } from '@/store/chatStore'
 import { downloadSallamAttachment } from '@/lib/sallam-api'
 import VoicePlayer from './VoicePlayer'
 import { translateSallamText, type TranslationLanguage } from '@/lib/sallam-api'
+import { detectLanguage } from '@/lib/language-detector'
 import { useUserSettingsStore } from '@/store/userSettingsStore'
 
 // в”Ђв”Ђв”Ђ Markdown renderer в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
@@ -414,9 +415,11 @@ export default function MessageBubble({
             {!message.originalText && !translatedText && (
               <button type="button" disabled={translationBusy} onClick={(event) => {
                 event.stopPropagation()
-                const source = (message.translatedFrom || (language === 'ru' ? 'en' : 'ru')) as TranslationLanguage
+                const target = (['ru', 'en', 'uz', 'kk', 'ar', 'tr', 'zh', 'de', 'fr', 'es'].includes(language) ? language : 'ru') as TranslationLanguage
+                const source = message.translatedFrom as TranslationLanguage | null || detectLanguage(message.text, target === 'ru' ? 'en' : 'ru')
+                const targetLanguage: TranslationLanguage = source === target ? (target === 'ru' ? 'en' : 'ru') : target
                 setTranslationBusy(true)
-                void translateSallamText(message.text, source, language).then((result) => setTranslatedText(result.text))
+                void translateSallamText(message.text, source, targetLanguage).then((result) => setTranslatedText(result.text))
                   .catch((error) => console.warn('Message translation failed:', error))
                   .finally(() => setTranslationBusy(false))
               }} className="mt-1 block text-[11px] text-brand hover:underline disabled:opacity-50">

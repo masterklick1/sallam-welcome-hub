@@ -71,15 +71,21 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [chatMenuOpen, setChatMenuOpen] = useState(false)
   const [disappearBusy, setDisappearBusy] = useState(false)
-  const [translationPrefs, setTranslationPrefs] = useState<{ enabled: boolean; targetLanguage: TranslationLanguage }>({ enabled: false, targetLanguage: 'en' })
+  const appLanguage = useUserSettingsStore((state) => state.language) as string
+  const supportedTranslationLanguages: TranslationLanguage[] = ['ru', 'en', 'uz', 'kk', 'ar', 'tr', 'zh', 'de', 'fr', 'es']
+  const defaultSourceLanguage: TranslationLanguage = supportedTranslationLanguages.includes(appLanguage as TranslationLanguage) ? appLanguage as TranslationLanguage : 'ru'
+  const [translationPrefs, setTranslationPrefs] = useState<{ enabled: boolean; sourceLanguage: TranslationLanguage; targetLanguage: TranslationLanguage }>({ enabled: false, sourceLanguage: 'ru', targetLanguage: 'en' })
   useEffect(() => {
     if (!activeChatId) return
+    const defaultTargetLanguage: TranslationLanguage = defaultSourceLanguage === 'en' ? 'ru' : 'en'
     try {
-      const all = JSON.parse(localStorage.getItem('sallam.translation.preferences.v1') || '{}') as Record<string, { enabled?: boolean; targetLanguage?: TranslationLanguage }>
-      setTranslationPrefs({ enabled: !!all[activeChatId]?.enabled, targetLanguage: all[activeChatId]?.targetLanguage || 'en' })
-    } catch { setTranslationPrefs({ enabled: false, targetLanguage: 'en' }) }
-  }, [activeChatId])
-  const saveTranslationPrefs = (next: { enabled: boolean; targetLanguage: TranslationLanguage }) => {
+      const all = JSON.parse(localStorage.getItem('sallam.translation.preferences.v1') || '{}') as Record<string, { enabled?: boolean; sourceLanguage?: TranslationLanguage; targetLanguage?: TranslationLanguage }>
+      const saved = all[activeChatId]
+      const sourceLanguage = saved?.sourceLanguage || defaultSourceLanguage
+      setTranslationPrefs({ enabled: !!saved?.enabled, sourceLanguage, targetLanguage: saved?.targetLanguage || (sourceLanguage === 'en' ? 'ru' : 'en') })
+    } catch { setTranslationPrefs({ enabled: false, sourceLanguage: defaultSourceLanguage, targetLanguage: defaultTargetLanguage }) }
+  }, [activeChatId, defaultSourceLanguage])
+  const saveTranslationPrefs = (next: { enabled: boolean; sourceLanguage: TranslationLanguage; targetLanguage: TranslationLanguage }) => {
     setTranslationPrefs(next)
     try {
       const all = JSON.parse(localStorage.getItem('sallam.translation.preferences.v1') || '{}') as Record<string, unknown>
@@ -263,9 +269,14 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
           {isSallamChat && <>
             <p className="px-3 py-2 text-xs font-semibold uppercase tracking-wide text-gray-500">{t('translation.auto')}</p>
             <button onClick={() => saveTranslationPrefs({ ...translationPrefs, enabled: !translationPrefs.enabled })} className="block w-full rounded-xl px-3 py-2 text-left text-sm hover:bg-black/5 dark:hover:bg-white/10">{translationPrefs.enabled ? t('translation.autoOn') : t('translation.autoOff')}</button>
+            <label className="block px-3 py-2 text-xs text-gray-500">{t('translation.sourceLanguage')}
+              <select value={translationPrefs.sourceLanguage} onChange={(event) => saveTranslationPrefs({ ...translationPrefs, sourceLanguage: event.target.value as TranslationLanguage })} className="mt-1 block w-full rounded-lg border border-black/10 bg-transparent px-2 py-2 text-sm text-gray-900 dark:text-gray-100">
+                {supportedTranslationLanguages.map((value) => <option key={value} value={value}>{value.toUpperCase()}</option>)}
+              </select>
+            </label>
             <label className="block px-3 py-2 text-xs text-gray-500">{t('translation.recipientLanguage')}
               <select value={translationPrefs.targetLanguage} onChange={(event) => saveTranslationPrefs({ ...translationPrefs, targetLanguage: event.target.value as TranslationLanguage })} className="mt-1 block w-full rounded-lg border border-black/10 bg-transparent px-2 py-2 text-sm text-gray-900 dark:text-gray-100">
-                {(['en','ru','uz','kk','tg','ar','tr','zh','de','fr','es'] as TranslationLanguage[]).map((value) => <option key={value} value={value}>{value.toUpperCase()}</option>)}
+                {supportedTranslationLanguages.map((value) => <option key={value} value={value}>{value.toUpperCase()}</option>)}
               </select>
             </label>
             <div className="my-1 border-t border-black/10 dark:border-white/10" />

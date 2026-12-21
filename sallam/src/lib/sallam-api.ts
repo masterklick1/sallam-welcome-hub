@@ -310,7 +310,7 @@ export function syncSallamMessages(conversationId: string, after?: string): Prom
   return get(`/api/v1/conversations/${encodeURIComponent(conversationId)}/sync${suffix}`, requireAccessToken());
 }
 
-export type TranslationLanguage = 'ru' | 'en' | 'uz' | 'kk' | 'tg' | 'ar' | 'tr' | 'zh' | 'de' | 'fr' | 'es';
+export type TranslationLanguage = 'ru' | 'en' | 'uz' | 'kk' | 'ar' | 'tr' | 'zh' | 'de' | 'fr' | 'es';
 
 export function translateSallamText(text: string, sourceLanguage: TranslationLanguage, targetLanguage: TranslationLanguage): Promise<{ text: string; sourceLanguage: TranslationLanguage; targetLanguage: TranslationLanguage }> {
   return request('/api/v1/translate', { text, sourceLanguage, targetLanguage }, requireAccessToken());
