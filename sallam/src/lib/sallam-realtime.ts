@@ -1,5 +1,5 @@
 import { API_BASE, markSallamConversationRead, readSallamSession, requestSallamRealtimeTicket, setSallamTyping } from '@/lib/sallam-api'
-import type { SallamMessage } from '@/lib/sallam-api'
+import type { SallamMessage, TranslationLanguage } from '@/lib/sallam-api'
 import { useChatStore } from '@/store/chatStore'
 import { mapSallamMessageToMessage } from '@/lib/sallam-chat-adapter'
 
@@ -99,7 +99,7 @@ function sendRealtimeCommand<T>(command: Record<string, unknown>): Promise<T> {
 }
 
 export function sendSallamMessageRealtime(input: {
-  conversationId: string; text: string; clientMessageId: string; replyToId?: string
+  conversationId: string; text: string; clientMessageId: string; replyToId?: string; translateFrom?: TranslationLanguage; translateTo?: TranslationLanguage
 }): Promise<SallamMessage & { duplicate: boolean }> {
   return sendRealtimeCommand({ type: 'send_message', ...input })
 }

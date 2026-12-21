@@ -5,7 +5,8 @@ import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createIm
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
 import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
 import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, attachSallamFile, discardSallamUpload } from '@/lib/sallam-api'
-import type { SallamMessage } from '@/lib/sallam-api'
+import type { SallamMessage, TranslationLanguage } from '@/lib/sallam-api'
+import { useUserSettingsStore } from '@/store/userSettingsStore'
 import { mapSallamConversationToChat, mapSallamMessageToMessage, mapSallamReactions } from '@/lib/sallam-chat-adapter'
 import { markSallamConversationReadRealtime, sendSallamMessageRealtime } from '@/lib/sallam-realtime'
 
@@ -1492,6 +1493,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
         ),
       }))
       const sendSession = readSallamSession()
+      let translation: { translateFrom: TranslationLanguage; translateTo: TranslationLanguage } | undefined
+      try {
+        const prefs = JSON.parse(localStorage.getItem('sallam.translation.preferences.v1') || '{}') as Record<string, { enabled?: boolean; targetLanguage?: TranslationLanguage }>
+        const preference = prefs[activeChatId]
+        const source = useUserSettingsStore.getState().language as TranslationLanguage
+        if (preference?.enabled && preference.targetLanguage && preference.targetLanguage !== source) translation = { translateFrom: source, translateTo: preference.targetLanguage }
+      } catch { /* Translation preferences are optional; send normally if unavailable. */ }
       if (sendSession?.userId) writeSallamMessagesCache(sendSession.userId, activeChatId, get().messages[activeChatId] || [])
       let stagedUploadId: string | null = null
       let sentMessageId: string | null = null
@@ -1506,6 +1514,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             text: safeText,
             kind: imageFile.type.startsWith('image/') ? 'IMAGE' : imageFile.type.startsWith('audio/') ? 'VOICE' : 'FILE',
             clientMessageId,
+            ...translation,
           })
           sentMessageId = sent.id
           attachment = await attachSallamFile(sent.id, uploaded.uploadId)
@@ -1515,6 +1524,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               conversationId: activeChatId,
               text: safeText,
               clientMessageId,
+              ...translation,
             })
           } catch {
             // HTTP uses the same idempotency key if the socket ack was lost.
@@ -1523,6 +1533,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               text: safeText,
               kind: 'TEXT',
               clientMessageId,
+              ...translation,
             })
           }
         }
