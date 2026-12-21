@@ -88,6 +88,7 @@ export interface Chat {
   peerId?: string
   presenceHidden?: boolean
   blockedByMe?: boolean
+  protectedContent?: boolean
 }
 
 // ─── Group ────────────────────────────────────────────────────────

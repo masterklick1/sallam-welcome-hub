@@ -80,6 +80,7 @@ export type SallamConversation = {
   lastMessageAt?: string | null;
   /** Lifetime of new messages in seconds; null or absent keeps them forever. */
   disappearAfterSeconds?: number | null;
+  protectedContent?: boolean;
   members: SallamUser[];
   lastMessage: Pick<SallamMessage, 'id' | 'senderId' | 'kind' | 'text' | 'createdAt'> | null;
 };
@@ -390,6 +391,10 @@ export function unblockSallamUser(userId: string): Promise<{ userId: string; blo
 /** How long new messages in a chat live: 86400 (24 hours), 604800 (7 days) or null (forever). */
 export function setSallamDisappearing(conversationId: string, disappearAfterSeconds: number | null): Promise<{ conversationId: string; disappearAfterSeconds: number | null }> {
   return request(`/api/v1/conversations/${encodeURIComponent(conversationId)}`, { disappearAfterSeconds }, requireAccessToken(), 'PATCH');
+}
+
+export function setSallamProtectedContent(conversationId: string, protectedContent: boolean): Promise<{ conversationId: string; protectedContent: boolean }> {
+  return request(`/api/v1/conversations/${encodeURIComponent(conversationId)}`, { protectedContent }, requireAccessToken(), 'PATCH');
 }
 
 export function changeSallamPassword(currentPassword: string, newPassword: string): Promise<{ passwordUpdated: boolean; revokedSessions: number }> {

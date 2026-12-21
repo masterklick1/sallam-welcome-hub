@@ -7,7 +7,7 @@ import { ArrowLeft, EyeOff, Forward, Lock, MoreVertical, Search, Share2, Trash2,
 import MessageBubble, { ReactionsBar, QUICK_REACTIONS } from './MessageBubble'
 import MessageInput from './MessageInput'
 import GroupSettingsModal from './GroupSettingsModal'
-import { blockSallamUser, downloadSallamAttachment, sendSallamMessage, unblockSallamUser, setSallamDisappearing, type TranslationLanguage } from '@/lib/sallam-api'
+import { blockSallamUser, downloadSallamAttachment, sendSallamMessage, unblockSallamUser, setSallamDisappearing, setSallamProtectedContent, type TranslationLanguage } from '@/lib/sallam-api'
 import { appLock } from '@/lib/app-lock'
 import { hiddenChats, useHiddenChatsState } from '@/lib/hidden-chats'
 
@@ -112,6 +112,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   const [contextMenu, setContextMenu] = useState<{ messageId: string; x: number; y: number } | null>(null)
   const [forwardMessageId, setForwardMessageId] = useState<string | null>(null)
   const [forwardBusy, setForwardBusy] = useState(false)
+  const [protectionBusy, setProtectionBusy] = useState(false)
   const forwardTargets = chats.filter((item) => sallamConversationIds.includes(item.id) && item.id !== activeChatId)
   const menuMessage = contextMenu && activeChatId
     ? messages[activeChatId]?.find((m) => m.id === contextMenu.messageId)
@@ -366,6 +367,22 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
                 {supportedTranslationLanguages.map((value) => <option key={value} value={value}>{value.toUpperCase()}</option>)}
               </select>
             </label>
+            <div className="my-1 border-t border-black/10 dark:border-white/10" />
+          </>}
+          {isSallamChat && <>
+            <button disabled={protectionBusy} onClick={() => {
+              setProtectionBusy(true)
+              void setSallamProtectedContent(chat.id, !chat.protectedContent)
+                .then(() => {
+                  useChatStore.setState((state) => ({ chats: state.chats.map((item) => item.id === chat.id ? { ...item, protectedContent: !chat.protectedContent } : item) }))
+                  setChatMenuOpen(false)
+                })
+                .catch((error) => { console.warn('Could not update content protection:', error); window.alert('Не удалось изменить защиту чата.') })
+                .finally(() => setProtectionBusy(false))
+            }} className="block w-full rounded-xl px-3 py-2 text-left text-sm hover:bg-black/5 dark:hover:bg-white/10">
+              {chat.protectedContent ? 'Разрешить копирование и пересылку' : '🛡️ Запретить копирование и пересылку'}
+            </button>
+            {chat.protectedContent && <p className="px-3 pb-2 text-xs text-emerald-600">Защита от копирования включена</p>}
             <div className="my-1 border-t border-black/10 dark:border-white/10" />
           </>}
           {isSallamChat && !chat.isGroup && chat.peerId && <>
