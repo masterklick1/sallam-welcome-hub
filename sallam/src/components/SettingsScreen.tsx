@@ -7,6 +7,7 @@ import { useUserSettingsStore, type AccentColor } from '@/store/userSettingsStor
 import BotsScreen from './BotsScreen'
 import { listSallamDevices, revokeSallamDevice, type SallamDevice } from '@/lib/sallam-api'
 import DeviceLinkPanel from './auth/DeviceLinkPanel'
+import { appLock, type AutoLockMode } from '@/lib/app-lock'
 import {
   ArrowLeft,
   Bell,
@@ -95,6 +96,10 @@ export default function SettingsScreen() {
   const [oldPassword, setOldPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
+  const [lockPin, setLockPin] = useState('')
+  const [lockPinRepeat, setLockPinRepeat] = useState('')
+  const [lockAuto, setLockAuto] = useState<AutoLockMode>(() => appLock.getAutoLock())
+  const [lockMessage, setLockMessage] = useState('')
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [profileName, setProfileName] = useState(displayName || '')
   const [profileBio, setProfileBio] = useState('')
@@ -398,6 +403,24 @@ export default function SettingsScreen() {
             </div>
           </SettingsSection>
 
+          <div className="glass dark:glass-dark rounded-2xl p-4 space-y-3">
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{t('lock.title')}</h3>
+            <p className="text-xs text-gray-500">{t(appLock.isEnabled() ? 'lock.desc.on' : 'lock.desc.off')}</p>
+            {!appLock.isEnabled() ? <>
+              <input inputMode="numeric" maxLength={4} type="password" value={lockPin} onChange={(e) => setLockPin(e.target.value.replace(/\D/g, '').slice(0,4))} placeholder={t('lock.enterNew')} className="w-full h-11 px-3 rounded-xl bg-white dark:bg-[#242f3d] border border-black/10 dark:border-white/10 outline-none" />
+              <input inputMode="numeric" maxLength={4} type="password" value={lockPinRepeat} onChange={(e) => setLockPinRepeat(e.target.value.replace(/\D/g, '').slice(0,4))} placeholder={t('lock.repeat')} className="w-full h-11 px-3 rounded-xl bg-white dark:bg-[#242f3d] border border-black/10 dark:border-white/10 outline-none" />
+              <button onClick={() => { if (lockPin.length !== 4 || lockPin !== lockPinRepeat) { setLockMessage(t('lock.mismatch')); return }; void appLock.setPin(lockPin, lockAuto).then(() => { setLockPin(''); setLockPinRepeat(''); setLockMessage(t('lock.desc.on')); window.location.reload() }) }} className="w-full h-10 rounded-xl bg-brand text-white font-semibold">{t('lock.set')}</button>
+            </> : <>
+              <label className="block text-sm">{t('lock.auto')}
+                <select value={lockAuto} onChange={(e) => { const value = e.target.value as AutoLockMode; setLockAuto(value); appLock.setAutoLock(value) }} className="mt-1 w-full h-11 px-3 rounded-xl bg-white dark:bg-[#242f3d] border border-black/10 dark:border-white/10">
+                  <option value="immediate">{t('lock.auto.now')}</option><option value="1m">{t('lock.auto.1')}</option><option value="5m">{t('lock.auto.5')}</option><option value="off">{t('lock.desc.off')}</option>
+                </select>
+              </label>
+              <button onClick={() => { appLock.disable(); setLockMessage(t('lock.desc.off')); window.location.reload() }} className="w-full h-10 rounded-xl border border-red-500/40 text-red-500">{t('lock.remove')}</button>
+            </>}
+            {lockMessage && <p className="text-xs text-gray-500">{lockMessage}</p>}
+            <p className="text-xs text-gray-500">{t('lock.note')}</p>
+          </div>
           <div className="glass dark:glass-dark rounded-2xl p-4 space-y-3">
             <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{t('security.changePassword')}</h3>
             <input
