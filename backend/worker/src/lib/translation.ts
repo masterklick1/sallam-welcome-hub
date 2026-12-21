@@ -11,6 +11,15 @@ export function isTranslationLanguage(value: unknown): value is TranslationLangu
   return typeof value === "string" && LANGUAGES.has(value as TranslationLanguage);
 }
 
+/* Remove dangling prepositions occasionally emitted by the seq2seq model on short phrases. */
+function sanitizeTranslation(translated: string, original: string): string {
+  let cleaned = translated.trim();
+  if (original.trim().split(/\s+/).length <= 4) {
+    cleaned = cleaned.replace(/\s+(to|for|at|with|from|of|in|on)[.!?]?$/i, '');
+  }
+  return cleaned.trim() || translated.trim();
+}
+
 export async function translateText(ai: TranslationAI | undefined, text: string, source: TranslationLanguage, target: TranslationLanguage): Promise<string> {
   if (!text.trim() || source === target) return text;
   if (!ai) throw new ApiError(503, "TRANSLATION_UNAVAILABLE", "Translation is temporarily unavailable.");
@@ -24,6 +33,6 @@ export async function translateText(ai: TranslationAI | undefined, text: string,
     const output = typeof result === "object" && result !== null && "translated_text" in result
       ? (result as { translated_text?: unknown }).translated_text : null;
     if (typeof output !== "string" || !output.trim()) throw new Error("Translation returned no text");
-    return output.slice(0, 4000);
+    return sanitizeTranslation(output.slice(0, 4000), text);
   } finally { clearTimeout(timeout); }
 }
