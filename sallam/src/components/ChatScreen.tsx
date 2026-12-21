@@ -246,7 +246,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
         <div className="absolute right-3 top-[68px] z-40 min-w-[240px] rounded-2xl border border-white/15 bg-white/95 p-2 shadow-2xl backdrop-blur-xl dark:bg-surface-dark/95">
           {isSallamChat && !chat.isGroup && chat.peerId && <>
             <p className="px-3 py-2 text-xs font-semibold uppercase tracking-wide text-gray-500">{t('disappear.title')}</p>
-            {[{ value: null, key: 'disappear.off' }, { value: 86400, key: 'disappear.day' }, { value: 604800, key: 'disappear.week' }].map((option) => (
+            {([{ value: null, key: 'disappear.off' }, { value: 86400, key: 'disappear.day' }, { value: 604800, key: 'disappear.week' }] as const).map((option) => (
               <button key={option.key} disabled={disappearBusy} onClick={() => {
                 setDisappearBusy(true)
                 void setSallamDisappearing(chat.id, option.value).then(() => setChatMenuOpen(false)).catch((error) => console.warn('Could not update disappearing timer:', error)).finally(() => setDisappearBusy(false))
