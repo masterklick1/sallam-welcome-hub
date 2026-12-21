@@ -34,6 +34,8 @@ export function mapSallamConversationToChat(
     ...(peer?.id ? { peerId: peer.id } : {}),
     sallamGoNumber: peer?.sallamGoNumber,
     online: peer?.online ?? false,
+    presenceHidden: peer?.presenceHidden ?? false,
+    blockedByMe: peer?.blockedByMe ?? false,
     typing: peer?.typing ?? false,
     ...(peer?.lastSeenAt ? { lastSeenAt: peer.lastSeenAt } : {}),
     description: peer?.bio || undefined,
@@ -78,6 +80,7 @@ export function mapSallamMessageToMessage(message: SallamMessage, currentUserId:
     deleted: !!message.deletedAt,
     attachments: message.deletedAt ? undefined : message.attachments?.map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
     ts: new Date(message.createdAt),
+    expiresAt: message.expiresAt ? new Date(message.expiresAt) : null,
     read: isOwnMessage && deliveryStatus === 'READ',
     deliveryStatus: isOwnMessage ? deliveryStatus : undefined,
     // Only replace reactions when the server sent them; other updates keep what is shown.

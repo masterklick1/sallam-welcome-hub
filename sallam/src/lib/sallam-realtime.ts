@@ -15,7 +15,7 @@ type RealtimeFrame =
   | { event: 'conversation_read'; conversationId: string; userId: string; readAt: string }
   | { event: 'message_failed'; conversationId: string; messageId: string }
   | { event: 'typing'; conversationId: string; userId: string; typing: boolean }
-  | { event: 'presence'; userId: string; online: boolean; lastSeenAt: string | null }
+  | { event: 'presence'; userId: string; online: boolean; lastSeenAt: string | null; presenceHidden?: boolean }
 
 let socket: WebSocket | null = null
 let reconnectTimer: number | null = null
@@ -127,14 +127,14 @@ function applyTyping(conversationId: string, typing: boolean) {
   if (typing) typingTimers.set(conversationId, window.setTimeout(() => applyTyping(conversationId, false), TYPING_VISIBLE_MS))
 }
 
-function applyPresence(userId: string, online: boolean, lastSeenAt: string | null, immediate = false) {
+function applyPresence(userId: string, online: boolean, lastSeenAt: string | null, immediate = false, presenceHidden?: boolean) {
   const pending = offlineTimers.get(userId)
   if (pending !== undefined) { window.clearTimeout(pending); offlineTimers.delete(userId) }
   const apply = () => {
     offlineTimers.delete(userId)
     useChatStore.setState((current) => ({
       chats: current.chats.map((chat) => chat.peerId === userId
-        ? { ...chat, online, ...(lastSeenAt ? { lastSeenAt } : {}) }
+        ? { ...chat, online: presenceHidden ? false : online, ...(lastSeenAt ? { lastSeenAt } : {}), ...(presenceHidden !== undefined ? { presenceHidden } : {}) }
         : chat),
     }))
   }
@@ -165,10 +165,10 @@ export function publishSallamTyping(conversationId: string, typing: boolean): vo
 /** Asks for the other person's online state now and for a notice whenever it changes. */
 export async function watchSallamPresence(conversationId: string): Promise<void> {
   try {
-    const result = await sendLiveCommand<{ userId: string; online: boolean; lastSeenAt: string | null } | null>({
+    const result = await sendLiveCommand<{ userId: string; online: boolean; lastSeenAt: string | null; presenceHidden?: boolean } | null>({
       type: 'watch_presence', conversationId,
     })
-    if (result?.userId) applyPresence(result.userId, result.online === true, result.lastSeenAt ?? null, true)
+    if (result?.userId) applyPresence(result.userId, result.online === true, result.lastSeenAt ?? null, true, result.presenceHidden)
   } catch {
     // The chat list still carries the last known state.
   }
@@ -260,7 +260,7 @@ async function connect(currentGeneration: number): Promise<void> {
         return
       }
       if (frame.event === 'presence') {
-        if (typeof frame.userId === 'string') applyPresence(frame.userId, frame.online === true, frame.lastSeenAt ?? null)
+        if (typeof frame.userId === 'string') applyPresence(frame.userId, frame.online === true, frame.lastSeenAt ?? null, false, frame.presenceHidden)
         return
       }
       if (frame.event === 'message_created' || frame.event === 'message_updated') {

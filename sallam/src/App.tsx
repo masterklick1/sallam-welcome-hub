@@ -11,6 +11,7 @@ import BotsScreen from '@/components/BotsScreen'
 import FullscreenImageViewer from '@/components/FullscreenImageViewer'
 import { MessageCircle } from 'lucide-react'
 import LoginScreen from '@/components/auth/LoginScreen'
+import AppLockOverlay from '@/components/AppLockOverlay'
 import { heartbeatSallamPresence, readSallamSession } from '@/lib/sallam-api'
 import { isRealtimeConnected, startSallamRealtime, stopSallamRealtime } from '@/lib/sallam-realtime'
 
@@ -183,6 +184,7 @@ export default function App() {
       )}
 
       {fullscreenImage && <FullscreenImageViewer />}
+      <AppLockOverlay />
     </div>
   )
 }
