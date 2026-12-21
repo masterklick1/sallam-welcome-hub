@@ -34,6 +34,8 @@ export function mapSallamConversationToChat(
     ...(peer?.id ? { peerId: peer.id } : {}),
     sallamGoNumber: peer?.sallamGoNumber,
     online: peer?.online ?? false,
+    presenceHidden: peer?.presenceHidden ?? false,
+    blockedByMe: peer?.blockedByMe ?? false,
     typing: peer?.typing ?? false,
     ...(peer?.lastSeenAt ? { lastSeenAt: peer.lastSeenAt } : {}),
     description: peer?.bio || undefined,
