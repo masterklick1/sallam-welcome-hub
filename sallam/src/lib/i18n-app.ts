@@ -183,6 +183,8 @@ const rows = {
   'privacy.saveFailed': ['Не удалось сохранить. Попробуйте ещё раз.', "Couldn't save. Please try again.", 'Saqlab boʻlmadi. Qayta urinib koʻring.', 'Сақтау мүмкін болмады. Қайталап көріңіз.', 'Захира нашуд. Боз кӯшиш кунед.'],
 
   'chat.lastSeenRecently': ['был(а) недавно', 'last seen recently', 'yaqinda onlayn edi', 'жақында желіде болды', 'ба наздикӣ онлайн буд'],
+  'chat.actions': ['Действия чата', 'Chat actions', 'Chat amallari', 'Чат әрекеттері', 'Амалҳои чат'],
+  'chat.groupSettings': ['Настройки группы', 'Group settings', 'Guruh sozlamalari', 'Топ баптаулары', 'Танзимоти гурӯҳ'],
   'chat.menu': ['Меню чата', 'Chat menu', 'Chat menyusi', 'Чат мәзірі', 'Менюи чат'],
   'disappear.title': ['Исчезающие сообщения', 'Disappearing messages', 'Yoʻqoladigan xabarlar', 'Жоғалатын хабарлар', 'Паёмҳои нопадидшаванда'],
   'disappear.off': ['Выключено', 'Off', 'Oʻchirilgan', 'Өшірулі', 'Хомӯш'],
