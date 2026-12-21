@@ -403,7 +403,7 @@ export default function MessageBubble({
             <MarkdownText
               text={
                 isOwn
-                  ? (showOriginal ? message.text : (message.originalText ?? message.text))
+                  ? (message.originalText ?? message.text)
                   : (showOriginal && message.originalText ? message.originalText : (translatedText ?? message.text))
               }
               className="text-[14px] leading-relaxed text-gray-900 dark:text-gray-100 break-words whitespace-pre-wrap"
@@ -412,16 +412,10 @@ export default function MessageBubble({
             />
 
             {/* Sender: show the translated copy without replacing the author's text. */}
-            {isOwn && message.originalText && (
+            {isOwn && message.originalText && message.text !== message.originalText && (
               <div className="mt-1 flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400">
                 <span className="opacity-75">🌐 {t('translation.sentAs')}:</span>
-                <button
-                  type="button"
-                  onClick={(event) => { event.stopPropagation(); setShowOriginal((value) => !value) }}
-                  className="text-brand hover:underline font-medium"
-                >
-                  {showOriginal ? message.originalText : message.text}
-                </button>
+                <span className="font-medium text-brand">{message.text}</span>
               </div>
             )}
 

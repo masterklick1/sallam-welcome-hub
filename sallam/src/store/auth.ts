@@ -38,6 +38,9 @@ interface AuthState {
 
 let autoLoginInFlight: Promise<void> | null = null
 
+// Hydrate auth state synchronously so a reload does not render LoginScreen first.
+const savedSession = readSallamSession()
+
 function authenticated(userId: string, displayName: string | null) {
   useChatStore.getState().cleanup()
   useAuthStore.setState({
@@ -48,9 +51,9 @@ function authenticated(userId: string, displayName: string | null) {
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
-  isAuthenticated: false,
-  userId: null,
-  displayName: null,
+  isAuthenticated: Boolean(savedSession?.accessToken),
+  userId: savedSession?.userId ?? null,
+  displayName: savedSession?.userId ?? null,
   username: null,
   avatar: null,
   sallamGoNumber: null,
