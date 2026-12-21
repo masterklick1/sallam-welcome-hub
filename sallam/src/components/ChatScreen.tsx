@@ -342,7 +342,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
               autoComplete="new-password"
               maxLength={4}
               value={newHiddenPin}
-              onChange={(event) => setNewHiddenPin(event.target.value.replace(/\\D/g, '').slice(0, 4))}
+              onChange={(event) => setNewHiddenPin(event.target.value.replace(/\D/g, '').slice(0, 4))}
               placeholder="••••"
               aria-label={t('hiddenChats.setPinTitle')}
               className="mt-4 h-12 w-full rounded-xl border border-black/10 bg-white/60 px-4 text-center text-xl tracking-[0.5em] text-gray-900 outline-none dark:border-white/10 dark:bg-black/20 dark:text-white"
@@ -353,7 +353,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
               autoComplete="new-password"
               maxLength={4}
               value={confirmHiddenPin}
-              onChange={(event) => setConfirmHiddenPin(event.target.value.replace(/\\D/g, '').slice(0, 4))}
+              onChange={(event) => setConfirmHiddenPin(event.target.value.replace(/\D/g, '').slice(0, 4))}
               placeholder="••••"
               aria-label={t('hiddenChats.confirmPin')}
               className="mt-2 h-12 w-full rounded-xl border border-black/10 bg-white/60 px-4 text-center text-xl tracking-[0.5em] text-gray-900 outline-none dark:border-white/10 dark:bg-black/20 dark:text-white"
@@ -362,7 +362,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
             <div className="mt-4 flex gap-2">
               <button type="button" onClick={() => setPinDialogOpen(false)} className="flex-1 rounded-xl px-3 py-2.5 text-sm font-semibold text-gray-600 hover:bg-black/5 dark:text-gray-300 dark:hover:bg-white/10">{t('common.cancel')}</button>
               <button type="button" onClick={() => {
-                if (!/^\\d{4}$/.test(newHiddenPin)) { setPinError(t('hiddenChats.invalidPin')); return }
+                if (!/^\d{4}$/.test(newHiddenPin)) { setPinError(t('hiddenChats.invalidPin')); return }
                 if (newHiddenPin !== confirmHiddenPin) { setPinError(t('hiddenChats.pinMismatch')); return }
                 void hiddenChats.setPin(newHiddenPin).then(() => {
                   if (chat?.id) hiddenChats.hideChat(chat.id)
