@@ -494,13 +494,39 @@ async function authenticatedBinaryRequest(path: string, init: RequestInit): Prom
   return response;
 }
 
-export async function uploadSallamFile(file: File): Promise<SallamUploadedFile> {
-  const response = await authenticatedBinaryRequest('/api/v1/media/upload', {
-    method: 'POST',
-    headers: { 'content-type': file.type, 'x-file-name': encodeURIComponent(file.name) },
-    body: file,
+export async function uploadSallamFile(file: File, onProgress?: (progress: number) => void): Promise<SallamUploadedFile> {
+  const send = (accessToken: string) => new Promise<SallamUploadedFile>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${API_BASE}/api/v1/media/upload`);
+    xhr.setRequestHeader('authorization', `Bearer ${accessToken}`);
+    xhr.setRequestHeader('content-type', file.type);
+    xhr.setRequestHeader('x-file-name', encodeURIComponent(file.name));
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) onProgress?.(Math.min(99, Math.round(event.loaded / event.total * 100)));
+    };
+    xhr.onerror = () => reject(new Error(t('auth.error.network')));
+    xhr.onabort = () => reject(new Error(t('input.sendFailed')));
+    xhr.onload = () => {
+      let payload: ApiEnvelope<SallamUploadedFile> | null = null;
+      try { payload = JSON.parse(xhr.responseText) as ApiEnvelope<SallamUploadedFile>; } catch { /* handled below */ }
+      if (xhr.status < 200 || xhr.status >= 300 || !payload?.success || !payload.data) {
+        reject(new SallamApiError(apiErrorText(payload?.error?.code, xhr.status, payload?.error?.message), xhr.status, payload?.error?.code));
+        return;
+      }
+      onProgress?.(100);
+      resolve(payload.data);
+    };
+    xhr.send(file);
   });
-  return parseResponse<SallamUploadedFile>(response);
+  try {
+    return await send(requireAccessToken());
+  } catch (error) {
+    if (!(error instanceof SallamApiError) || error.status !== 401) throw error;
+    const session = readSallamSession();
+    if (!session?.refreshToken) throw new SallamApiError(t('err.session'), 401, 'INVALID_REFRESH_TOKEN');
+    const refreshed = await refreshAndPersist(session.refreshToken);
+    return send(refreshed.accessToken);
+  }
 }
 
 export function discardSallamUpload(uploadId: string): Promise<{ deleted: boolean }> {
