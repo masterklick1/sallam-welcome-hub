@@ -30,6 +30,9 @@ export interface Message {
   senderId: string
   senderName?: string
   text: string
+  originalText?: string | null
+  translatedFrom?: string | null
+  translatedTo?: string | null
   ts: Date
   read?: boolean
   deliveryStatus?: 'SENT' | 'DELIVERED' | 'READ'
@@ -87,7 +90,7 @@ export interface Chat {
   blockedByMe?: boolean
 }
 
-// ─── Group ───────────────────────────────────────────────────────
+// ─── Group ────────────────────────────────────────────────────────
 
 export interface GroupMember {
   userId: string

@@ -2,10 +2,12 @@ import {
   deterministicMessageId, isUuid, markRealtimeDelivered, persistRealtimeMessage, persistRealtimeRead,
   type RawQuery, type RealtimeSender,
 } from "./realtime-store";
+import { isTranslationLanguage, translateText, type TranslationAI } from "./translation";
 
 type GatewayEnv = {
   DATABASE_URL?: string;
   SALLAM_REALTIME?: DurableObjectNamespace;
+  AI?: TranslationAI;
 };
 
 type SocketIdentity = { userId: string; sessionId: string };
@@ -25,7 +27,7 @@ type RealtimeEvent =
   | { event: "conversation_updated"; conversationId: string; disappearAfterSeconds: number | null };
 
 type ClientCommand =
-  | { type: "send_message"; requestId: string; conversationId: string; clientMessageId: string; text: string; replyToId?: string }
+  | { type: "send_message"; requestId: string; conversationId: string; clientMessageId: string; text: string; replyToId?: string; translateFrom?: string; translateTo?: string }
   | { type: "mark_read"; requestId: string; conversationId: string }
   | { type: "typing"; requestId: string; conversationId: string; typing: boolean }
   | { type: "watch_presence"; requestId: string; conversationId: string };
@@ -216,7 +218,8 @@ export class SallamUserGateway {
     if (command.type === "send_message" &&
       (typeof command.clientMessageId !== "string" || !ID_PATTERN.test(command.clientMessageId) ||
         typeof command.text !== "string" || !command.text.trim() || command.text.length > 4000 ||
-        (command.replyToId !== undefined && !isUuid(command.replyToId)))) {
+        (command.replyToId !== undefined && !isUuid(command.replyToId)) ||
+        (command.translateTo !== undefined && (!isTranslationLanguage(command.translateTo) || !isTranslationLanguage(command.translateFrom))))) {
       this.sendError(socket, command.requestId, "VALIDATION_FAILED", "Text message details are invalid."); return;
     }
 
@@ -252,7 +255,20 @@ export class SallamUserGateway {
     open: () => Promise<GatewayDatabase>, timing: Record<string, number | string>,
   ): Promise<void> {
     const { conversationId, clientMessageId } = command;
-    const text = command.text.trim();
+    const originalText = command.text.trim();
+    let text = originalText;
+    let translatedFrom: string | null = null;
+    let translatedTo: string | null = null;
+    if (command.translateTo && isTranslationLanguage(command.translateFrom) && isTranslationLanguage(command.translateTo)) {
+      try {
+        text = await translateText(this.env.AI, originalText, command.translateFrom, command.translateTo);
+        translatedFrom = command.translateFrom;
+        translatedTo = command.translateTo;
+      } catch (error) {
+        console.warn("[SALLAM_TRANSLATION] realtime send fallback to original:", String(error));
+        text = originalText;
+      }
+    }
     const replyToId = command.replyToId ?? null;
     const createdAt = new Date().toISOString();
     const messageId = await deterministicMessageId(identity.userId, clientMessageId);
@@ -261,7 +277,7 @@ export class SallamUserGateway {
     let lifetime: number | null = null;
     const buildMessage = (sender: RealtimeSender, recipientIds: string[], delivered: string[], replyTo: Record<string, unknown> | null) => ({
       id: messageId, conversationId, senderId: identity.userId, clientMessageId, replyToId,
-      kind: "TEXT", text, ciphertext: null, encryptionVersion: null, editedAt: null, deletedAt: null,
+      kind: "TEXT", text, originalText: translatedFrom ? originalText : null, translatedFrom, translatedTo, ciphertext: null, encryptionVersion: null, editedAt: null, deletedAt: null,
       expiresAt: expiryOf(lifetime),
       createdAt, updatedAt: createdAt, sender, replyTo, attachments: [],
       receipts: recipientIds.map((userId) => delivered.includes(userId)
@@ -308,7 +324,7 @@ export class SallamUserGateway {
       timing.connectMs = ms(storeStartedAt);
       stored = await persistRealtimeMessage(database.query, {
         sessionId: identity.sessionId, userId: identity.userId, conversationId, messageId,
-        clientMessageId, text, replyToId, createdAt, deliveredUserIds: relayed ?? [],
+        clientMessageId, text, originalText: translatedFrom ? originalText : null, translatedFrom, translatedTo, replyToId, createdAt, deliveredUserIds: relayed ?? [],
       });
       timing.storeMs = ms(storeStartedAt);
     } catch (error) {

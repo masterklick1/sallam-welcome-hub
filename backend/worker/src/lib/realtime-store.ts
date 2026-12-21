@@ -12,7 +12,7 @@ export type RealtimeSender = {
 
 export type PersistMessageInput = {
   sessionId: string; userId: string; conversationId: string; messageId: string;
-  clientMessageId: string; text: string; replyToId: string | null; createdAt: string;
+  clientMessageId: string; text: string; originalText: string | null; translatedFrom: string | null; translatedTo: string | null; replyToId: string | null; createdAt: string;
   deliveredUserIds: string[];
 };
 
@@ -75,8 +75,8 @@ WITH ${ACCESS_CTES},
     WHERE "senderId" = $2::uuid AND "clientMessageId" = $5::text
   ),
   ins AS (
-    INSERT INTO "Message" (id, "conversationId", "senderId", "clientMessageId", "replyToId", kind, text, "createdAt", "updatedAt", "expiresAt")
-    SELECT $4::uuid, conv.id, $2::uuid, $5::text, $7::uuid, 'TEXT', $6::text, $8::timestamp, $8::timestamp,
+    INSERT INTO "Message" (id, "conversationId", "senderId", "clientMessageId", "replyToId", kind, text, "originalText", "translatedFrom", "translatedTo", "createdAt", "updatedAt", "expiresAt")
+    SELECT $4::uuid, conv.id, $2::uuid, $5::text, $7::uuid, 'TEXT', $6::text, $10::text, $11::text, $12::text, $8::timestamp, $8::timestamp,
       $8::timestamp + (conv."disappearAfterSeconds" * interval '1 second')
     FROM conv
     WHERE NOT EXISTS (SELECT 1 FROM blocked) AND NOT EXISTS (SELECT 1 FROM existing)
@@ -124,6 +124,7 @@ export async function persistRealtimeMessage(query: RawQuery, input: PersistMess
   const rows = await query(PERSIST_MESSAGE_SQL, [
     input.sessionId, input.userId, input.conversationId, input.messageId, input.clientMessageId,
     input.text, input.replyToId, input.createdAt, JSON.stringify(input.deliveredUserIds),
+    input.originalText, input.translatedFrom, input.translatedTo,
   ]);
   const row = rows[0] ?? {};
   return {

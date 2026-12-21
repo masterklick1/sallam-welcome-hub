@@ -17,7 +17,7 @@ CREATE TABLE "ConversationMember" (id uuid PRIMARY KEY DEFAULT gen_random_uuid()
   "userId" uuid NOT NULL, "leftAt" timestamp(3), "lastReadAt" timestamp(3));
 CREATE TABLE "Message" (id uuid PRIMARY KEY, "conversationId" uuid NOT NULL REFERENCES "Conversation"(id),
   "senderId" uuid NOT NULL, "clientMessageId" varchar(128) NOT NULL, "replyToId" uuid,
-  kind "MessageKind" NOT NULL DEFAULT 'TEXT', text text, "deletedAt" timestamp(3), "expiresAt" timestamp(3),
+  kind "MessageKind" NOT NULL DEFAULT 'TEXT', text text, "originalText" text, "translatedFrom" varchar(8), "translatedTo" varchar(8), "deletedAt" timestamp(3), "expiresAt" timestamp(3),
   "createdAt" timestamp(3) NOT NULL DEFAULT now(), "updatedAt" timestamp(3) NOT NULL,
   UNIQUE ("senderId", "clientMessageId"));
 CREATE TABLE "MessageReceipt" (id uuid PRIMARY KEY, "messageId" uuid NOT NULL REFERENCES "Message"(id),

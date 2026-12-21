@@ -81,6 +81,9 @@ export function mapSallamMessageToMessage(message: SallamMessage, currentUserId:
     attachments: message.deletedAt ? undefined : message.attachments?.map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
     ts: new Date(message.createdAt),
     expiresAt: message.expiresAt ? new Date(message.expiresAt) : null,
+    originalText: message.originalText ?? null,
+    translatedFrom: message.translatedFrom ?? null,
+    translatedTo: message.translatedTo ?? null,
     read: isOwnMessage && deliveryStatus === 'READ',
     deliveryStatus: isOwnMessage ? deliveryStatus : undefined,
     // Only replace reactions when the server sent them; other updates keep what is shown.

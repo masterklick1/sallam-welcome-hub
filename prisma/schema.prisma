@@ -239,6 +239,9 @@ model Message {
   replyToId         String?      @db.Uuid
   kind              MessageKind  @default(TEXT)
   text              String?
+  originalText      String?
+  translatedFrom    String?      @db.VarChar(8)
+  translatedTo      String?      @db.VarChar(8)
   ciphertext        Bytes?
   encryptionVersion Int?
   editedAt          DateTime?

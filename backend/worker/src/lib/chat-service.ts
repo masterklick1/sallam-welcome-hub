@@ -547,6 +547,9 @@ export class ChatService {
           clientMessageId,
           kind,
           ...(text ? { text } : {}),
+          ...(typeof value.originalText === "string" ? { originalText: value.originalText } : {}),
+          ...(typeof value.translatedFrom === "string" ? { translatedFrom: value.translatedFrom } : {}),
+          ...(typeof value.translatedTo === "string" ? { translatedTo: value.translatedTo } : {}),
           ...(replyToId ? { replyToId } : {}),
           ...(recipientIds.length ? {
             receipts: {
@@ -564,7 +567,7 @@ export class ChatService {
                 data: createData,
                 select: {
                   id: true, conversationId: true, senderId: true, clientMessageId: true, replyToId: true,
-                  kind: true, text: true, ciphertext: true, encryptionVersion: true, editedAt: true,
+                  kind: true, text: true, originalText: true, translatedFrom: true, translatedTo: true, ciphertext: true, encryptionVersion: true, editedAt: true,
                   deletedAt: true, expiresAt: true, createdAt: true, updatedAt: true,
                 },
               })),
