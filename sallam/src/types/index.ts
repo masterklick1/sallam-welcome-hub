@@ -82,6 +82,8 @@ export interface Chat {
   lastSeenAt?: string
   /** The other person's account in a one-to-one chat. */
   peerId?: string
+  presenceHidden?: boolean
+  blockedByMe?: boolean
 }
 
 // ─── Group ───────────────────────────────────────────────────────
