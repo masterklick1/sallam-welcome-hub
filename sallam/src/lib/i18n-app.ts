@@ -18,6 +18,7 @@ const rows = {
   'translation.recipientLanguage': ['Язык перевода для собеседника', 'Recipient translation language', 'Suhbatdosh uchun tarjima tili', 'Әңгімелесушіге аудару тілі', 'Забони тарҷума барои ҳамсуҳбат'],
   'translation.sourceLanguage': ['Я пишу на', 'I write in', 'Men quyidagi tilda yozaman', 'Мен мына тілде жазамын', 'Ман бо ин забон менависам'],
   'translation.sentAs': ['Отправлено как', 'Sent as', 'Quyidagicha yuborildi', 'Мынадай болып жіберілді', 'Ҳамчун фиристода шуд'],
+  'common.cancel': ['Отмена', 'Cancel', 'Bekor qilish', 'Болдырмау', 'Бекор кардан'],
   'hiddenChats.hide': ['Скрыть чат', 'Hide chat', 'Chatni yashirish', 'Чатты жасыру', 'Пинҳон кардани чат'],
   'hiddenChats.unhide': ['Показать в общем списке', 'Show in chat list', 'Umumiy roʻyxatda koʻrsatish', 'Жалпы тізімде көрсету', 'Дар рӯйхати умумӣ нишон додан'],
   'hiddenChats.unlockedBanner': ['Скрытые чаты открыты', 'Hidden chats unlocked', 'Yashirin chatlar ochildi', 'Жасырын чаттар ашылды', 'Чатҳои пинҳонӣ кушода шуданд'],
