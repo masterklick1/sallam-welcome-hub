@@ -8,6 +8,11 @@ type Row = readonly [string, string, string, string, string]
 
 const rows = {
   'common.user': ['Пользователь', 'User', 'Foydalanuvchi', 'Пайдаланушы', 'Корбар'],
+  'translation.translate': ['Перевести', 'Translate', 'Tarjima qilish', 'Аудару', 'Тарҷума'],
+  'translation.translating': ['Перевод...', 'Translating...', 'Tarjima qilinmoqda...', 'Аударылуда...', 'Тарҷума шуда истодааст...'],
+  'translation.showOriginal': ['Оригинал', 'Original', 'Asl matn', 'Түпнұсқа', 'Матни аслӣ'],
+  'translation.showTranslated': ['Показать перевод', 'Show translation', 'Tarjimani koʻrsatish', 'Аударманы көрсету', 'Тарҷумаро нишон додан'],
+
   'common.you': ['Вы', 'You', 'Siz', 'Сіз', 'Шумо'],
   'common.group': ['Группа', 'Group', 'Guruh', 'Топ', 'Гурӯҳ'],
   'common.save': ['Сохранить', 'Save', 'Saqlash', 'Сақтау', 'Захира'],

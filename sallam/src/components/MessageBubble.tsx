@@ -7,6 +7,8 @@ import type { Message, Reaction, ReactionType } from '@/types'
 import { useChatStore } from '@/store/chatStore'
 import { downloadSallamAttachment } from '@/lib/sallam-api'
 import VoicePlayer from './VoicePlayer'
+import { translateSallamText, type TranslationLanguage } from '@/lib/sallam-api'
+import { useUserSettingsStore } from '@/store/userSettingsStore'
 
 // в”Ђв”Ђв”Ђ Markdown renderer в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
@@ -143,6 +145,10 @@ export default function MessageBubble({
 }: MessageBubbleProps) {
   const { setFullscreenImage, emojiStyle } = useChatStore()
   const t = useT()
+  const language = useUserSettingsStore((state) => state.language) as TranslationLanguage
+  const [translatedText, setTranslatedText] = useState<string | null>(null)
+  const [translationBusy, setTranslationBusy] = useState(false)
+  const [showOriginal, setShowOriginal] = useState(false)
   const [showReactionPicker, setShowReactionPicker] = useState(false)
   const [copiedCodeIndex, setCopiedCodeIndex] = useState<number | null>(null)
   const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({})
@@ -390,14 +396,40 @@ export default function MessageBubble({
           )
         })}
 
-        {/* Text */}
+        {/* Text and optional translation */}
         {message.text && (
-          <MarkdownText
-            text={message.text}
-            className="text-[14px] leading-relaxed text-gray-900 dark:text-gray-100 break-words whitespace-pre-wrap"
-            copiedCodeIndex={copiedCodeIndex}
-            onCopyCode={handleCopyCode}
-          />
+          <>
+            <MarkdownText
+              text={showOriginal && message.originalText ? message.originalText : (translatedText ?? message.text)}
+              className="text-[14px] leading-relaxed text-gray-900 dark:text-gray-100 break-words whitespace-pre-wrap"
+              copiedCodeIndex={copiedCodeIndex}
+              onCopyCode={handleCopyCode}
+            />
+            {message.originalText && (
+              <button type="button" onClick={(event) => { event.stopPropagation(); setShowOriginal((value) => !value) }}
+                className="mt-1 block text-[11px] text-brand hover:underline">
+                {showOriginal ? t('translation.showTranslated') : t('translation.showOriginal')}
+              </button>
+            )}
+            {!message.originalText && !translatedText && (
+              <button type="button" disabled={translationBusy} onClick={(event) => {
+                event.stopPropagation()
+                const source = (message.translatedFrom || (language === 'ru' ? 'en' : 'ru')) as TranslationLanguage
+                setTranslationBusy(true)
+                void translateSallamText(message.text, source, language).then((result) => setTranslatedText(result.text))
+                  .catch((error) => console.warn('Message translation failed:', error))
+                  .finally(() => setTranslationBusy(false))
+              }} className="mt-1 block text-[11px] text-brand hover:underline disabled:opacity-50">
+                {translationBusy ? t('translation.translating') : t('translation.translate')}
+              </button>
+            )}
+            {translatedText && !message.originalText && (
+              <button type="button" onClick={(event) => { event.stopPropagation(); setShowOriginal((value) => !value) }}
+                className="mt-1 block text-[11px] text-brand hover:underline">
+                {showOriginal ? t('translation.showTranslated') : t('translation.showOriginal')}
+              </button>
+            )}
+          </>
         )}
 
         {/* Time + Read status */}
