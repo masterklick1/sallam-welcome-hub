@@ -1,9 +1,11 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useChatStore } from '@/store/chatStore'
 import { Search, MessageCircle, Settings, Users, Plus, SquarePen, X } from 'lucide-react'
 import ChatItem from './ChatItem'
 import CreateGroupModal from './CreateGroupModal'
 import { useT } from '@/lib/i18n'
+import { hiddenChats, useHiddenChatsState } from '@/lib/hidden-chats'
+import { Lock } from 'lucide-react'
 
 interface ChatListScreenProps {
   isDesktop?: boolean
@@ -25,27 +27,47 @@ export default function ChatListScreen({ isDesktop = false }: ChatListScreenProp
     openSallamUserChat,
   } = useChatStore()
   const t = useT()
+  const hiddenState = useHiddenChatsState()
+  const pinAttempt = useRef('')
   const query = searchQuery.trim()
+
+  useEffect(() => {
+    if (!/^\\d{4}$/.test(query) || !hiddenState.hasPin || hiddenState.unlocked || pinAttempt.current === query) return
+    pinAttempt.current = query
+    let active = true
+    void hiddenChats.verifyPin(query).then((valid) => {
+      if (active && valid) {
+        hiddenChats.unlock()
+        setSearchQuery('')
+      }
+    }).finally(() => {
+      if (active) pinAttempt.current = ''
+    })
+    return () => { active = false; if (pinAttempt.current === query) pinAttempt.current = '' }
+  }, [query, hiddenState.hasPin, hiddenState.unlocked, setSearchQuery])
   const searchingPeople = query.length >= 2
 
   // One field searches both the user's own chats and everyone on SALLAM GO.
   useEffect(() => {
+    if (/^\\d{4}$/.test(query)) return
     const timer = window.setTimeout(() => { void searchUsers(query) }, 250)
     return () => window.clearTimeout(timer)
   }, [query, searchUsers])
 
+  const visibleChats = useMemo(() => hiddenState.unlocked ? chats : chats.filter((chat) => !hiddenState.ids.includes(chat.id)), [chats, hiddenState.ids, hiddenState.unlocked])
+
   const filteredChats = useMemo(() => {
-    if (!query) return chats
+    if (!query || /^\\d{4}$/.test(query)) return visibleChats
     const q = query.toLowerCase()
     const phoneDigits = q.replace(/\D/g, '')
-    return chats.filter((chat) => {
+    return visibleChats.filter((chat) => {
       const byText = [chat.name, chat.login, chat.description, chat.id]
         .filter(Boolean)
         .some((field) => field!.toLowerCase().includes(q))
       const byPhone = phoneDigits.length > 0 && !!chat.phone && chat.phone.replace(/\D/g, '').includes(phoneDigits)
       return byText || byPhone
     })
-  }, [chats, query])
+  }, [visibleChats, query])
 
   const people = useMemo(() => {
     if (!searchingPeople) return []
@@ -59,7 +81,7 @@ export default function ChatListScreen({ isDesktop = false }: ChatListScreenProp
 
   const pinned = filteredChats.filter((c) => c.pinned)
   const unpinned = filteredChats.filter((c) => !c.pinned)
-  const unreadTotal = chats.reduce((sum, c) => sum + (c.unread || 0), 0)
+  const unreadTotal = visibleChats.reduce((sum, c) => sum + (c.unread || 0), 0)
   const nothingToShow = filteredChats.length === 0 && people.length === 0 && !isSearching
 
   const iconButton = 'sgo-glass w-10 h-10 rounded-full flex items-center justify-center tap-target transition-transform duration-200 hover:scale-105 active:scale-95'
@@ -115,6 +137,16 @@ export default function ChatListScreen({ isDesktop = false }: ChatListScreenProp
         </div>
       </div>
 
+      {hiddenState.unlocked && (
+        <div className="mx-4 mb-2 sgo-glass rounded-2xl px-3 py-2.5 flex items-center justify-between gap-3">
+          <div className="min-w-0 flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+            <Lock size={16} className="shrink-0" />
+            <span className="truncate">{t('hiddenChats.unlockedBanner')} ({hiddenState.ids.length})</span>
+          </div>
+          <button type="button" onClick={() => hiddenChats.lock()} className="shrink-0 rounded-xl px-3 py-1.5 text-sm font-semibold text-brand hover:bg-black/5 dark:hover:bg-white/10">{t('hiddenChats.lock')}</button>
+        </div>
+      )}
+
       <div className="flex-1 overflow-y-auto overscroll-contain pb-24">
         {pinned.length > 0 && (
           <div className="mb-2">
@@ -122,7 +154,7 @@ export default function ChatListScreen({ isDesktop = false }: ChatListScreenProp
               {t('list.pinned')}
             </p>
             {pinned.map((chat) => (
-              <ChatItem key={chat.id} chat={chat} onClick={() => setActiveChat(chat.id)} />
+              <ChatItem key={chat.id} chat={chat} isHidden={hiddenState.unlocked && hiddenState.ids.includes(chat.id)} onClick={() => setActiveChat(chat.id)} />
             ))}
           </div>
         )}

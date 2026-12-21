@@ -3,16 +3,17 @@ import { useT } from '@/lib/i18n'
 import { format } from 'date-fns'
 import { isToday, isYesterday } from 'date-fns'
 import clsx from 'clsx'
-import { Users, BellOff, Pin, CheckCheck, Bot } from 'lucide-react'
+import { Users, BellOff, Pin, CheckCheck, Bot, Lock } from 'lucide-react'
 import type { Chat } from '@/types'
 
 interface ChatItemProps {
   chat: Chat
   isActive?: boolean
+  isHidden?: boolean
   onClick: () => void
 }
 
-function ChatItem({ chat, isActive, onClick }: ChatItemProps) {
+function ChatItem({ chat, isActive, isHidden = false, onClick }: ChatItemProps) {
   const t = useT()
   const initials = chat.name
     .split(' ')
@@ -81,6 +82,7 @@ function ChatItem({ chat, isActive, onClick }: ChatItemProps) {
             <h3 className="font-semibold text-[15px] text-gray-900 dark:text-gray-100 truncate">
               {chat.name}
             </h3>
+            {isHidden && <Lock size={13} className="shrink-0 text-brand" aria-label={t('hiddenChats.badge')} />}
             {(chat.botId || chat.isBot) && (
               <span className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">
                 {t('chat.bot')}

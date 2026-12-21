@@ -3,11 +3,13 @@ import { formatLastSeen, useT } from '@/lib/i18n'
 import { useUserSettingsStore } from '@/store/userSettingsStore'
 import { useChatStore } from '@/store/chatStore'
 import { isRealtimeConnected, watchSallamPresence } from '@/lib/sallam-realtime'
-import { ArrowLeft, MoreVertical, Search, Trash2, Users, X } from 'lucide-react'
+import { ArrowLeft, EyeOff, Lock, MoreVertical, Search, Trash2, Users, X } from 'lucide-react'
 import MessageBubble, { ReactionsBar, QUICK_REACTIONS } from './MessageBubble'
 import MessageInput from './MessageInput'
 import GroupSettingsModal from './GroupSettingsModal'
 import { blockSallamUser, unblockSallamUser, setSallamDisappearing, type TranslationLanguage } from '@/lib/sallam-api'
+import { appLock } from '@/lib/app-lock'
+import { hiddenChats, useHiddenChatsState } from '@/lib/hidden-chats'
 
 const CURRENT_USER_ID = 'usr_me'
 
@@ -33,6 +35,11 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
     hideSallamMessageForMe,
   } = useChatStore()
   const t = useT()
+  const hiddenState = useHiddenChatsState()
+  const [pinDialogOpen, setPinDialogOpen] = useState(false)
+  const [newHiddenPin, setNewHiddenPin] = useState('')
+  const [confirmHiddenPin, setConfirmHiddenPin] = useState('')
+  const [pinError, setPinError] = useState('')
   const language = useUserSettingsStore((state) => state.language)
   const scrollRef = useRef<HTMLDivElement>(null)
   const chat = useChatStore((s) => s.chats.find((c) => c.id === activeChatId))
@@ -298,6 +305,73 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
             }} className="block w-full rounded-xl px-3 py-2 text-left text-sm text-red-500 hover:bg-red-500/10">{t(chat.blockedByMe ? 'privacy.unblock' : 'privacy.block')}</button>
           </>}
           {!isSallamChat && chat.isGroup && <button onClick={() => { openGroupSettingsModal(chat.id); setChatMenuOpen(false) }} className="block w-full rounded-xl px-3 py-2 text-left text-sm">{t('chat.groupSettings')}</button>}
+          <div className="my-1 border-t border-black/10 dark:border-white/10" />
+          {hiddenChats.isChatHidden(chat.id) ? (
+            hiddenState.unlocked && <button onClick={() => {
+              hiddenChats.unhideChat(chat.id)
+              setChatMenuOpen(false)
+            }} className="block w-full rounded-xl px-3 py-2 text-left text-sm hover:bg-black/5 dark:hover:bg-white/10"><Lock size={15} className="mr-2 inline" />{t('hiddenChats.unhide')}</button>
+          ) : (
+            <button onClick={async () => {
+              setChatMenuOpen(false)
+              if (hiddenChats.hasPin()) {
+                if (appLock.isEnabled()) {
+                  const entered = window.prompt(t('hiddenChats.setPinTitle'))
+                  if (entered === null || !(await appLock.verify(entered))) return
+                }
+                hiddenChats.hideChat(chat.id)
+                goBack()
+              } else {
+                setNewHiddenPin('')
+                setConfirmHiddenPin('')
+                setPinError('')
+                setPinDialogOpen(true)
+              }
+            }} className="block w-full rounded-xl px-3 py-2 text-left text-sm hover:bg-black/5 dark:hover:bg-white/10"><EyeOff size={15} className="mr-2 inline" />{t('hiddenChats.hide')}</button>
+          )}
+        </div>
+      )}
+
+      {pinDialogOpen && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 px-5 backdrop-blur-sm">
+          <div className="sgo-glass w-full max-w-sm rounded-3xl p-5 shadow-2xl">
+            <h3 className="text-base font-bold text-gray-900 dark:text-gray-100">{t('hiddenChats.setPinTitle')}</h3>
+            <input
+              type="password"
+              inputMode="numeric"
+              autoComplete="new-password"
+              maxLength={4}
+              value={newHiddenPin}
+              onChange={(event) => setNewHiddenPin(event.target.value.replace(/\\D/g, '').slice(0, 4))}
+              placeholder="••••"
+              aria-label={t('hiddenChats.setPinTitle')}
+              className="mt-4 h-12 w-full rounded-xl border border-black/10 bg-white/60 px-4 text-center text-xl tracking-[0.5em] text-gray-900 outline-none dark:border-white/10 dark:bg-black/20 dark:text-white"
+            />
+            <input
+              type="password"
+              inputMode="numeric"
+              autoComplete="new-password"
+              maxLength={4}
+              value={confirmHiddenPin}
+              onChange={(event) => setConfirmHiddenPin(event.target.value.replace(/\\D/g, '').slice(0, 4))}
+              placeholder="••••"
+              aria-label={t('hiddenChats.confirmPin')}
+              className="mt-2 h-12 w-full rounded-xl border border-black/10 bg-white/60 px-4 text-center text-xl tracking-[0.5em] text-gray-900 outline-none dark:border-white/10 dark:bg-black/20 dark:text-white"
+            />
+            {pinError && <p className="mt-2 text-sm text-red-500">{pinError}</p>}
+            <div className="mt-4 flex gap-2">
+              <button type="button" onClick={() => setPinDialogOpen(false)} className="flex-1 rounded-xl px-3 py-2.5 text-sm font-semibold text-gray-600 hover:bg-black/5 dark:text-gray-300 dark:hover:bg-white/10">{t('common.cancel')}</button>
+              <button type="button" onClick={() => {
+                if (!/^\\d{4}$/.test(newHiddenPin)) { setPinError(t('hiddenChats.invalidPin')); return }
+                if (newHiddenPin !== confirmHiddenPin) { setPinError(t('hiddenChats.pinMismatch')); return }
+                void hiddenChats.setPin(newHiddenPin).then(() => {
+                  if (chat?.id) hiddenChats.hideChat(chat.id)
+                  setPinDialogOpen(false)
+                  goBack()
+                }).catch(() => setPinError(t('hiddenChats.invalidPin')))
+              }} className="flex-1 rounded-xl bg-brand px-3 py-2.5 text-sm font-semibold text-white">{t('common.save')}</button>
+            </div>
+          </div>
         </div>
       )}
 
