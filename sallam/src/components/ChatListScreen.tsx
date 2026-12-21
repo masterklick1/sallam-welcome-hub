@@ -43,7 +43,7 @@ export default function ChatListScreen({ isDesktop = false }: ChatListScreenProp
     }).finally(() => {
       if (active) pinAttempt.current = ''
     })
-    return () => { active = false }
+    return () => { active = false; if (pinAttempt.current === query) pinAttempt.current = '' }
   }, [query, hiddenState.hasPin, hiddenState.unlocked, setSearchQuery])
   const searchingPeople = query.length >= 2
 
@@ -154,7 +154,7 @@ export default function ChatListScreen({ isDesktop = false }: ChatListScreenProp
               {t('list.pinned')}
             </p>
             {pinned.map((chat) => (
-              <ChatItem key={chat.id} chat={chat} onClick={() => setActiveChat(chat.id)} />
+              <ChatItem key={chat.id} chat={chat} isHidden={hiddenState.unlocked && hiddenState.ids.includes(chat.id)} onClick={() => setActiveChat(chat.id)} />
             ))}
           </div>
         )}
