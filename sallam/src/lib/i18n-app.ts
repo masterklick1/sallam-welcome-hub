@@ -17,6 +17,7 @@ const rows = {
   'translation.autoOff': ['Автоперевод выключен · нажмите, чтобы включить', 'Auto-translate is off · tap to turn on', 'Avtomatik tarjima oʻchiq · yoqish uchun bosing', 'Автоматты аударма өшірулі · қосу үшін басыңыз', 'Тарҷумаи худкор хомӯш аст · барои фаъол кардан пахш кунед'],
   'translation.recipientLanguage': ['Язык перевода для собеседника', 'Recipient translation language', 'Suhbatdosh uchun tarjima tili', 'Әңгімелесушіге аудару тілі', 'Забони тарҷума барои ҳамсуҳбат'],
   'translation.sourceLanguage': ['Я пишу на', 'I write in', 'Men quyidagi tilda yozaman', 'Мен мына тілде жазамын', 'Ман бо ин забон менависам'],
+  'translation.sentAs': ['Отправлено как', 'Sent as', 'Quyidagicha yuborildi', 'Мынадай болып жіберілді', 'Ҳамчун фиристода шуд'],
 
   'common.you': ['Вы', 'You', 'Siz', 'Сіз', 'Шумо'],
   'common.group': ['Группа', 'Group', 'Guruh', 'Топ', 'Гурӯҳ'],
