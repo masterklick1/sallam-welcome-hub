@@ -611,6 +611,7 @@ export default {
         /^\/api\/v1\/conversations\/[0-9a-f-]{36}$/i.test(url.pathname) ||
         url.pathname === "/api/v1/conversations" ||
         url.pathname === "/api/v1/messages" ||
+        url.pathname === "/api/v1/translate" ||
         url.pathname === "/api/v1/media/upload" ||
         /^\/api\/v1\/media\/upload\/[0-9a-f-]{36}$/i.test(url.pathname) ||
         /^\/api\/v1\/media\/[0-9a-f-]{36}$/i.test(url.pathname) ||
