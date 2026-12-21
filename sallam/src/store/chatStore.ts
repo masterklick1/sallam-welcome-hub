@@ -1542,11 +1542,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
         const pendingReceiptKey = `${activeChatId}:${sent.id}`
         const pendingReceipt = sallamPendingReceiptSnapshots.get(pendingReceiptKey)
         if (pendingReceipt) sallamPendingReceiptSnapshots.delete(pendingReceiptKey)
+        const sentTranslation = sent as { originalText?: string | null; translatedFrom?: string | null; translatedTo?: string | null }
         const confirmedBase: Message = {
           ...optimisticMessage,
           ...(existingEcho || {}),
           id: sent.id,
-          text: sent.text ?? (attachment ? '' : safeText),
+          // Keep the author's source text locally; the translated copy remains metadata/text.
+          text: sentTranslation.originalText ?? sent.text ?? (attachment ? '' : safeText),
+          originalText: sentTranslation.originalText ?? (sent.text !== safeText ? safeText : null),
+          translatedFrom: sentTranslation.translatedFrom ?? null,
+          translatedTo: sentTranslation.translatedTo ?? null,
           attachments: attachment ? [attachment] : existingEcho?.attachments,
           ts: new Date(sent.createdAt),
           deliveryStatus: existingEcho?.deliveryStatus ?? 'SENT',
