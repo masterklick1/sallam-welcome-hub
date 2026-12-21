@@ -38,6 +38,9 @@ export type SallamMessage = {
   createdAt: string;
   editedAt?: string | null;
   deletedAt?: string | null;
+  originalText?: string | null;
+  translatedFrom?: string | null;
+  translatedTo?: string | null;
   /** Disappearing message: the moment it stops being shown. */
   expiresAt?: string | null;
   sender: SallamUser;
@@ -305,6 +308,12 @@ export function listSallamMessages(conversationId: string, before?: string): Pro
 export function syncSallamMessages(conversationId: string, after?: string): Promise<SallamMessageSync> {
   const suffix = after ? `?after=${encodeURIComponent(after)}` : '';
   return get(`/api/v1/conversations/${encodeURIComponent(conversationId)}/sync${suffix}`, requireAccessToken());
+}
+
+export type TranslationLanguage = 'ru' | 'en' | 'uz' | 'kk' | 'tg' | 'ar' | 'tr' | 'zh' | 'de' | 'fr' | 'es';
+
+export function translateSallamText(text: string, sourceLanguage: TranslationLanguage, targetLanguage: TranslationLanguage): Promise<{ text: string; sourceLanguage: TranslationLanguage; targetLanguage: TranslationLanguage }> {
+  return request('/api/v1/translate', { text, sourceLanguage, targetLanguage }, requireAccessToken());
 }
 
 export function sendSallamMessage(input: {
