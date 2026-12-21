@@ -3,11 +3,11 @@ import { formatLastSeen, useT } from '@/lib/i18n'
 import { useUserSettingsStore } from '@/store/userSettingsStore'
 import { useChatStore } from '@/store/chatStore'
 import { isRealtimeConnected, watchSallamPresence } from '@/lib/sallam-realtime'
-import { ArrowLeft, EyeOff, Lock, MoreVertical, Search, Trash2, Users, X } from 'lucide-react'
+import { ArrowLeft, EyeOff, Forward, Lock, MoreVertical, Search, Share2, Trash2, Users, X } from 'lucide-react'
 import MessageBubble, { ReactionsBar, QUICK_REACTIONS } from './MessageBubble'
 import MessageInput from './MessageInput'
 import GroupSettingsModal from './GroupSettingsModal'
-import { blockSallamUser, unblockSallamUser, setSallamDisappearing, type TranslationLanguage } from '@/lib/sallam-api'
+import { blockSallamUser, downloadSallamAttachment, sendSallamMessage, unblockSallamUser, setSallamDisappearing, type TranslationLanguage } from '@/lib/sallam-api'
 import { appLock } from '@/lib/app-lock'
 import { hiddenChats, useHiddenChatsState } from '@/lib/hidden-chats'
 
@@ -20,6 +20,7 @@ interface ChatScreenProps {
 export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   const { 
     activeChatId,
+    chats,
     sallamConversationIds,
     loadSallamMessages,
     goBack, 
@@ -102,6 +103,9 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   }
   const [searchQuery, setSearchQuery] = useState('')
   const [contextMenu, setContextMenu] = useState<{ messageId: string; x: number; y: number } | null>(null)
+  const [forwardMessageId, setForwardMessageId] = useState<string | null>(null)
+  const [forwardBusy, setForwardBusy] = useState(false)
+  const forwardTargets = chats.filter((item) => sallamConversationIds.includes(item.id) && item.id !== activeChatId)
   const menuMessage = contextMenu && activeChatId
     ? messages[activeChatId]?.find((m) => m.id === contextMenu.messageId)
     : undefined
@@ -109,6 +113,75 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   // In SALLAM chats only your own messages can be changed, and only text can be edited.
   const menuCanEdit = !isSallamChat || (menuOwn && !menuMessage?.attachments?.length)
   const menuCanDelete = !isSallamChat || menuOwn
+
+  const shareMessage = async (message: typeof menuMessage) => {
+    if (!message) return
+    const text = message.originalText || message.text || ''
+    try {
+      if (message.attachments?.length) {
+        const files = await Promise.all(message.attachments.map(async (attachment) => {
+          const blob = await downloadSallamAttachment(attachment.id)
+          return new File([blob], attachment.fileName || 'attachment', { type: attachment.mimeType || blob.type || 'application/octet-stream' })
+        }))
+        if (navigator.canShare?.({ files }) && navigator.share) await navigator.share({ files, title: files.length === 1 ? files[0].name : 'SALLAM' })
+        else {
+          for (const file of files) {
+            const url = URL.createObjectURL(file)
+            const link = document.createElement('a')
+            link.href = url
+            link.download = file.name
+            link.click()
+            URL.revokeObjectURL(url)
+          }
+        }
+      } else if (text) {
+        if (navigator.share) await navigator.share({ text })
+        else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text)
+      }
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') return
+      console.error('SALLAM share failed:', error)
+      window.alert('Не удалось поделиться сообщением.')
+    } finally {
+      setContextMenu(null)
+    }
+  }
+
+  const forwardMessage = async (targetId: string) => {
+    const source = messages[activeChatId || '']?.find((item) => item.id === forwardMessageId)
+    if (!source || !activeChatId || !targetId || source.deleted || source.expiresAt && source.expiresAt.getTime() <= Date.now()) return
+    setForwardBusy(true)
+    try {
+      const text = source.originalText || source.text || ''
+      if (source.attachments?.length) {
+        // Forward each private attachment through the authenticated download/upload flow.
+        const { uploadSallamFile, attachSallamFile, discardSallamUpload } = await import('@/lib/sallam-api')
+        for (let index = 0; index < source.attachments.length; index++) {
+          const attachment = source.attachments[index]
+          const blob = await downloadSallamAttachment(attachment.id)
+          const file = new File([blob], attachment.fileName || 'attachment', { type: attachment.mimeType || blob.type || 'application/octet-stream' })
+          const staged = await uploadSallamFile(file)
+          try {
+            const sent = await sendSallamMessage({ conversationId: targetId, text: index === 0 ? text : '', kind: attachment.mimeType?.startsWith('image/') ? 'IMAGE' : attachment.mimeType?.startsWith('audio/') ? 'AUDIO' : 'FILE' })
+            await attachSallamFile(sent.id, staged.uploadId)
+          } catch (error) {
+            await discardSallamUpload(staged.uploadId).catch(() => {})
+            throw error
+          }
+        }
+      } else {
+        await sendSallamMessage({ conversationId: targetId, text, kind: 'TEXT' })
+      }
+      setForwardMessageId(null)
+      setContextMenu(null)
+      window.alert('Сообщение переслано.')
+    } catch (error) {
+      console.error('SALLAM forward failed:', error)
+      window.alert('Не удалось переслать сообщение.')
+    } finally {
+      setForwardBusy(false)
+    }
+  }
 
   // Ask for the other person's online state when the chat opens, and keep asking
   // while it stays open so the server keeps sending changes.
@@ -518,6 +591,16 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
                 })}
               </div>
             )}
+            {isSallamChat && menuMessage && !menuMessage.deleted && (
+              <>
+                <button type="button" onClick={() => { setForwardMessageId(menuMessage.id); setContextMenu(null) }} className="w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark flex items-center gap-3">
+                  <Forward size={17} /> Переслать
+                </button>
+                <button type="button" onClick={() => { void shareMessage(menuMessage) }} className="w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark flex items-center gap-3">
+                  <Share2 size={17} /> Поделиться
+                </button>
+              </>
+            )}
             <button
               onClick={() => {
                 startReply(contextMenu.messageId)
@@ -561,6 +644,24 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
               <span className="text-lg">🙈</span>
               {t('chat.deleteForMe')}
             </button>}
+          </div>
+        </div>
+      )}
+
+      {forwardMessageId && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm" onClick={() => { if (!forwardBusy) setForwardMessageId(null) }}>
+          <div className="w-full max-w-sm rounded-2xl border border-gray-200/60 bg-white p-4 shadow-2xl dark:border-gray-700/60 dark:bg-surface-dark" onClick={(event) => event.stopPropagation()}>
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">Переслать в чат</h3>
+              <button type="button" disabled={forwardBusy} onClick={() => setForwardMessageId(null)} aria-label="Закрыть"><X size={20} /></button>
+            </div>
+            {forwardTargets.length ? forwardTargets.map((target) => (
+              <button key={target.id} type="button" disabled={forwardBusy} onClick={() => { void forwardMessage(target.id) }} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm text-gray-900 hover:bg-gray-100 disabled:opacity-50 dark:text-gray-100 dark:hover:bg-white/10">
+                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand/15 font-semibold text-brand">{target.name.slice(0, 1).toUpperCase()}</span>
+                <span className="min-w-0 flex-1 truncate">{target.name}</span>
+                {forwardBusy && <span className="text-xs text-gray-500">Отправка…</span>}
+              </button>
+            )) : <p className="py-5 text-center text-sm text-gray-500">Нет других чатов SALLAM для пересылки.</p>}
           </div>
         </div>
       )}

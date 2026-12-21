@@ -425,7 +425,7 @@ export default function MessageBubble({
               <FileText size={22} className="shrink-0 text-brand" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[13px]">{attachment.fileName}</span>
-                <span className="block text-[10px] text-gray-500">{attachment.mimeType.split('/').pop()?.toUpperCase()} · {formatAttachmentSize(attachment.sizeBytes)}</span>
+                <span className="block text-[10px] text-gray-500">{mimeType.split('/').pop()?.toUpperCase() || 'ФАЙЛ'} · {formatAttachmentSize(attachment.sizeBytes)}</span>
               </span>
               <Download size={17} className="shrink-0 text-gray-500" />
             </a>
