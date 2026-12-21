@@ -35,6 +35,7 @@ export interface Message {
   deliveryStatus?: 'SENT' | 'DELIVERED' | 'READ'
   edited?: boolean
   deleted?: boolean
+  expiresAt?: Date | null
   // Reply
   replyTo?: {
     id?: string
