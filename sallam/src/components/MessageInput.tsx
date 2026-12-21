@@ -4,7 +4,7 @@ import { useChatStore } from '@/store/chatStore'
 import { draftyToMarkdown } from '@/lib/tinode-client'
 import { publishSallamTyping } from '@/lib/sallam-realtime'
 import { formatVoiceTime } from './VoicePlayer'
-import { Send, Smile, Mic, ImagePlus, X, Bold, Italic, Strikethrough, Code, Link, Trash2 } from 'lucide-react'
+import { Send, Smile, Mic, ImagePlus, X, Bold, Italic, Strikethrough, Code, Link, Trash2, LoaderCircle, RefreshCw } from 'lucide-react'
 import EmojiStickerPicker from './EmojiStickerPicker'
 
 // в”Ђв”Ђв”Ђ Serialise contentEditable в†’ markdown в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
@@ -138,6 +138,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
   const [isFocused, setIsFocused] = useState(false)
   const [showLinkInput, setShowLinkInput] = useState(false)
   const [linkUrl, setLinkUrl] = useState('')
+  const [uploadState, setUploadState] = useState<{ file: File; progress: number; error: boolean } | null>(null)
 
   const editorRef    = useRef<HTMLDivElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
@@ -206,10 +207,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
       const type = (recorder.mimeType || mimeType || 'audio/webm').split(';')[0] || 'audio/webm'
       const extension = type === 'audio/mp4' ? 'm4a' : type === 'audio/ogg' ? 'ogg' : 'webm'
       const file = new File(chunks, `voice-${Date.now()}.${extension}`, { type })
-      void sendMessage('', file).catch((error) => {
-        console.error('Voice message send failed:', error)
-        window.alert(error instanceof Error ? error.message : t('input.sendFailed'))
-      })
+      void handleAttachmentSend(file)
     }
     recordActionRef.current = 'cancel'
     recordStartedAtRef.current = Date.now()
@@ -378,6 +376,20 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
   // в”Ђв”Ђ Image в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
   const handlePickImage = () => imageInputRef.current?.click()
 
+  const handleAttachmentSend = async (file: File) => {
+    if (uploadState && !uploadState.error) return
+    setUploadState({ file, progress: 0, error: false })
+    try {
+      await sendMessage('', file, undefined, undefined, (progress) => {
+        setUploadState((current) => current?.file === file ? { ...current, progress } : current)
+      })
+      setUploadState(null)
+    } catch (error) {
+      console.error('Attachment send failed:', error)
+      setUploadState((current) => current?.file === file ? { ...current, error: true } : current)
+    }
+  }
+
   const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
@@ -387,10 +399,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
       e.target.value = ''
       return
     }
-    void sendMessage('', file).catch((error) => {
-      console.error('Attachment send failed:', error)
-      window.alert(error instanceof Error ? error.message : t('input.sendFailed'))
-    })
+    void handleAttachmentSend(file)
     e.target.value = ''
   }
 
@@ -688,6 +697,18 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
                   <Trash2 size={18} />
                 </button>
               )}
+            </div>
+          )}
+          {uploadState && (
+            <div role="status" aria-live="polite" className="absolute inset-0 z-20 flex items-center gap-3 rounded-[24px] bg-slate-100 px-3 dark:bg-[#1d2a38]">
+              {uploadState.error ? <RefreshCw size={20} className="shrink-0 text-red-500" /> : <LoaderCircle size={20} className="shrink-0 animate-spin text-brand" />}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[12px] font-medium text-gray-800 dark:text-gray-100">{uploadState.file.name}</p>
+                <p className="text-[11px] text-gray-500 dark:text-gray-400">{uploadState.error ? 'Не удалось отправить файл' : `Загрузка файла · ${uploadState.progress}%`}</p>
+                {!uploadState.error && <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-gray-300/70 dark:bg-gray-600"><div className="h-full rounded-full bg-brand transition-[width] duration-150" style={{ width: `${uploadState.progress}%` }} /></div>}
+              </div>
+              {uploadState.error && <button type="button" onClick={() => void handleAttachmentSend(uploadState.file)} className="shrink-0 rounded-full bg-brand px-3 py-1.5 text-[11px] font-semibold text-white">Повторить</button>}
+              <button type="button" aria-label="Закрыть" onClick={() => setUploadState(null)} disabled={!uploadState.error} className="shrink-0 text-gray-500 disabled:opacity-30"><X size={16} /></button>
             </div>
           )}
           {/* Placeholder */}

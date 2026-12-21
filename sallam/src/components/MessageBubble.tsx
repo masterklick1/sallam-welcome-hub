@@ -1,7 +1,7 @@
 ﻿import { format } from 'date-fns'
 import { useT } from '@/lib/i18n'
 import clsx from 'clsx'
-import { Check, CheckCheck, Copy, Download, FileText, Reply } from 'lucide-react'
+import { Check, CheckCheck, Copy, Download, FileText, Reply, LoaderCircle } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Message, Reaction, ReactionType } from '@/types'
 import { useChatStore } from '@/store/chatStore'
@@ -12,6 +12,13 @@ import { detectLanguage } from '@/lib/language-detector'
 import { useUserSettingsStore } from '@/store/userSettingsStore'
 
 // в”Ђв”Ђв”Ђ Markdown renderer в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+
+function formatAttachmentSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
 
 type Seg =
   | { t: 'text'; v: string }
@@ -356,15 +363,12 @@ export default function MessageBubble({
           if (attachment.mimeType.startsWith('audio/')) {
             return <VoicePlayer key={attachment.id} attachmentId={attachment.id} isOwn={isOwn} />
           }
-          if (attachment.mimeType.startsWith('image/') && imageUrl) {
+          if (attachment.mimeType.startsWith('image/')) {
+            if (!imageUrl) return <div key={attachment.id} className="mb-2 flex max-w-[260px] items-center gap-2 rounded-xl bg-black/5 px-3 py-3 text-[12px] text-gray-500 dark:bg-white/5 dark:text-gray-400"><LoaderCircle size={18} className="shrink-0 animate-spin text-brand" /><span className="min-w-0 flex-1 truncate">{attachment.fileName}</span><span className="shrink-0">{formatAttachmentSize(attachment.sizeBytes)}</span></div>
             return (
-              <button
-                key={attachment.id}
-                type="button"
-                onClick={(event) => { event.stopPropagation(); setFullscreenImage(imageUrl) }}
-                className="mb-2 rounded-xl overflow-hidden cursor-zoom-in block"
-              >
+              <button key={attachment.id} type="button" onClick={(event) => { event.stopPropagation(); setFullscreenImage(imageUrl) }} className="mb-2 rounded-xl overflow-hidden cursor-zoom-in block">
                 <img src={imageUrl} alt={attachment.fileName} className="max-w-[260px] max-h-[260px] object-contain rounded-xl" loading="lazy" />
+                <span className="block px-1 pt-1 text-left text-[10px] text-gray-500">{attachment.fileName} · {formatAttachmentSize(attachment.sizeBytes)}</span>
               </button>
             )
           }
@@ -391,7 +395,10 @@ export default function MessageBubble({
               className="mb-2 flex items-center gap-3 rounded-xl border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 px-3 py-2.5 text-left"
             >
               <FileText size={22} className="shrink-0 text-brand" />
-              <span className="min-w-0 flex-1 truncate text-[13px]">{attachment.fileName}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13px]">{attachment.fileName}</span>
+                <span className="block text-[10px] text-gray-500">{attachment.mimeType.split('/').pop()?.toUpperCase()} · {formatAttachmentSize(attachment.sizeBytes)}</span>
+              </span>
               <Download size={17} className="shrink-0 text-gray-500" />
             </a>
           )

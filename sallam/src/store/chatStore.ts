@@ -457,7 +457,7 @@ interface ChatState {
   cleanup: () => void
 
   // Messaging
-  sendMessage: (text: string, imageFile?: File, stickerId?: string, draftyContent?: unknown) => Promise<void>
+  sendMessage: (text: string, imageFile?: File, stickerId?: string, draftyContent?: unknown, onUploadProgress?: (progress: number) => void) => Promise<void>
   editMessage: (messageId: string, newText: string, draftyContent?: unknown) => Promise<void>
   deleteMessage: (messageId: string, hard?: boolean) => Promise<void>
   /** SALLAM chats: sets my reaction, or removes it when the same emoji is chosen again. */
@@ -1462,7 +1462,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     setChatPreviewCache(topicId, messageToPreview(mapped), mapped.ts)
   },
 
-  sendMessage: async (text, imageFile, stickerId, draftyContent) => {
+  sendMessage: async (text, imageFile, stickerId, draftyContent, onUploadProgress) => {
     const { activeChatId, sallamConversationIds } = get()
     if (!activeChatId) return
 
@@ -1509,7 +1509,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         let sent: Awaited<ReturnType<typeof sendSallamMessage>>
         let attachment: Awaited<ReturnType<typeof attachSallamFile>> | null = null
         if (imageFile) {
-          const uploaded = await uploadSallamFile(imageFile)
+          const uploaded = await uploadSallamFile(imageFile, onUploadProgress)
           stagedUploadId = uploaded.uploadId
           sent = await sendSallamMessage({
             conversationId: activeChatId,
