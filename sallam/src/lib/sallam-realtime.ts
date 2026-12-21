@@ -165,10 +165,10 @@ export function publishSallamTyping(conversationId: string, typing: boolean): vo
 /** Asks for the other person's online state now and for a notice whenever it changes. */
 export async function watchSallamPresence(conversationId: string): Promise<void> {
   try {
-    const result = await sendLiveCommand<{ userId: string; online: boolean; lastSeenAt: string | null } | null>({
+    const result = await sendLiveCommand<{ userId: string; online: boolean; lastSeenAt: string | null; presenceHidden?: boolean } | null>({
       type: 'watch_presence', conversationId,
     })
-    if (result?.userId) applyPresence(result.userId, result.online === true, result.lastSeenAt ?? null, true)
+    if (result?.userId) applyPresence(result.userId, result.online === true, result.lastSeenAt ?? null, true, result.presenceHidden)
   } catch {
     // The chat list still carries the last known state.
   }
