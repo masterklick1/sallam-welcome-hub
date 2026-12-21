@@ -1170,6 +1170,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
             if (next.length || existing.reactions?.length) mergedById.set(id, { ...existing, reactions: next })
           }
         }
+        const now = Date.now()
+        for (const [id, message] of mergedById) {
+          if (message.expiresAt && message.expiresAt.getTime() <= now) mergedById.delete(id)
+        }
         const merged = Array.from(mergedById.values())
         merged.sort((a, b) => a.ts.getTime() - b.ts.getTime())
         return {
@@ -1210,7 +1214,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set((state) => {
       const current = state.messages[sallamMessage.conversationId] || []
       const byId = new Map(current.map((message) => [message.id, message]))
-      byId.set(mapped.id, { ...byId.get(mapped.id), ...mapped })
+      if (mapped.expiresAt && mapped.expiresAt.getTime() <= Date.now()) byId.delete(mapped.id)
+      else byId.set(mapped.id, { ...byId.get(mapped.id), ...mapped })
       const nextMessages = Array.from(byId.values()).sort((a, b) => a.ts.getTime() - b.ts.getTime())
       return {
         messages: { ...state.messages, [sallamMessage.conversationId]: nextMessages },
