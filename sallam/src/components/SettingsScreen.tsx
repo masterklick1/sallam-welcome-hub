@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { LANGUAGES, localeOf, useT } from '@/lib/i18n'
 import { useChatStore } from '@/store/chatStore'
 import { useAuthStore } from '@/store/auth'
-import { changePassword, updateProfile } from '@/lib/email-auth'
+import { getSallamPrivacy, updateSallamPrivacy, listSallamBlocked, unblockSallamUser, changeSallamPassword, revokeOtherSallamSessions, updateMySallamProfile, type SallamAudience, type SallamBlockedUser } from '@/lib/sallam-api'
 import { useUserSettingsStore, type AccentColor } from '@/store/userSettingsStore'
 import BotsScreen from './BotsScreen'
 import { listSallamDevices, revokeSallamDevice, type SallamDevice } from '@/lib/sallam-api'
@@ -81,6 +81,11 @@ export default function SettingsScreen() {
   const [devices, setDevices] = useState<SallamDevice[]>([])
   const [devicesLoading, setDevicesLoading] = useState(false)
   const [devicesError, setDevicesError] = useState('')
+  const [endingOtherSessions, setEndingOtherSessions] = useState(false)
+  const [privacy, setPrivacy] = useState<{ showOnlineTo: SallamAudience; messagesFrom: SallamAudience } | null>(null)
+  const [blockedUsers, setBlockedUsers] = useState<SallamBlockedUser[]>([])
+  const [privacyLoading, setPrivacyLoading] = useState(false)
+  const [privacyError, setPrivacyError] = useState('')
   const [revokingDeviceId, setRevokingDeviceId] = useState<string | null>(null)
   const [profileError, setProfileError] = useState('')
   const [profileSuccess, setProfileSuccess] = useState('')
@@ -197,18 +202,18 @@ export default function SettingsScreen() {
     setSavingProfile(true)
     setProfileError('')
     setProfileSuccess('')
-    const result = await updateProfile({
-      displayName: safeName,
-      avatar: avatarDataUrl || undefined,
-      bio: profileBio.trim() || undefined,
-    })
-    setSavingProfile(false)
-    if (!result.success) {
-      setProfileError(result.error || t('profile.saveFailed'))
-      return
+    try {
+      const updated = await updateMySallamProfile({
+        displayName: safeName,
+        bio: profileBio.trim() || null,
+      })
+      useAuthStore.setState({ displayName: updated.displayName })
+      setProfileSuccess(t('profile.saved'))
+    } catch (error) {
+      setProfileError(error instanceof Error ? error.message : t('profile.saveFailed'))
+    } finally {
+      setSavingProfile(false)
     }
-    useAuthStore.setState({ displayName: safeName, avatar: avatarDataUrl })
-    setProfileSuccess(t('profile.saved'))
   }
 
   const submitPasswordChange = async () => {
@@ -216,7 +221,7 @@ export default function SettingsScreen() {
       setPasswordError(t('security.fill'))
       return
     }
-    if (newPassword.length < 6) {
+    if (newPassword.length < 8) {
       setPasswordError(t('security.short'))
       return
     }
@@ -227,16 +232,18 @@ export default function SettingsScreen() {
     setPasswordBusy(true)
     setPasswordError('')
     setPasswordSuccess('')
-    const result = await changePassword(oldPassword, newPassword)
-    setPasswordBusy(false)
-    if (!result.success) {
-      setPasswordError(result.error || t('security.failed'))
-      return
+    try {
+      await changeSallamPassword(oldPassword, newPassword)
+      setOldPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+      setPasswordSuccess(t('security.changedOthers'))
+    } catch (error) {
+      const code = (error as { code?: string }).code
+      setPasswordError(code === 'WRONG_PASSWORD' ? t('err.WRONG_PASSWORD') : (error instanceof Error ? error.message : t('security.failed')))
+    } finally {
+      setPasswordBusy(false)
     }
-    setOldPassword('')
-    setNewPassword('')
-    setConfirmPassword('')
-    setPasswordSuccess(t('security.changed'))
   }
 
   const renderDetail = () => {
@@ -314,33 +321,57 @@ export default function SettingsScreen() {
     }
 
     if (detailView === 'privacy') {
+      const loadPrivacy = async () => {
+        setPrivacyLoading(true); setPrivacyError('')
+        try {
+          const [settings, blocked] = await Promise.all([getSallamPrivacy(), listSallamBlocked()])
+          setPrivacy(settings); setBlockedUsers(blocked)
+        } catch (error) {
+          setPrivacyError(error instanceof Error ? error.message : t('privacy.loadFailed'))
+        } finally { setPrivacyLoading(false) }
+      }
+      const savePrivacy = async (patch: Partial<{ showOnlineTo: SallamAudience; messagesFrom: SallamAudience }>) => {
+        if (!privacy) return
+        const previous = privacy
+        setPrivacy({ ...privacy, ...patch })
+        try { setPrivacy(await updateSallamPrivacy(patch)) }
+        catch (error) { setPrivacy(previous); setPrivacyError(error instanceof Error ? error.message : t('privacy.saveFailed')) }
+      }
+      const unblock = async (id: string) => {
+        try { await unblockSallamUser(id); setBlockedUsers((items) => items.filter((item) => item.id !== id)) }
+        catch (error) { setPrivacyError(error instanceof Error ? error.message : t('privacy.saveFailed')) }
+      }
       return (
-        <div className="pt-4">
-          <SettingsSection title={t('settings.privacy')}>
-            <SettingsToggle
-              icon={<User size={18} />}
-              label={t('privacy.status')}
-              description={t('privacy.status.desc')}
-              checked={privacyShowStatus}
-              onChange={setPrivacyShowStatus}
-            />
-            <SettingsDivider />
-            <SettingsToggle
-              icon={<Globe size={18} />}
-              label={t('privacy.search')}
-              description={t('privacy.search.desc')}
-              checked={privacyAllowSearch}
-              onChange={setPrivacyAllowSearch}
-            />
-            <SettingsDivider />
-            <SettingsToggle
-              icon={<Check size={18} />}
-              label={t('privacy.receipts')}
-              description={t('privacy.receipts.desc')}
-              checked={privacyReadReceipts}
-              onChange={setPrivacyReadReceipts}
-            />
-          </SettingsSection>
+        <div className="pt-4 px-4 space-y-4">
+          {privacyLoading && !privacy && <p className="text-sm text-gray-500">{t('devices.loading')}</p>}
+          {privacyError && <p role="alert" className="text-sm text-red-500">{privacyError}</p>}
+          {privacy && <>
+            <section className="glass dark:glass-dark rounded-2xl p-4 space-y-3">
+              <h3 className="font-semibold">{t('privacy.online.title')}</h3>
+              {(['EVERYONE','CONTACTS','NOBODY'] as const).map((value) => <label key={value} className="flex items-center gap-3 py-1 text-sm">
+                <input type="radio" name="showOnlineTo" checked={privacy.showOnlineTo === value} onChange={() => void savePrivacy({ showOnlineTo: value })} />
+                {t(value === 'EVERYONE' ? 'privacy.everyone' : value === 'CONTACTS' ? 'privacy.contacts' : 'privacy.nobody')}
+              </label>)}
+              <p className="text-xs text-gray-500">{t('privacy.online.note')}</p>
+            </section>
+            <section className="glass dark:glass-dark rounded-2xl p-4 space-y-3">
+              <h3 className="font-semibold">{t('privacy.write.title')}</h3>
+              {(['EVERYONE','CONTACTS'] as const).map((value) => <label key={value} className="flex items-center gap-3 py-1 text-sm">
+                <input type="radio" name="messagesFrom" checked={privacy.messagesFrom === value} onChange={() => void savePrivacy({ messagesFrom: value })} />
+                {t(value === 'EVERYONE' ? 'privacy.everyone' : 'privacy.contacts')}
+              </label>)}
+              <p className="text-xs text-gray-500">{t('privacy.write.note')}</p>
+            </section>
+          </>}
+          <section className="glass dark:glass-dark rounded-2xl p-4 space-y-3">
+            <h3 className="font-semibold">{t('privacy.blocked.title')}</h3>
+            {blockedUsers.length === 0 ? <p className="text-sm text-gray-500">{t('privacy.blocked.empty')}</p> : blockedUsers.map((person) => <div key={person.id} className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-brand/15 flex items-center justify-center"><User size={18}/></div>
+              <div className="min-w-0 flex-1"><p className="text-sm font-medium truncate">{person.displayName}</p><p className="text-xs text-gray-500">@{person.username}</p></div>
+              <button onClick={() => void unblock(person.id)} className="text-sm text-brand">{t('privacy.unblock')}</button>
+            </div>)}
+          </section>
+          <button onClick={() => void loadPrivacy()} className="text-sm text-brand">{t('devices.refresh')}</button>
         </div>
       )
     }
@@ -349,13 +380,10 @@ export default function SettingsScreen() {
       return (
         <div className="pt-4 px-4 space-y-4">
           <SettingsSection title={t('security.account')}>
-            <SettingsToggle
-              icon={<Shield size={18} />}
-              label="2FA"
-              description={t('security.2fa.desc')}
-              checked={security2FA}
-              onChange={setSecurity2FA}
-            />
+            <div className="px-4 py-3 flex items-start gap-3 text-sm text-emerald-600">
+              <Shield size={18} className="shrink-0" />
+              <span>{t('security.newDeviceEmail')}</span>
+            </div>
           </SettingsSection>
 
           <div className="glass dark:glass-dark rounded-2xl p-4 space-y-3">
@@ -408,6 +436,20 @@ export default function SettingsScreen() {
               <RefreshCw size={18} className={devicesLoading ? 'animate-spin' : ''} />
             </button>
           </div>
+          <button
+            onClick={() => {
+              if (!window.confirm(t('devices.endOthersConfirm'))) return
+              setEndingOtherSessions(true); setDevicesError('')
+              void revokeOtherSallamSessions().then(async (result) => {
+                setDevicesError('')
+                setPasswordSuccess(t('devices.endOthersDone', { n: result.revokedSessions }))
+                await loadDevices()
+              }).catch((error) => setDevicesError(error instanceof Error ? error.message : t('devices.revokeFailed')))
+                .finally(() => setEndingOtherSessions(false))
+            }}
+            disabled={endingOtherSessions || devicesLoading}
+            className="w-full rounded-xl border border-red-500/40 bg-red-500/10 text-red-500 font-semibold py-3 disabled:opacity-50"
+          >{endingOtherSessions ? t('security.updating') : t('devices.endOthers')}</button>
           {devicesError && <p role="alert" className="text-sm text-red-500">{devicesError}</p>}
           {devicesLoading && devices.length === 0 && <p className="text-sm text-gray-500">{t('devices.loading')}</p>}
           {!devicesLoading && devices.length === 0 && !devicesError && <div className="rounded-2xl border border-dashed border-black/10 dark:border-white/10 p-5 text-center text-sm text-gray-500">{t('devices.empty')}</div>}
