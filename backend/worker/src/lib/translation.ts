@@ -1,0 +1,29 @@
+import { ApiError } from "./api-error";
+
+export type TranslationLanguage = "ru" | "en" | "uz" | "kk" | "tg" | "ar" | "tr" | "zh" | "de" | "fr" | "es";
+export interface TranslationAI {
+  run(model: string, input: Record<string, unknown>): Promise<unknown>;
+}
+const LANGUAGES = new Set<TranslationLanguage>(["ru","en","uz","kk","tg","ar","tr","zh","de","fr","es"]);
+const MODEL = "@cf/meta/m2m100-1.2b";
+
+export function isTranslationLanguage(value: unknown): value is TranslationLanguage {
+  return typeof value === "string" && LANGUAGES.has(value as TranslationLanguage);
+}
+
+export async function translateText(ai: TranslationAI | undefined, text: string, source: TranslationLanguage, target: TranslationLanguage): Promise<string> {
+  if (!text.trim() || source === target) return text;
+  if (!ai) throw new ApiError(503, "TRANSLATION_UNAVAILABLE", "Translation is temporarily unavailable.");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4500);
+  try {
+    const result = await Promise.race([
+      ai.run(MODEL, { text: text.slice(0, 4000), source_lang: source, target_lang: target }),
+      new Promise<never>((_, reject) => controller.signal.addEventListener("abort", () => reject(new Error("Translation timeout")), { once: true })),
+    ]);
+    const output = typeof result === "object" && result !== null && "translated_text" in result
+      ? (result as { translated_text?: unknown }).translated_text : null;
+    if (typeof output !== "string" || !output.trim()) throw new Error("Translation returned no text");
+    return output.slice(0, 4000);
+  } finally { clearTimeout(timeout); }
+}

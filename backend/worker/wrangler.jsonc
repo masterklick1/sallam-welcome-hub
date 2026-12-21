@@ -16,6 +16,7 @@
   "migrations": [
     { "tag": "v1-sallam-user-gateway", "new_sqlite_classes": ["SallamUserGateway"] }
   ],
+  "ai": { "binding": "AI" },
   "r2_buckets": [
     {
       "binding": "SALLAM_MEDIA",
