@@ -169,6 +169,18 @@ export default function SettingsScreen() {
   useEffect(() => {
     if (detailView === 'devices') void loadDevices()
   }, [detailView])
+  
+  useEffect(() => {
+    if (detailView !== 'privacy') return
+    let cancelled = false
+    setPrivacyLoading(true); setPrivacyError('')
+    Promise.all([getSallamPrivacy(), listSallamBlocked()]).then(([settings, blocked]) => {
+      if (!cancelled) { setPrivacy(settings); setBlockedUsers(blocked) }
+    }).catch((error) => {
+      if (!cancelled) setPrivacyError(error instanceof Error ? error.message : t('privacy.loadFailed'))
+    }).finally(() => { if (!cancelled) setPrivacyLoading(false) })
+    return () => { cancelled = true }
+  }, [detailView])
 
   const handleBack = () => {
     if (detailView !== 'none') {
