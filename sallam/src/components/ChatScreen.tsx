@@ -7,6 +7,7 @@ import { ArrowLeft, MoreVertical, Search, Trash2, Users, X } from 'lucide-react'
 import MessageBubble, { ReactionsBar, QUICK_REACTIONS } from './MessageBubble'
 import MessageInput from './MessageInput'
 import GroupSettingsModal from './GroupSettingsModal'
+import { blockSallamUser, unblockSallamUser, setSallamDisappearing } from '@/lib/sallam-api'
 
 const CURRENT_USER_ID = 'usr_me'
 
@@ -68,6 +69,8 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   }, [activeChatId, isSallamChat, loadSallamMessages])
 
   const [searchOpen, setSearchOpen] = useState(false)
+  const [chatMenuOpen, setChatMenuOpen] = useState(false)
+  const [disappearBusy, setDisappearBusy] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [contextMenu, setContextMenu] = useState<{ messageId: string; x: number; y: number } | null>(null)
   const menuMessage = contextMenu && activeChatId
@@ -102,7 +105,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
     [messages, activeChatId]
   )
   const visibleMessages = useMemo(() => {
-    const ordered = [...chatMessages].sort((a, b) => a.ts.getTime() - b.ts.getTime())
+    const ordered = [...chatMessages].filter((message) => !message.expiresAt || message.expiresAt.getTime() > Date.now()).sort((a, b) => a.ts.getTime() - b.ts.getTime())
     const q = searchQuery.trim().toLowerCase()
     if (!q) return ordered
     return ordered.filter((msg) => {
@@ -195,6 +198,8 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
           <p className="text-[12px] text-gray-500 dark:text-gray-400 truncate">
             {chat.typing ? (
               <span className="text-brand font-medium">{t('chat.typing')}</span>
+            ) : chat.presenceHidden ? (
+              <span>{t('chat.lastSeenRecently')}</span>
             ) : chat.online ? (
               <span className="text-online">{t('chat.online')}</span>
             ) : chat.isGroup ? (
@@ -228,19 +233,36 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
             <Trash2 size={20} className="text-red-500" />
           </button>
         )}
-        {!isSallamChat && (
-          <button
-            onClick={() => {
-              if (chat.isGroup) {
-                openGroupSettingsModal(chat.id)
-              }
-            }}
-            className="w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 hover:bg-white dark:hover:bg-surface-dark transition-all duration-200 tap-target shadow-sm"
-          >
-            <MoreVertical size={20} className="text-gray-700 dark:text-gray-300" />
-          </button>
-        )}
+        <button
+          onClick={() => setChatMenuOpen((open) => !open)}
+          className="w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 hover:bg-white dark:hover:bg-surface-dark transition-all duration-200 tap-target shadow-sm"
+          aria-label={t('chat.actions')}
+        >
+          <MoreVertical size={20} className="text-gray-700 dark:text-gray-300" />
+        </button>
       </header>
+
+      {chatMenuOpen && (
+        <div className="absolute right-3 top-[68px] z-40 min-w-[240px] rounded-2xl border border-white/15 bg-white/95 p-2 shadow-2xl backdrop-blur-xl dark:bg-surface-dark/95">
+          {isSallamChat && !chat.isGroup && chat.peerId && <>
+            <p className="px-3 py-2 text-xs font-semibold uppercase tracking-wide text-gray-500">{t('disappear.title')}</p>
+            {[{ value: null, key: 'disappear.off' }, { value: 86400, key: 'disappear.day' }, { value: 604800, key: 'disappear.week' }].map((option) => (
+              <button key={option.key} disabled={disappearBusy} onClick={() => {
+                setDisappearBusy(true)
+                void setSallamDisappearing(chat.id, option.value).then(() => setChatMenuOpen(false)).catch((error) => console.warn('Could not update disappearing timer:', error)).finally(() => setDisappearBusy(false))
+              }} className="block w-full rounded-xl px-3 py-2 text-left text-sm hover:bg-black/5 dark:hover:bg-white/10">{t(option.key)}</button>
+            ))}
+            <div className="my-1 border-t border-black/10 dark:border-white/10" />
+            <button onClick={() => {
+              const action = chat.blockedByMe ? unblockSallamUser : blockSallamUser
+              if (!chat.blockedByMe && !window.confirm(t('privacy.blockConfirm', { name: chat.name }))) return
+              void action(chat.peerId!).then(() => useChatStore.setState((state) => ({ chats: state.chats.map((item) => item.id === chat.id ? { ...item, blockedByMe: !chat.blockedByMe } : item) }))).catch((error) => console.warn('Could not update block:', error))
+              setChatMenuOpen(false)
+            }} className="block w-full rounded-xl px-3 py-2 text-left text-sm text-red-500 hover:bg-red-500/10">{t(chat.blockedByMe ? 'privacy.unblock' : 'privacy.block')}</button>
+          </>}
+          {!isSallamChat && chat.isGroup && <button onClick={() => { openGroupSettingsModal(chat.id); setChatMenuOpen(false) }} className="block w-full rounded-xl px-3 py-2 text-left text-sm">{t('chat.groupSettings')}</button>}
+        </div>
+      )}
 
       {searchOpen && (
         <div className="px-3 pb-2">
