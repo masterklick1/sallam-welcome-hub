@@ -401,6 +401,30 @@ export class E2EERelayService {
     });
   }
 
+  async disableConversationE2EE(userId: string, conversationId: string) {
+    if (!UUID.test(conversationId)) throw new ApiError(422, "VALIDATION_FAILED", "Conversation identifier is invalid.");
+    return this.db.$transaction(async (tx) => {
+      await tx.$queryRawUnsafe('SELECT "id" FROM "Conversation" WHERE "id" = $1::uuid FOR UPDATE', conversationId);
+      const conversation = await tx.conversation.findFirst({
+        where: { id: conversationId, members: { some: { userId, leftAt: null } } },
+        select: { type: true, members: { where: { leftAt: null }, select: { userId: true } } },
+      });
+      if (!conversation) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
+      if (conversation.type !== "DIRECT" || conversation.members.length !== 2) {
+        throw new ApiError(409, "CONFLICT", "E2EE is currently available for one-to-one conversations only.");
+      }
+      await tx.conversation.updateMany({
+        where: { id: conversationId },
+        data: { encryptionMode: "PLAINTEXT" },
+      });
+      await tx.conversationMember.updateMany({
+        where: { conversationId, leftAt: null },
+        data: { e2eeAcceptedAt: null },
+      });
+      return { success: true, conversationId, memberIds: conversation.members.map((member) => member.userId) };
+    });
+  }
+
   async sendEnvelopes(userId: string, senderDeviceId: string, value: unknown) {
     if (!isRecord(value) || Object.keys(value).some((key) => !["conversationId", "clientEnvelopeId", "protocolVersion", "envelopes"].includes(key)) ||
         !UUID.test(String(value.conversationId ?? "")) ||
