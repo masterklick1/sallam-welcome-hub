@@ -19,7 +19,9 @@ const decodeE2ECiphertext = (value: unknown): Uint8Array => {
   try { binary = atob(base64 + "=".repeat((4 - base64.length % 4) % 4)); }
   catch { throw new ApiError(422, "VALIDATION_FAILED", "Encrypted message payload is invalid."); }
   if (binary.length < 28) throw new ApiError(422, "VALIDATION_FAILED", "Encrypted message payload is too short.");
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
 };
 const cleanString = (value: unknown, max: number) =>
   typeof value === "string" ? value.trim().slice(0, max) : "";
