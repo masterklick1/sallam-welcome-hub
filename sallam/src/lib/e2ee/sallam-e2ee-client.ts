@@ -151,6 +151,7 @@ export class SallamE2EEClient {
   readonly storage: StorageAdapter;
   readonly protocol: ProtocolClient;
   private readonly api: SallamE2EERelayApi;
+  private readonly decryptedMessages = new Map<string, string>();
 
   private constructor(args: {
     userId: string;
@@ -337,6 +338,11 @@ export class SallamE2EEClient {
   }
 
   async decryptEnvelope(envelope: RelayEnvelope): Promise<string> {
+    const cached = this.decryptedMessages.get(envelope.messageId);
+    if (cached !== undefined) {
+      await this.api.acknowledgeEnvelopes([envelope.id]);
+      return cached;
+    }
     const serialized = new TextDecoder().decode(base64ToBytes(envelope.ciphertext));
     const ciphertext = decodeWireValue(JSON.parse(serialized));
     const address = ProtocolAddress.create(envelope.senderUserId, envelope.senderProtocolDeviceId);
@@ -344,14 +350,16 @@ export class SallamE2EEClient {
       address,
       ciphertext as Parameters<ProtocolClient["decryptMessage"]>[1],
     );
+    this.decryptedMessages.set(envelope.messageId, plaintext);
     await this.api.acknowledgeEnvelopes([envelope.id]);
     return plaintext;
   }
 
-  async loadConversationHistory(conversationId: string): Promise<Array<{ envelopeId: string; messageId: string; conversationId: string; senderUserId: string; createdAt: string; plaintext: string }>> {
+  async loadConversationHistory(conversationId: string, knownMessageIds: ReadonlySet<string> = new Set()): Promise<Array<{ envelopeId: string; messageId: string; conversationId: string; senderUserId: string; createdAt: string; plaintext: string }>> {
     const envelopes = await this.api.listConversationEnvelopes(conversationId);
     const decrypted: Array<{ envelopeId: string; messageId: string; conversationId: string; senderUserId: string; createdAt: string; plaintext: string }> = [];
     for (const envelope of envelopes) {
+      if (knownMessageIds.has(envelope.messageId)) continue;
       const plaintext = await this.decryptEnvelope(envelope);
       decrypted.push({
         envelopeId: envelope.id,
