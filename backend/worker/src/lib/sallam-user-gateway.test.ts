@@ -32,6 +32,29 @@ describe("SallamUserGateway realtime payload fan-out", () => {
     expect(JSON.parse(send.mock.calls[0]![0] as string)).toEqual(payload);
   });
 
+  it("forwards conversation updates when disappearAfterSeconds is omitted", async () => {
+    const send = vi.fn();
+    const socket = { send, close: vi.fn() } as unknown as WebSocket;
+    const state = { getWebSockets: () => [socket] } as unknown as DurableObjectState;
+    const gateway = new SallamUserGateway(state);
+    const payload = {
+      event: "conversation_updated",
+      conversationId: "00000000-0000-4000-8000-0000000000c1",
+      encryptionMode: "E2EE",
+    };
+
+    const response = await gateway.fetch(new Request("https://sallam-realtime/broadcast", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    }));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ delivered: 1 });
+    expect(send).toHaveBeenCalledOnce();
+    expect(JSON.parse(send.mock.calls[0]![0] as string)).toEqual(payload);
+  });
+
   it("forwards receipt snapshots without reducing them to a conversation ping", async () => {
     const send = vi.fn();
     const socket = { send, close: vi.fn() } as unknown as WebSocket;

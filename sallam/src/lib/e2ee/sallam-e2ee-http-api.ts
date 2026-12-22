@@ -63,15 +63,18 @@ export class SallamE2EERelayHttpApi implements SallamE2EERelayApi {
     return this.request("/api/v1/e2ee/devices/keys", "POST", input);
   }
 
-  getConversationBundles(
+  async getConversationBundles(
     conversationId: string,
     options: { claimPrekeys?: boolean; deviceIds?: string[] } = {},
   ): Promise<RelayDeviceBundle[]> {
-    return this.request(
+    const data = await this.request<
+      { protocolVersion: number; bundles: RelayDeviceBundle[] } | RelayDeviceBundle[]
+    >(
       `/api/v1/e2ee/conversations/${encodeURIComponent(conversationId)}/bundles`,
       "POST",
       options,
     );
+    return Array.isArray(data) ? data : (Array.isArray(data?.bundles) ? data.bundles : []);
   }
 
   sendEnvelopes(

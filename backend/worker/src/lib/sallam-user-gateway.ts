@@ -129,10 +129,12 @@ export class SallamUserGateway {
       }
       if (payload.event === "conversation_updated") {
         const seconds = payload.disappearAfterSeconds;
-        if (seconds !== null && (typeof seconds !== "number" || seconds <= 0)) {
+        if (seconds !== undefined && seconds !== null && (typeof seconds !== "number" || seconds <= 0)) {
           return new Response("Invalid conversation payload", { status: 400 });
         }
-        await this.updateLifetime(payload.conversationId, seconds);
+        if (seconds !== undefined) {
+          await this.updateLifetime(payload.conversationId, seconds);
+        }
       }
       return Response.json({ delivered: this.sendLocal(payload) });
     }
