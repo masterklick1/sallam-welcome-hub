@@ -99,6 +99,20 @@ Integration consequences for SALLAM:
 
 Decision: keep this SDK as a candidate, not an approved dependency. Before implementation, compare the full required adapter surface and browser storage constraints against SALLAM's existing Worker, PostgreSQL schema, and current deployment CSP. The SDK's current 15.2.x contract must be pinned to an exact release and checked against that release's source, not assumed from the moving `main` branch.
 
+
+## Isolated protocol spike result
+
+A test-only spike now pins `@open-e2ee/signal-protocol-sdk@15.2.0` under `e2ee-spike/`, outside the production SALLAM client dependency graph.
+
+The isolated CI job has completed these checks successfully on the latest tested commit:
+- TypeScript type-check of the spike.
+- Two independent in-memory device identities.
+- Recipient-side public PQXDH bundle construction (identity + signed EC prekey + ML-KEM last-resort prekey).
+- Session establishment, encrypted first message, local decryption, and a second ratcheted message.
+- IndexedDB-backed device identity survives closing the first client/store and opening a new store/client; public identity key and registration ID remain unchanged.
+
+This is a meaningful protocol and persistence smoke test, but it is not a browser-to-browser network test. The two protocol clients run in one Node test process, and IndexedDB is exercised through `fake-indexeddb`. It does not yet validate real browser origin isolation, persistent session/ratchet restoration, or a self-hosted relay. Those remain explicit gates. No production SALLAM code, Worker, database, or deployment was changed.
+
 ## Non-negotiable invariants
 
 - Fail closed: no silent plaintext fallback for an E2EE conversation.
