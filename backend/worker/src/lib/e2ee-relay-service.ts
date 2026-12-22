@@ -360,6 +360,7 @@ export class E2EERelayService {
     }
     const conversationId = value.conversationId as string;
     const clientEnvelopeId = value.clientEnvelopeId as string;
+    const clientMessageId = clientEnvelopeId;
     const parsed: EnvelopeInput[] = [];
     const seen = new Set<string>();
     for (const item of value.envelopes) {
