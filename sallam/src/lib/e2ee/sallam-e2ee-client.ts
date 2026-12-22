@@ -73,6 +73,46 @@ export type SallamE2EEClientOptions = {
   prekeyBatchSize?: number;
 };
 
+type CachedConversationDevice = Pick<RelayDeviceBundle, "deviceId" | "userId" | "protocolDeviceId">;
+
+function conversationDeviceCacheKey(userId: string, conversationId: string): string {
+  return `sallam-e2ee-devices:${encodeURIComponent(userId)}:${conversationId}`;
+}
+
+function isCachedConversationDevice(value: unknown): value is CachedConversationDevice {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  return typeof item.deviceId === "string" && typeof item.userId === "string" &&
+    Number.isInteger(item.protocolDeviceId) && Number(item.protocolDeviceId) >= 1;
+}
+
+function readConversationDeviceCache(userId: string, conversationId: string): CachedConversationDevice[] | null {
+  if (typeof localStorage === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(conversationDeviceCacheKey(userId, conversationId));
+    if (!raw) return null;
+    const value = JSON.parse(raw) as unknown;
+    if (!Array.isArray(value) || !value.every(isCachedConversationDevice)) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+function writeConversationDeviceCache(userId: string, conversationId: string, devices: CachedConversationDevice[]): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(conversationDeviceCacheKey(userId, conversationId), JSON.stringify(devices));
+  } catch {
+    // The in-memory cache remains available when browser storage is disabled or full.
+  }
+}
+
+function clearConversationDeviceCache(userId: string, conversationId: string): void {
+  if (typeof localStorage === "undefined") return;
+  try { localStorage.removeItem(conversationDeviceCacheKey(userId, conversationId)); } catch { /* storage is optional */ }
+}
+
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
   for (let index = 0; index < bytes.length; index += 1) binary += String.fromCharCode(bytes[index]!);
@@ -155,8 +195,7 @@ export class SallamE2EEClient {
   private readonly api: SallamE2EERelayApi;
   private readonly decryptedMessages = new Map<string, string>();
   private readonly decryptingMessages = new Map<string, Promise<string>>();
-  private readonly conversationDevicesCache = new Map<string, { devices: RelayDeviceBundle[]; cachedAt: number }>();
-  private static readonly CONVERSATION_DEVICES_TTL_MS = 5 * 60 * 1000;
+  private readonly conversationDevicesCache = new Map<string, CachedConversationDevice[]>();
 
   private constructor(args: {
     userId: string;
@@ -290,6 +329,7 @@ export class SallamE2EEClient {
 
   invalidateConversationDevices(conversationId: string): void {
     this.conversationDevicesCache.delete(conversationId);
+    clearConversationDeviceCache(this.userId, conversationId);
   }
 
   async prepareEncryptedMessage(
@@ -297,23 +337,23 @@ export class SallamE2EEClient {
     plaintext: string,
     clientEnvelopeId = crypto.randomUUID(),
   ): Promise<{ clientEnvelopeId: string; envelopes: Array<{ recipientDeviceId: string; ciphertext: string }> }> {
-    const cached = this.conversationDevicesCache.get(conversationId);
-    let devices: RelayDeviceBundle[] | null = null;
-    if (cached && cached.devices.length > 0 && Date.now() - cached.cachedAt < SallamE2EEClient.CONVERSATION_DEVICES_TTL_MS) {
-      const sessions = await Promise.all(cached.devices.map((device) =>
-        this.protocol.hasSession(ProtocolAddress.create(device.userId, device.protocolDeviceId)),
-      ));
-      if (sessions.every(Boolean)) devices = cached.devices;
+    // Persist only public device routing metadata. Signal sessions and private
+    // ratchet state remain in the protocol store; this cache avoids a bundle-list
+    // HTTP round-trip on every message and survives a page reload.
+    let devices = this.conversationDevicesCache.get(conversationId) ??
+      readConversationDeviceCache(this.userId, conversationId);
+    if (devices === null) {
+      const bundles = await this.api.getConversationBundles(conversationId, {});
+      devices = bundles.map(({ deviceId, userId, protocolDeviceId }) => ({ deviceId, userId, protocolDeviceId }));
+      this.conversationDevicesCache.set(conversationId, devices);
+      writeConversationDeviceCache(this.userId, conversationId, devices);
+    } else {
+      this.conversationDevicesCache.set(conversationId, devices);
     }
-    if (!devices) {
-      devices = await this.api.getConversationBundles(conversationId, {});
-      this.conversationDevicesCache.set(conversationId, { devices, cachedAt: Date.now() });
-    }
-    const missing: RelayDeviceBundle[] = [];
-    for (const device of devices) {
-      const address = ProtocolAddress.create(device.userId, device.protocolDeviceId);
-      if (!(await this.protocol.hasSession(address))) missing.push(device);
-    }
+    const sessionStates = await Promise.all(devices.map((device) =>
+      this.protocol.hasSession(ProtocolAddress.create(device.userId, device.protocolDeviceId)),
+    ));
+    const missing: CachedConversationDevice[] = devices.filter((_, index) => !sessionStates[index]);
 
     if (missing.length) {
       const claimed = await this.api.getConversationBundles(conversationId, {
@@ -354,16 +394,17 @@ export class SallamE2EEClient {
       }
     }
 
-    const envelopes: Array<{ recipientDeviceId: string; ciphertext: string }> = [];
-    for (const device of devices) {
+    // Ratchet encryption is independent per recipient device. Run it in parallel
+    // so multi-device accounts do not pay one crypto round-trip per device.
+    const envelopes = await Promise.all(devices.map(async (device) => {
       const address = ProtocolAddress.create(device.userId, device.protocolDeviceId);
       const ciphertext = await this.protocol.encryptMessage(address, plaintext);
       const serialized = JSON.stringify(encodeWireValue(ciphertext));
-      envelopes.push({
+      return {
         recipientDeviceId: device.deviceId,
         ciphertext: bytesToBase64(new TextEncoder().encode(serialized)),
-      });
-    }
+      };
+    }));
     return { clientEnvelopeId, envelopes };
   }
 

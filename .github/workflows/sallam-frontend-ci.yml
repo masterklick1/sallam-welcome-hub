@@ -8,6 +8,14 @@ on:
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/sallam-frontend-ci.yml"
+  push:
+    branches: [perf/e2ee-relay-first-delivery, fix/e2ee-gateway-delivery-ack]
+    paths:
+      - "sallam/**"
+      - "scripts/sallam-adapter.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/sallam-frontend-ci.yml"
   workflow_dispatch:
 
 permissions:

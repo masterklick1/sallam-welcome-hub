@@ -112,6 +112,19 @@ async function callGateway(env: Env, userId: string, path: string, body: unknown
   } catch (error) { console.warn("[SALLAM_RT] gateway call failed", path, String(error)); }
 }
 
+/** E2EE early delivery is part of the send result: network and non-2xx failures must propagate.
+ * A 2xx response with delivered: 0 is still valid; offline devices recover from persisted envelopes.
+ */
+export async function callGatewayRequired(env: Env, userId: string, path: string, body: unknown): Promise<void> {
+  if (!env.SALLAM_REALTIME) throw new Error("SALLAM realtime gateway is not configured.");
+  const response = await env.SALLAM_REALTIME.get(env.SALLAM_REALTIME.idFromName(userId)).fetch("https://sallam-realtime" + path, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    throw new Error(`SALLAM realtime gateway rejected ${path} with HTTP ${response.status}.`);
+  }
+}
+
 /** Gives each account's gateway its current "who may see me online" snapshot. */
 async function syncLivePrivacy(env: Env, prisma: ReturnType<typeof createDatabase>, userIds: string[]): Promise<void> {
   if (!env.SALLAM_REALTIME) return;
@@ -523,9 +536,14 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
   }
   const path = new URL(request.url).pathname;
   const prisma = createDatabase(env);
+  let disconnectDeferred = false;
   try {
     const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
-    const session = await auth.authenticate(request.headers.get("authorization"));
+    const fastEnvelopeSend = request.method === "POST" &&
+      /^\/api\/v1\/e2ee\/conversations\/[0-9a-f-]{36}\/envelopes$/i.test(path);
+    const session = fastEnvelopeSend
+      ? { ...(await auth.authenticateToken(request.headers.get("authorization"))), deviceId: "" }
+      : await auth.authenticate(request.headers.get("authorization"));
     const service = new E2EERelayService(prisma);
 
     if (path === "/api/v1/e2ee/devices/slot" && request.method === "POST") {
@@ -608,28 +626,43 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
       const input = typeof body === "object" && body !== null && !Array.isArray(body)
         ? { ...(body as Record<string, unknown>), conversationId: envelopesMatch[1] }
         : body;
-      const result = await service.sendEnvelopes(session.userId, session.deviceId, input);
-      // Keep generic message/receipt synchronization, but move its extra DB read
-      // off the request path so the encrypted envelope relay is not held up by it.
-      if (result.inserted > 0) {
-        const publish = publishE2EEMessageCreated(env, session.userId, envelopesMatch[1]!, result.messageId);
-        if (ctx) ctx.waitUntil(publish); else await publish;
+      const result = await service.sendEnvelopesRelayFirst(session.userId, session.sessionId, input, {
+        deliver: async (envelopes) => {
+          const deliveries = await Promise.allSettled(envelopes.map((envelope) => callGatewayRequired(env, envelope.recipientUserId, "/broadcast", {
+            event: "e2ee_envelope", id: envelope.id, envelopeId: envelope.id,
+            conversationId: envelope.conversationId, senderUserId: envelope.senderUserId,
+            senderDeviceId: envelope.senderDeviceId, senderProtocolDeviceId: envelope.senderProtocolDeviceId,
+            targetDeviceId: envelope.recipientDeviceId, messageId: envelope.messageId,
+            protocolVersion: envelope.protocolVersion, ciphertext: envelope.ciphertext,
+            createdAt: envelope.createdAt.toISOString(),
+          })));
+          const failedDelivery = deliveries.find((delivery) => delivery.status === "rejected");
+          if (failedDelivery?.status === "rejected") throw failedDelivery.reason;
+        },
+        retract: async (messageId, userIds) => {
+          await Promise.all([...new Set(userIds)].map((userId) => callGateway(env, userId, "/broadcast", {
+            event: "message_failed", conversationId: envelopesMatch[1]!, messageId,
+          })));
+        },
+        ...(ctx ? {
+          schedulePersistence: (task: Promise<{ inserted: number }>, messageId: string) => {
+            disconnectDeferred = true;
+            ctx.waitUntil(task
+              .then(async (persisted) => {
+                if (persisted.inserted > 0) {
+                  await publishE2EEMessageCreated(env, session.userId, envelopesMatch[1]!, messageId);
+                }
+              })
+              .catch((error) => {
+                console.error("[SALLAM_E2EE] background persistence task failed", String(error));
+              })
+              .finally(() => prisma.$disconnect()));
+          },
+        } : {}),
+      });
+      if (!ctx && result.inserted > 0) {
+        await publishE2EEMessageCreated(env, session.userId, envelopesMatch[1]!, result.messageId);
       }
-      const notify = Promise.all(result.envelopes.map((envelope) => callGateway(env, envelope.recipientUserId, "/broadcast", {
-        event: "e2ee_envelope",
-        id: envelope.id,
-        envelopeId: envelope.id,
-        conversationId: envelope.conversationId,
-        senderUserId: envelope.senderUserId,
-        senderDeviceId: envelope.senderDeviceId,
-        senderProtocolDeviceId: envelope.senderProtocolDeviceId,
-        targetDeviceId: envelope.recipientDeviceId,
-        messageId: envelope.messageId!,
-        protocolVersion: envelope.protocolVersion,
-        ciphertext: envelope.ciphertext,
-        createdAt: envelope.createdAt.toISOString(),
-      })));
-      if (ctx) ctx.waitUntil(notify); else await notify;
       return json({
         success: true,
         data: { messageId: result.messageId, accepted: result.accepted, inserted: result.inserted, envelopeIds: result.envelopes.map((item) => item.id) },
@@ -645,7 +678,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
     }
     throw new ApiError(404, "NOT_FOUND", "Route not found.");
   } finally {
-    await prisma.$disconnect();
+    if (!disconnectDeferred) await prisma.$disconnect();
   }
 }
 

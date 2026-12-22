@@ -260,6 +260,87 @@ describe("E2EERelayService conversation bundles", () => {
 });
 
 describe("E2EERelayService encrypted envelopes", () => {
+  it("relays after one combined SQL preflight and does not wait for background persistence", async () => {
+    const events: string[] = [];
+    let releaseLock!: () => void;
+    const lock = new Promise<void>((resolve) => { releaseLock = resolve; });
+    let backgroundTask: Promise<{ inserted: number }> | null = null;
+    const query = vi.fn().mockResolvedValue([{
+      conversation_id: CHAT,
+      conversation_type: "DIRECT",
+      encryption_mode: "E2EE",
+      disappear_after_seconds: null,
+      sender_device_id: DEVICE,
+      sender_is_member: true,
+      sender_protocol_device_id: 3,
+      blocked: false,
+      active_device_id: DEVICE,
+      active_user_id: USER,
+      active_protocol_device_id: 3,
+      has_bundle: true,
+      existing_message_id: null,
+      existing_conversation_id: null,
+      existing_encryption_version: null,
+      existing_text: null,
+      existing_envelopes: [],
+    }, {
+      conversation_id: CHAT,
+      conversation_type: "DIRECT",
+      encryption_mode: "E2EE",
+      disappear_after_seconds: null,
+      sender_protocol_device_id: 3,
+      blocked: false,
+      active_device_id: PEER_DEVICE,
+      active_user_id: PEER,
+      active_protocol_device_id: 1,
+      has_bundle: true,
+      existing_message_id: null,
+      existing_conversation_id: null,
+      existing_encryption_version: null,
+      existing_text: null,
+      existing_envelopes: [],
+    }]);
+    const messageCreate = vi.fn().mockResolvedValue({ id: "00000000-0000-4000-8000-0000000000e2" });
+    const envelopeCreateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
+      events.push("persistence-started");
+      return callback({
+        $queryRawUnsafe: vi.fn().mockImplementation(() => lock),
+        message: { findUnique: vi.fn().mockResolvedValue(null), create: messageCreate },
+        e2EEEnvelope: { findMany: vi.fn(), createMany: envelopeCreateMany },
+      });
+    });
+    const service = new E2EERelayService({
+      $queryRawUnsafe: query,
+      $transaction: transaction,
+    } as never);
+
+    const result = await service.sendEnvelopesRelayFirst(USER, DEVICE, {
+      conversationId: CHAT,
+      clientEnvelopeId: "message-client-fast-123",
+      protocolVersion: 1,
+      envelopes: [{ recipientDeviceId: PEER_DEVICE, ciphertext: KEY }],
+    }, {
+      deliver: vi.fn().mockImplementation(async () => { events.push("realtime-relay"); }),
+      retract: vi.fn().mockResolvedValue(undefined),
+      schedulePersistence: (task) => {
+        events.push("persistence-scheduled");
+        backgroundTask = task;
+      },
+    });
+
+    expect(result.accepted).toBe(1);
+    expect(query).toHaveBeenCalledOnce();
+    expect(events.indexOf("realtime-relay")).toBeLessThan(events.indexOf("persistence-started"));
+    expect(events).toContain("persistence-scheduled");
+    expect(messageCreate).not.toHaveBeenCalled();
+
+    releaseLock();
+    await expect(backgroundTask).resolves.toEqual({ inserted: 1 });
+    expect(messageCreate).toHaveBeenCalledOnce();
+    expect(envelopeCreateMany).toHaveBeenCalledOnce();
+  });
+
   it("stores opaque ciphertext linked to a metadata-only message and every active device", async () => {
     const findMany = vi.fn()
       .mockResolvedValueOnce([{ id: PEER_DEVICE, userId: PEER }])
@@ -274,40 +355,186 @@ describe("E2EERelayService encrypted envelopes", () => {
       messageId: "00000000-0000-4000-8000-0000000000e2",
       conversationId: CHAT, senderUserId: USER, senderDeviceId: DEVICE, senderProtocolDeviceId: 3,
       recipientUserId: PEER, recipientDeviceId: PEER_DEVICE, protocolVersion: 1,
-      ciphertext: new Uint8Array(32).fill(4), createdAt: new Date("2026-12-22T08:00:00.000Z"),
+      ciphertext: Uint8Array.from({ length: 32 }, (_, index) => index + 1), createdAt: new Date("2026-12-22T08:00:00.000Z"),
     }]);
     const db = {
       conversation: { findFirst: vi.fn().mockResolvedValue({ type: "DIRECT", encryptionMode: "E2EE", disappearAfterSeconds: null, members: [{ userId: USER }, { userId: PEER }] }) },
       device: { findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: 3 }), findMany },
       userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        $queryRawUnsafe: vi.fn().mockResolvedValue([]),
         message: { findUnique: vi.fn().mockResolvedValue(null), create: messageCreate },
-        e2EEEnvelope: { createMany: envelopeCreateMany },
+        e2EEEnvelope: { findMany: vi.fn().mockResolvedValue([]), createMany: envelopeCreateMany },
       })),
-      e2EEEnvelope: { findMany: envelopeFindMany },
     };
     const service = new E2EERelayService(db as never);
-
+    const deliver = vi.fn().mockImplementation(async () => { expect(envelopeCreateMany).not.toHaveBeenCalled(); });
+    const retract = vi.fn();
     const result = await service.sendEnvelopes(USER, DEVICE, {
-      conversationId: CHAT,
-      clientEnvelopeId: "message-client-123",
-      protocolVersion: 1,
+      conversationId: CHAT, clientEnvelopeId: "message-client-123", protocolVersion: 1,
       envelopes: [{ recipientDeviceId: PEER_DEVICE, ciphertext: KEY }],
-    });
+    }, { deliver, retract });
 
-    expect(result).toMatchObject({ messageId: "00000000-0000-4000-8000-0000000000e2", accepted: 1, inserted: 1 });
+    expect(result).toMatchObject({ accepted: 1, inserted: 1 });
+    expect(result.messageId).toMatch(/^[0-9a-f-]{36}$/i);
     expect(messageCreate).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ senderId: USER, conversationId: CHAT, text: null, encryptionVersion: 1 }),
+      data: expect.objectContaining({ id: result.messageId, senderId: USER, conversationId: CHAT, text: null, encryptionVersion: 1 }),
     }));
+    expect(deliver).toHaveBeenCalledOnce();
+    expect(deliver.mock.calls[0]![0]).toMatchObject([{
+      id: expect.any(String), messageId: result.messageId, recipientUserId: PEER,
+      recipientDeviceId: PEER_DEVICE, ciphertext: KEY,
+    }]);
     expect(envelopeCreateMany).toHaveBeenCalledWith(expect.objectContaining({
-      skipDuplicates: true,
       data: [expect.objectContaining({
-        messageId: "00000000-0000-4000-8000-0000000000e2",
+        id: result.envelopes[0]?.id, messageId: result.messageId,
         senderUserId: USER, senderDeviceId: DEVICE, senderProtocolDeviceId: 3, recipientUserId: PEER,
         recipientDeviceId: PEER_DEVICE, ciphertext: expect.any(Uint8Array),
       })],
     }));
-    expect(result.envelopes[0]?.ciphertext).toBe(btoa(String.fromCharCode(...new Uint8Array(32).fill(4))));
+    expect(result.envelopes[0]?.ciphertext).toBe(KEY);
+    expect(retract).not.toHaveBeenCalled();
+  });
+
+  it("returns stored envelope IDs on a retry without emitting a second delivery", async () => {
+    const existingId = "00000000-0000-4000-8000-0000000000e2";
+    const storedId = "00000000-0000-4000-8000-0000000000e1";
+    const findMany = vi.fn()
+      .mockResolvedValueOnce([{ id: PEER_DEVICE, userId: PEER }])
+      .mockResolvedValueOnce([
+        { id: DEVICE, userId: USER, e2eeKeyBundle: { id: "sender-key" } },
+        { id: PEER_DEVICE, userId: PEER, e2eeKeyBundle: { id: "peer-key" } },
+      ]);
+    const findStored = vi.fn().mockResolvedValue([{
+      id: storedId, messageId: existingId, conversationId: CHAT, senderUserId: USER, senderDeviceId: DEVICE,
+      senderProtocolDeviceId: 3, recipientUserId: PEER, recipientDeviceId: PEER_DEVICE, protocolVersion: 1,
+      ciphertext: Uint8Array.from({ length: 32 }, (_, index) => index + 1), createdAt: new Date("2026-12-22T08:00:00.000Z"),
+    }]);
+    const deliver = vi.fn();
+    const service = new E2EERelayService({
+      conversation: { findFirst: vi.fn().mockResolvedValue({ type: "DIRECT", encryptionMode: "E2EE", disappearAfterSeconds: null, members: [{ userId: USER }, { userId: PEER }] }) },
+      device: { findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: 3 }), findMany },
+      userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        $queryRawUnsafe: vi.fn().mockResolvedValue([]),
+        message: { findUnique: vi.fn().mockResolvedValue({ id: existingId, conversationId: CHAT, encryptionVersion: 1, text: null }) },
+        e2EEEnvelope: { findMany: findStored },
+      })),
+    } as never);
+
+    const result = await service.sendEnvelopes(USER, DEVICE, {
+      conversationId: CHAT, clientEnvelopeId: "message-client-123", protocolVersion: 1,
+      envelopes: [{ recipientDeviceId: PEER_DEVICE, ciphertext: KEY }],
+    }, { deliver, retract: vi.fn() });
+
+    expect(result).toMatchObject({ messageId: existingId, accepted: 1, inserted: 0, envelopes: [{ id: storedId }] });
+    expect(findStored).toHaveBeenCalledOnce();
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it("retracts early delivery and returns PERSISTENCE_FAILED when the envelope write fails", async () => {
+    const findMany = vi.fn()
+      .mockResolvedValueOnce([{ id: PEER_DEVICE, userId: PEER }])
+      .mockResolvedValueOnce([
+        { id: DEVICE, userId: USER, e2eeKeyBundle: { id: "sender-key" } },
+        { id: PEER_DEVICE, userId: PEER, e2eeKeyBundle: { id: "peer-key" } },
+      ]);
+    const deliver = vi.fn().mockResolvedValue(undefined);
+    const retract = vi.fn().mockResolvedValue(undefined);
+    const service = new E2EERelayService({
+      conversation: { findFirst: vi.fn().mockResolvedValue({ type: "DIRECT", encryptionMode: "E2EE", disappearAfterSeconds: null, members: [{ userId: USER }, { userId: PEER }] }) },
+      device: { findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: 3 }), findMany },
+      userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        $queryRawUnsafe: vi.fn().mockResolvedValue([]),
+        message: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({ id: "message" }) },
+        e2EEEnvelope: { createMany: vi.fn().mockRejectedValue(new Error("database unavailable")) },
+      })),
+    } as never);
+
+    await expect(service.sendEnvelopes(USER, DEVICE, {
+      conversationId: CHAT, clientEnvelopeId: "message-client-123", protocolVersion: 1,
+      envelopes: [{ recipientDeviceId: PEER_DEVICE, ciphertext: KEY }],
+    }, { deliver, retract })).rejects.toMatchObject({ status: 504, code: "PERSISTENCE_FAILED" });
+    expect(deliver).toHaveBeenCalledOnce();
+    expect(retract).toHaveBeenCalledOnce();
+    expect(retract.mock.calls[0]![1]).toEqual(expect.arrayContaining([USER, PEER]));
+  });
+
+  it("retracts an uncommitted envelope and reports a gateway failure separately from persistence failure", async () => {
+    const findMany = vi.fn()
+      .mockResolvedValueOnce([{ id: PEER_DEVICE, userId: PEER }])
+      .mockResolvedValueOnce([
+        { id: DEVICE, userId: USER, e2eeKeyBundle: { id: "sender-key" } },
+        { id: PEER_DEVICE, userId: PEER, e2eeKeyBundle: { id: "peer-key" } },
+      ]);
+    const deliver = vi.fn().mockRejectedValue(new Error("gateway unavailable"));
+    const retract = vi.fn().mockResolvedValue(undefined);
+    const createMany = vi.fn().mockResolvedValue({ count: 1 });
+    const service = new E2EERelayService({
+      conversation: { findFirst: vi.fn().mockResolvedValue({ type: "DIRECT", encryptionMode: "E2EE", disappearAfterSeconds: null, members: [{ userId: USER }, { userId: PEER }] }) },
+      device: { findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: 3 }), findMany },
+      userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        $queryRawUnsafe: vi.fn().mockResolvedValue([]),
+        message: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({ id: "message" }) },
+        e2EEEnvelope: { createMany },
+      })),
+    } as never);
+
+    await expect(service.sendEnvelopes(USER, DEVICE, {
+      conversationId: CHAT, clientEnvelopeId: "message-client-123", protocolVersion: 1,
+      envelopes: [{ recipientDeviceId: PEER_DEVICE, ciphertext: KEY }],
+    }, { deliver, retract })).rejects.toMatchObject({ status: 502, code: "REALTIME_DELIVERY_FAILED" });
+    expect(deliver).toHaveBeenCalledOnce();
+    expect(createMany).toHaveBeenCalledOnce();
+    expect(retract).toHaveBeenCalledOnce();
+  });
+
+  it("reuses deterministic message and envelope IDs after an early delivery was rolled back", async () => {
+    const findMany = vi.fn()
+      .mockResolvedValueOnce([{ id: PEER_DEVICE, userId: PEER }])
+      .mockResolvedValueOnce([
+        { id: DEVICE, userId: USER, e2eeKeyBundle: { id: "sender-key" } },
+        { id: PEER_DEVICE, userId: PEER, e2eeKeyBundle: { id: "peer-key" } },
+      ])
+      .mockResolvedValueOnce([{ id: PEER_DEVICE, userId: PEER }])
+      .mockResolvedValueOnce([
+        { id: DEVICE, userId: USER, e2eeKeyBundle: { id: "sender-key" } },
+        { id: PEER_DEVICE, userId: PEER, e2eeKeyBundle: { id: "peer-key" } },
+      ]);
+    const createMany = vi.fn()
+      .mockRejectedValueOnce(new Error("temporary database failure"))
+      .mockResolvedValueOnce({ count: 1 });
+    const messageFindUnique = vi.fn().mockResolvedValue(null);
+    const deliver = vi.fn().mockResolvedValue(undefined);
+    const retract = vi.fn().mockResolvedValue(undefined);
+    const service = new E2EERelayService({
+      conversation: { findFirst: vi.fn().mockResolvedValue({ type: "DIRECT", encryptionMode: "E2EE", disappearAfterSeconds: null, members: [{ userId: USER }, { userId: PEER }] }) },
+      device: { findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: 3 }), findMany },
+      userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        $queryRawUnsafe: vi.fn().mockResolvedValue([]),
+        message: { findUnique: messageFindUnique, create: vi.fn().mockResolvedValue({}) },
+        e2EEEnvelope: { findMany: vi.fn().mockResolvedValue([]), createMany },
+      })),
+    } as never);
+    const input = {
+      conversationId: CHAT, clientEnvelopeId: "message-client-stable-123", protocolVersion: 1,
+      envelopes: [{ recipientDeviceId: PEER_DEVICE, ciphertext: KEY }],
+    };
+
+    await expect(service.sendEnvelopes(USER, DEVICE, input, { deliver, retract }))
+      .rejects.toMatchObject({ status: 504, code: "PERSISTENCE_FAILED" });
+    const recovered = await service.sendEnvelopes(USER, DEVICE, input, { deliver, retract });
+
+    expect(recovered.inserted).toBe(1);
+    expect(deliver).toHaveBeenCalledTimes(2);
+    expect(deliver.mock.calls[1]![0][0]).toMatchObject({
+      id: deliver.mock.calls[0]![0][0].id,
+      messageId: deliver.mock.calls[0]![0][0].messageId,
+    });
+    expect(retract).toHaveBeenCalledOnce();
   });
 
   it("rejects plaintext fields instead of silently storing them beside ciphertext", async () => {

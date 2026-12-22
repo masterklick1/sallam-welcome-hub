@@ -207,15 +207,19 @@ export class AuthService {
     };
   }
 
-  async authenticate(authorization: string | null) {
+  async authenticateToken(authorization: string | null) {
     if (!authorization?.startsWith("Bearer ")) throw new ApiError(401, "UNAUTHORIZED", "Authentication is required.");
     const claims = await verifyAccessToken(this.accessSecret, authorization.slice(7));
     if (!claims) throw new ApiError(401, "UNAUTHORIZED", "Access token is invalid or expired.");
+    return { userId: claims.sub, sessionId: claims.sid };
+  }
 
+  async authenticate(authorization: string | null) {
+    const claims = await this.authenticateToken(authorization);
     const session = await this.prisma.session.findFirst({
       where: {
-        id: claims.sid,
-        userId: claims.sub,
+        id: claims.sessionId,
+        userId: claims.userId,
         revokedAt: null,
         expiresAt: { gt: this.now() },
         user: { is: { isActive: true } },
