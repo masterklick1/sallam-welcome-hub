@@ -1250,6 +1250,42 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
+  applyDecryptedSallamE2EEMessage: ({ conversationId, messageId, senderUserId, createdAt, plaintext }) => {
+    const session = readSallamSession()
+    if (!session?.userId || !get().sallamConversationIds.includes(conversationId) || !messageId || typeof plaintext !== 'string') return
+    const chat = get().chats.find((item) => item.id === conversationId)
+    const timestamp = new Date(createdAt)
+    const messageTime = Number.isNaN(timestamp.getTime()) ? new Date() : timestamp
+    const ownMessage = senderUserId === session.userId
+    const decrypted: Message = {
+      id: messageId,
+      chatId: conversationId,
+      senderId: ownMessage ? CURRENT_USER_ID : senderUserId,
+      senderName: ownMessage ? t('common.you') : (chat?.name || t('common.user')),
+      text: plaintext,
+      isEncrypted: true,
+      ts: messageTime,
+      read: false,
+    }
+    set((state) => {
+      const current = state.messages[conversationId] || []
+      const byId = new Map(current.map((message) => [message.id, message]))
+      const existing = byId.get(messageId)
+      byId.set(messageId, { ...existing, ...decrypted, deliveryStatus: existing?.deliveryStatus, read: existing?.read ?? false })
+      const nextMessages = Array.from(byId.values()).sort((a, b) => a.ts.getTime() - b.ts.getTime())
+      const last = nextMessages[nextMessages.length - 1]
+      return {
+        messages: { ...state.messages, [conversationId]: nextMessages },
+        chats: state.chats.map((item) => item.id === conversationId && last
+          ? { ...item, lastMessage: messageToPreview(last), lastMessageTs: last.ts }
+          : item),
+      }
+    })
+    void cacheSallamE2EEMessage(session.userId, conversationId, messageId, plaintext).catch((error) => {
+      console.warn('SALLAM encrypted local cache could not be updated:', error)
+    })
+  },
+
   appendIncomingSallamMessage: (sallamMessage) => {
     const session = readSallamSession()
     if (!session?.userId || !get().sallamConversationIds.includes(sallamMessage.conversationId)) return
@@ -1262,7 +1298,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const current = state.messages[sallamMessage.conversationId] || []
       const byId = new Map(current.map((message) => [message.id, message]))
       if (mapped.expiresAt && mapped.expiresAt.getTime() <= Date.now()) byId.delete(mapped.id)
-      else byId.set(mapped.id, { ...byId.get(mapped.id), ...mapped })
+      else {
+        const existing = byId.get(mapped.id)
+        const preserveDecryptedText = mapped.isEncrypted && existing?.isEncrypted && existing.text !== t('msg.encrypted')
+        byId.set(mapped.id, {
+          ...existing,
+          ...mapped,
+          ...(preserveDecryptedText ? { text: existing.text } : {}),
+        })
+      }
       const nextMessages = Array.from(byId.values()).sort((a, b) => a.ts.getTime() - b.ts.getTime())
       return {
         messages: { ...state.messages, [sallamMessage.conversationId]: nextMessages },
