@@ -118,9 +118,25 @@ describe("privacy settings and disappearing messages", () => {
 
 describe("account protection", () => {
   const SESSION = "00000000-0000-4000-8000-0000000000a2";
-  it("ends every session except the current one", async () => {
+  it("ends every session except the current one and releases other device slots", async () => {
+    const currentDeviceId = "00000000-0000-4000-8000-0000000000a3";
     const updateMany = vi.fn().mockResolvedValue({ count: 3 });
-    const service = new AccountSecurityService({ session: { updateMany } } as never, ME, SESSION);
+    const service = new AccountSecurityService({
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        $queryRawUnsafe: vi.fn().mockResolvedValue([]),
+        session: {
+          findFirst: vi.fn().mockResolvedValue({ deviceId: currentDeviceId }),
+          updateMany,
+        },
+        device: {
+          findMany: vi.fn().mockResolvedValue([]),
+          findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: 1 }),
+          updateMany: vi.fn(),
+        },
+        deviceKeyBundle: { deleteMany: vi.fn() },
+        deviceOneTimePreKey: { deleteMany: vi.fn() },
+      })),
+    } as never, ME, SESSION);
     await expect(service.revokeOtherSessions()).resolves.toEqual({ revokedSessions: 3 });
     expect(updateMany).toHaveBeenCalledWith({
       where: { userId: ME, revokedAt: null, id: { not: SESSION } }, data: { revokedAt: expect.any(Date) },
