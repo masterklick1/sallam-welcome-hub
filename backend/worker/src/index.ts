@@ -112,6 +112,19 @@ async function callGateway(env: Env, userId: string, path: string, body: unknown
   } catch (error) { console.warn("[SALLAM_RT] gateway call failed", path, String(error)); }
 }
 
+/** E2EE early delivery is part of the send result: network and non-2xx failures must propagate.
+ * A 2xx response with delivered: 0 is still valid; offline devices recover from persisted envelopes.
+ */
+export async function callGatewayRequired(env: Env, userId: string, path: string, body: unknown): Promise<void> {
+  if (!env.SALLAM_REALTIME) throw new Error("SALLAM realtime gateway is not configured.");
+  const response = await env.SALLAM_REALTIME.get(env.SALLAM_REALTIME.idFromName(userId)).fetch("https://sallam-realtime" + path, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    throw new Error(`SALLAM realtime gateway rejected ${path} with HTTP ${response.status}.`);
+  }
+}
+
 /** Gives each account's gateway its current "who may see me online" snapshot. */
 async function syncLivePrivacy(env: Env, prisma: ReturnType<typeof createDatabase>, userIds: string[]): Promise<void> {
   if (!env.SALLAM_REALTIME) return;
@@ -610,7 +623,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
         : body;
       const result = await service.sendEnvelopes(session.userId, session.deviceId, input, {
         deliver: async (envelopes) => {
-          const deliveries = await Promise.allSettled(envelopes.map((envelope) => callGateway(env, envelope.recipientUserId, "/broadcast", {
+          const deliveries = await Promise.allSettled(envelopes.map((envelope) => callGatewayRequired(env, envelope.recipientUserId, "/broadcast", {
             event: "e2ee_envelope", id: envelope.id, envelopeId: envelope.id,
             conversationId: envelope.conversationId, senderUserId: envelope.senderUserId,
             senderDeviceId: envelope.senderDeviceId, senderProtocolDeviceId: envelope.senderProtocolDeviceId,
