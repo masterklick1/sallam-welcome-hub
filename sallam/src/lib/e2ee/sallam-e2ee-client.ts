@@ -5,11 +5,13 @@ import {
 } from "@open-e2ee/signal-protocol-sdk";
 import { inMemoryStore } from "@open-e2ee/signal-protocol-sdk/local/store/memory";
 import { indexedDbStore } from "@open-e2ee/signal-protocol-sdk/local/store/web";
+import { webSqliteStore } from "@open-e2ee/signal-protocol-sdk/local/store/web-sqlite";
 
 type ProtocolClient = Awaited<ReturnType<typeof createSignalProtocolClient>>;
 type StorageAdapter =
   | ReturnType<typeof inMemoryStore>
-  | Awaited<ReturnType<typeof indexedDbStore>>;
+  | Awaited<ReturnType<typeof indexedDbStore>>
+  | Awaited<ReturnType<typeof webSqliteStore>>;
 
 export type RelayDeviceBundle = {
   userId: string;
@@ -58,7 +60,7 @@ export interface SallamE2EERelayApi {
     conversationId: string,
     clientEnvelopeId: string,
     envelopes: Array<{ recipientDeviceId: string; ciphertext: string }>,
-  ): Promise<{ accepted: number; envelopeIds: string[] }>;
+  ): Promise<{ messageId: string; accepted: number; envelopeIds: string[] }>;
   listPendingEnvelopes(): Promise<RelayEnvelope[]>;
   listConversationEnvelopes(conversationId: string): Promise<RelayEnvelope[]>;
   acknowledgeEnvelopes(envelopeIds: string[]): Promise<{ acknowledged: number }>;
@@ -151,6 +153,8 @@ export class SallamE2EEClient {
   readonly storage: StorageAdapter;
   readonly protocol: ProtocolClient;
   private readonly api: SallamE2EERelayApi;
+  private readonly decryptedMessages = new Map<string, string>();
+  private readonly decryptingMessages = new Map<string, Promise<string>>();
 
   private constructor(args: {
     userId: string;
@@ -332,28 +336,77 @@ export class SallamE2EEClient {
   async submitPreparedMessage(
     conversationId: string,
     prepared: { clientEnvelopeId: string; envelopes: Array<{ recipientDeviceId: string; ciphertext: string }> },
-  ): Promise<{ accepted: number; envelopeIds: string[] }> {
+  ): Promise<{ messageId: string; accepted: number; envelopeIds: string[] }> {
     return this.api.sendEnvelopes(conversationId, prepared.clientEnvelopeId, prepared.envelopes);
   }
 
   async decryptEnvelope(envelope: RelayEnvelope): Promise<string> {
-    const serialized = new TextDecoder().decode(base64ToBytes(envelope.ciphertext));
-    const ciphertext = decodeWireValue(JSON.parse(serialized));
-    const address = ProtocolAddress.create(envelope.senderUserId, envelope.senderProtocolDeviceId);
-    const plaintext = await this.protocol.decryptMessage(
-      address,
-      ciphertext as Parameters<ProtocolClient["decryptMessage"]>[1],
-    );
-    await this.api.acknowledgeEnvelopes([envelope.id]);
-    return plaintext;
+    const cached = this.decryptedMessages.get(envelope.messageId);
+    if (cached !== undefined) {
+      await this.api.acknowledgeEnvelopes([envelope.id]);
+      return cached;
+    }
+    const inFlight = this.decryptingMessages.get(envelope.messageId);
+    if (inFlight) {
+      const plaintext = await inFlight;
+      await this.api.acknowledgeEnvelopes([envelope.id]);
+      return plaintext;
+    }
+    const decrypting = (async () => {
+      const serialized = new TextDecoder().decode(base64ToBytes(envelope.ciphertext));
+      const ciphertext = decodeWireValue(JSON.parse(serialized));
+      const address = ProtocolAddress.create(envelope.senderUserId, envelope.senderProtocolDeviceId);
+      return this.protocol.decryptMessage(
+        address,
+        ciphertext as Parameters<ProtocolClient["decryptMessage"]>[1],
+      );
+    })();
+    this.decryptingMessages.set(envelope.messageId, decrypting);
+    try {
+      const plaintext = await decrypting;
+      this.decryptedMessages.set(envelope.messageId, plaintext);
+      await this.api.acknowledgeEnvelopes([envelope.id]);
+      return plaintext;
+    } finally {
+      this.decryptingMessages.delete(envelope.messageId);
+    }
   }
 
-  async receivePending(): Promise<Array<{ envelopeId: string; conversationId: string; plaintext: string }>> {
+  async loadConversationHistory(conversationId: string, knownMessageIds: ReadonlySet<string> = new Set()): Promise<Array<{ envelopeId: string; messageId: string; conversationId: string; senderUserId: string; createdAt: string; plaintext: string }>> {
+    const envelopes = await this.api.listConversationEnvelopes(conversationId);
+    const decrypted: Array<{ envelopeId: string; messageId: string; conversationId: string; senderUserId: string; createdAt: string; plaintext: string }> = [];
+    for (const envelope of envelopes) {
+      if (knownMessageIds.has(envelope.messageId)) continue;
+      try {
+        const plaintext = await this.decryptEnvelope(envelope);
+        decrypted.push({
+          envelopeId: envelope.id,
+          messageId: envelope.messageId,
+          conversationId: envelope.conversationId,
+          senderUserId: envelope.senderUserId,
+          createdAt: envelope.createdAt,
+          plaintext,
+        });
+      } catch (error) {
+        console.warn('SALLAM skipped an encrypted history envelope that could not be decrypted:', error);
+      }
+    }
+    return decrypted;
+  }
+
+  async receivePending(): Promise<Array<{ envelopeId: string; messageId: string; conversationId: string; senderUserId: string; createdAt: string; plaintext: string }>> {
     const pending = await this.api.listPendingEnvelopes();
-    const decrypted: Array<{ envelopeId: string; conversationId: string; plaintext: string }> = [];
+    const decrypted: Array<{ envelopeId: string; messageId: string; conversationId: string; senderUserId: string; createdAt: string; plaintext: string }> = [];
     for (const envelope of pending) {
       const plaintext = await this.decryptEnvelope(envelope);
-      decrypted.push({ envelopeId: envelope.id, conversationId: envelope.conversationId, plaintext });
+      decrypted.push({
+        envelopeId: envelope.id,
+        messageId: envelope.messageId,
+        conversationId: envelope.conversationId,
+        senderUserId: envelope.senderUserId,
+        createdAt: envelope.createdAt,
+        plaintext,
+      });
     }
     return decrypted;
   }

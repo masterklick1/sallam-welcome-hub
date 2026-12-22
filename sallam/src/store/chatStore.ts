@@ -4,10 +4,12 @@ import type { Chat, Message, Reaction, StickerPack } from '@/types'
 import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createImageDrafty, uploadFile, getFileUrl } from '@/lib/tinode-client'
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
 import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
-import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, attachSallamFile, discardSallamUpload } from '@/lib/sallam-api'
-import type { SallamMessage, TranslationLanguage } from '@/lib/sallam-api'
+import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, attachSallamFile, discardSallamUpload, acceptSallamConversationE2EE } from '@/lib/sallam-api'
+import type { SallamMessage, SallamE2EEAcceptance, TranslationLanguage } from '@/lib/sallam-api'
 import { mapSallamConversationToChat, mapSallamMessageToMessage, mapSallamReactions } from '@/lib/sallam-chat-adapter'
 import { markSallamConversationReadRealtime, sendSallamMessageRealtime } from '@/lib/sallam-realtime'
+import { getSallamE2EEClient } from '@/lib/e2ee'
+import { cacheSallamE2EEMessage, readSallamE2EEMessageCache } from '@/lib/e2ee/message-cache'
 
 // в”Ђв”Ђв”Ђ Mock Data (removed - using real Tinode data only) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 // Mock data has been removed. All data now comes from Tinode server.
@@ -75,7 +77,11 @@ function writeSallamMessagesCache(userId: string, conversationId: string, messag
   try {
     const parsed = JSON.parse(localStorage.getItem(SALLAM_MESSAGES_CACHE_KEY) || '{}') as Record<string, Record<string, Message[]>>
     const userCache = parsed[userId] || {}
-    userCache[conversationId] = messages.slice(-50)
+    // Never place decrypted E2EE plaintext in localStorage. It is cached separately
+    // in IndexedDB under a non-extractable device-local AES-GCM key.
+    userCache[conversationId] = messages.slice(-50).map((message) =>
+      message.isEncrypted ? { ...message, text: t('msg.encrypted') } : message,
+    )
     const conversations = Object.keys(userCache)
     while (conversations.length > 20) delete userCache[conversations.shift()!]
     parsed[userId] = userCache
@@ -462,6 +468,8 @@ interface ChatState {
   initFromTinode: () => Promise<void>
   initFromSallam: () => Promise<void>
   loadSallamMessages: (conversationId: string) => Promise<void>
+  enableSallamConversationE2EE: (conversationId: string) => Promise<SallamE2EEAcceptance>
+  applyDecryptedSallamE2EEMessage: (payload: { conversationId: string; messageId: string; senderUserId: string; createdAt: string; plaintext: string }) => void
   appendIncomingSallamMessage: (message: SallamMessage) => void
   applySallamReceiptUpdates: (conversationId: string, updates: Array<{ messageId: string; senderId: string; receipts: Array<{ userId: string; status: 'SENT' | 'DELIVERED' | 'READ' }> }>) => void
   cleanup: () => void
@@ -1102,6 +1110,20 @@ export const useChatStore = create<ChatState>((set, get) => ({
     })
   },
 
+  enableSallamConversationE2EE: async (conversationId) => {
+    const chat = get().chats.find((item) => item.id === conversationId)
+    if (!chat || chat.isGroup) throw new Error(t('chat.e2ee.failed'))
+    await getSallamE2EEClient()
+    const result = await acceptSallamConversationE2EE(conversationId)
+    set((state) => ({
+      chats: state.chats.map((item) => item.id === conversationId
+        ? { ...item, e2eeAcceptedByMe: true, encryptionMode: result.enabled ? 'E2EE' : (item.encryptionMode ?? 'PLAINTEXT') }
+        : item),
+    }))
+    if (result.enabled) void get().loadSallamMessages(conversationId)
+    return result
+  },
+
   loadSallamMessages: async (conversationId) => {
     if (!get().sallamConversationIds.includes(conversationId)) return
 
@@ -1153,14 +1175,35 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (!currentSession?.userId || currentSession.userId !== session.userId) return
       if (nextCursor) writeSallamSyncCursor(session.userId, conversationId, nextCursor)
 
+      let decryptedE2EEMessages = new Map<string, string>()
+      if (get().chats.find((chat) => chat.id === conversationId)?.encryptionMode === 'E2EE') {
+        try {
+          decryptedE2EEMessages = await readSallamE2EEMessageCache(session.userId, conversationId)
+          const client = await getSallamE2EEClient()
+          const history = await client.loadConversationHistory(conversationId, new Set(decryptedE2EEMessages.keys()))
+          for (const item of history) {
+            decryptedE2EEMessages.set(item.messageId, item.plaintext)
+            void cacheSallamE2EEMessage(session.userId, conversationId, item.messageId, item.plaintext).catch(() => undefined)
+          }
+        } catch (error) {
+          console.warn('SALLAM encrypted history could not be fully decrypted:', error)
+        }
+      }
       const mappedMessages = incoming
         .map((message) => mapSallamMessageToMessage(message, session.userId))
+        .map((message) => message.isEncrypted && decryptedE2EEMessages.has(message.id)
+          ? { ...message, text: decryptedE2EEMessages.get(message.id)! }
+          : message)
         .sort((a, b) => a.ts.getTime() - b.ts.getTime())
 
       set((state) => {
         const current = state.messages[conversationId] || []
         const mergedById = new Map(current.map((message) => [message.id, message]))
-        for (const message of mappedMessages) mergedById.set(message.id, message)
+        for (const message of mappedMessages) {
+          const existing = mergedById.get(message.id)
+          const preserveDecryptedText = message.isEncrypted && existing?.isEncrypted && existing.text !== t('msg.encrypted')
+          mergedById.set(message.id, preserveDecryptedText ? { ...message, text: existing.text } : message)
+        }
         for (const update of receiptUpdates) {
           const existing = mergedById.get(update.messageId)
           if (!existing || existing.senderId !== 'usr_me') continue
@@ -1215,6 +1258,43 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
+  applyDecryptedSallamE2EEMessage: ({ conversationId, messageId, senderUserId, createdAt, plaintext }) => {
+    const session = readSallamSession()
+    if (!session?.userId || !messageId || typeof plaintext !== 'string') return
+    void cacheSallamE2EEMessage(session.userId, conversationId, messageId, plaintext).catch((error) => {
+      console.warn('SALLAM encrypted local cache could not be updated:', error)
+    })
+    if (!get().sallamConversationIds.includes(conversationId)) return
+    const chat = get().chats.find((item) => item.id === conversationId)
+    const timestamp = new Date(createdAt)
+    const messageTime = Number.isNaN(timestamp.getTime()) ? new Date() : timestamp
+    const ownMessage = senderUserId === session.userId
+    const decrypted: Message = {
+      id: messageId,
+      chatId: conversationId,
+      senderId: ownMessage ? CURRENT_USER_ID : senderUserId,
+      senderName: ownMessage ? t('common.you') : (chat?.name || t('common.user')),
+      text: plaintext,
+      isEncrypted: true,
+      ts: messageTime,
+      read: false,
+    }
+    set((state) => {
+      const current = state.messages[conversationId] || []
+      const byId = new Map(current.map((message) => [message.id, message]))
+      const existing = byId.get(messageId)
+      byId.set(messageId, { ...existing, ...decrypted, deliveryStatus: existing?.deliveryStatus, read: existing?.read ?? false })
+      const nextMessages = Array.from(byId.values()).sort((a, b) => a.ts.getTime() - b.ts.getTime())
+      const last = nextMessages[nextMessages.length - 1]
+      return {
+        messages: { ...state.messages, [conversationId]: nextMessages },
+        chats: state.chats.map((item) => item.id === conversationId && last
+          ? { ...item, lastMessage: messageToPreview(last), lastMessageTs: last.ts }
+          : item),
+      }
+    })
+  },
+
   appendIncomingSallamMessage: (sallamMessage) => {
     const session = readSallamSession()
     if (!session?.userId || !get().sallamConversationIds.includes(sallamMessage.conversationId)) return
@@ -1227,14 +1307,23 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const current = state.messages[sallamMessage.conversationId] || []
       const byId = new Map(current.map((message) => [message.id, message]))
       if (mapped.expiresAt && mapped.expiresAt.getTime() <= Date.now()) byId.delete(mapped.id)
-      else byId.set(mapped.id, { ...byId.get(mapped.id), ...mapped })
+      else {
+        const existing = byId.get(mapped.id)
+        const preserveDecryptedText = mapped.isEncrypted && existing?.isEncrypted && existing.text !== t('msg.encrypted')
+        byId.set(mapped.id, {
+          ...existing,
+          ...mapped,
+          ...(preserveDecryptedText ? { text: existing.text } : {}),
+        })
+      }
       const nextMessages = Array.from(byId.values()).sort((a, b) => a.ts.getTime() - b.ts.getTime())
+      const previewMessage = byId.get(mapped.id) ?? mapped
       return {
         messages: { ...state.messages, [sallamMessage.conversationId]: nextMessages },
         // A reaction or edit on an older message must not replace the chat's last message.
         chats: sortChatsByPinnedAndTime(state.chats.map((chat) => chat.id === sallamMessage.conversationId
           && (!chat.lastMessageTs || mapped.ts.getTime() >= new Date(chat.lastMessageTs).getTime())
-          ? { ...chat, lastMessage: messageToPreview(mapped), lastMessageTs: mapped.ts }
+          ? { ...chat, lastMessage: messageToPreview(previewMessage), lastMessageTs: previewMessage.ts }
           : chat)),
       }
     })
@@ -1512,12 +1601,55 @@ export const useChatStore = create<ChatState>((set, get) => ({
           translation = { translateFrom: preference.sourceLanguage, translateTo: preference.targetLanguage }
         }
       } catch { /* Translation preferences are optional; send normally if unavailable. */ }
-      if (sendSession?.userId) writeSallamMessagesCache(sendSession.userId, activeChatId, get().messages[activeChatId] || [])
+      const isEncryptedConversation = get().chats.find((chat) => chat.id === activeChatId)?.encryptionMode === 'E2EE'
+      if (sendSession?.userId && !isEncryptedConversation) {
+        writeSallamMessagesCache(sendSession.userId, activeChatId, get().messages[activeChatId] || [])
+      }
       let stagedUploadId: string | null = null
       let sentMessageId: string | null = null
       try {
         let sent: Awaited<ReturnType<typeof sendSallamMessage>>
         let attachment: Awaited<ReturnType<typeof attachSallamFile>> | null = null
+        const activeSallamChat = get().chats.find((chat) => chat.id === activeChatId)
+        if (activeSallamChat?.encryptionMode === 'E2EE') {
+          if (imageFile || stickerId) throw new Error('Encrypted chats currently support text messages only.')
+          const client = await getSallamE2EEClient()
+          const prepared = await client.prepareEncryptedMessage(activeChatId, safeText, clientMessageId)
+          if (!prepared.envelopes.length) throw new Error('No active recipient devices are ready for encrypted messaging.')
+          const encrypted = await client.submitPreparedMessage(activeChatId, prepared)
+          sentMessageId = encrypted.messageId
+          void cacheSallamE2EEMessage(sendSession?.userId || '', activeChatId, encrypted.messageId, safeText).catch((error) => {
+            console.warn('SALLAM encrypted message was sent but could not be cached locally:', error)
+          })
+          const existingEcho = get().messages[activeChatId]?.find((message) => message.id === encrypted.messageId)
+          const confirmedMessage: Message = {
+            ...optimisticMessage,
+            ...(existingEcho || {}),
+            id: encrypted.messageId,
+            text: safeText,
+            isEncrypted: true,
+            ts: existingEcho?.ts ?? optimisticTs,
+            deliveryStatus: existingEcho?.deliveryStatus ?? 'SENT',
+            read: existingEcho?.read ?? false,
+          }
+          set((state) => ({
+            messages: {
+              ...state.messages,
+              [activeChatId]: (state.messages[activeChatId] || [])
+                .filter((message) => message.id !== optimisticId && message.id !== encrypted.messageId)
+                .concat(confirmedMessage)
+                .sort((a, b) => a.ts.getTime() - b.ts.getTime()),
+            },
+            chats: state.chats.map((chat) => chat.id === activeChatId
+              ? { ...chat, lastMessage: messageToPreview(confirmedMessage), lastMessageTs: confirmedMessage.ts }
+              : chat),
+          }))
+          const isEncryptedConversation = get().chats.find((chat) => chat.id === activeChatId)?.encryptionMode === 'E2EE'
+      if (sendSession?.userId && !isEncryptedConversation) {
+        writeSallamMessagesCache(sendSession.userId, activeChatId, get().messages[activeChatId] || [])
+      }
+          return
+        }
         if (imageFile) {
           const uploaded = await uploadSallamFile(imageFile, onUploadProgress)
           stagedUploadId = uploaded.uploadId
@@ -1585,7 +1717,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
               .sort((a, b) => a.ts.getTime() - b.ts.getTime()),
           },
         }))
-        if (sendSession?.userId) writeSallamMessagesCache(sendSession.userId, activeChatId, get().messages[activeChatId] || [])
+        const isEncryptedConversation = get().chats.find((chat) => chat.id === activeChatId)?.encryptionMode === 'E2EE'
+      if (sendSession?.userId && !isEncryptedConversation) {
+        writeSallamMessagesCache(sendSession.userId, activeChatId, get().messages[activeChatId] || [])
+      }
         // The committed message and receipts are returned by POST; realtime events
         // update peer devices without a follow-up history/sync request.
       } catch (error) {

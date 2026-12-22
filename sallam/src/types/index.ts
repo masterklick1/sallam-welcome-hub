@@ -38,6 +38,7 @@ export interface Message {
   deliveryStatus?: 'SENT' | 'DELIVERED' | 'READ'
   edited?: boolean
   deleted?: boolean
+  isEncrypted?: boolean
   expiresAt?: Date | null
   // Reply
   replyTo?: {
@@ -88,6 +89,8 @@ export interface Chat {
   peerId?: string
   presenceHidden?: boolean
   blockedByMe?: boolean
+  encryptionMode?: 'PLAINTEXT' | 'E2EE'
+  e2eeAcceptedByMe?: boolean
 }
 
 // ─── Group ────────────────────────────────────────────────────────

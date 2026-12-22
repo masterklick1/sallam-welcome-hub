@@ -35,6 +35,7 @@ export type SallamMessage = {
   senderId: string;
   kind: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE' | 'FILE';
   text?: string | null;
+  encryptionVersion?: number | null;
   createdAt: string;
   editedAt?: string | null;
   deletedAt?: string | null;
@@ -83,7 +84,7 @@ export type SallamConversation = {
   encryptionMode?: 'PLAINTEXT' | 'E2EE';
   e2eeAcceptedByMe?: boolean;
   members: SallamUser[];
-  lastMessage: Pick<SallamMessage, 'id' | 'senderId' | 'kind' | 'text' | 'createdAt'> | null;
+  lastMessage: Pick<SallamMessage, 'id' | 'senderId' | 'kind' | 'text' | 'encryptionVersion' | 'createdAt'> | null;
 };
 
 function installationId(): string {
@@ -94,6 +95,10 @@ function installationId(): string {
     localStorage.setItem(key, value);
   }
   return value;
+}
+
+export function getSallamInstallationId(): string {
+  return installationId();
 }
 
 export class SallamApiError extends Error {

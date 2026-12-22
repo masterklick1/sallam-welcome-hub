@@ -306,6 +306,7 @@ describe("E2EERelayService encrypted envelopes", () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
     const findMany = vi.fn().mockResolvedValue([{
       id: "00000000-0000-4000-8000-0000000000e1",
+      messageId: "00000000-0000-4000-8000-0000000000e2",
       conversationId: CHAT, senderUserId: USER, senderDeviceId: DEVICE,
       protocolVersion: 1, senderProtocolDeviceId: 3, ciphertext: new Uint8Array(32).fill(4), createdAt: new Date(),
     }]);
@@ -317,7 +318,7 @@ describe("E2EERelayService encrypted envelopes", () => {
 
     expect(pending).toHaveLength(1);
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { recipientDeviceId: PEER_DEVICE, acknowledgedAt: null, expiresAt: { gt: expect.any(Date) } },
+      where: { recipientDeviceId: PEER_DEVICE, acknowledgedAt: null, expiresAt: { gt: expect.any(Date) }, messageId: { not: null } },
       take: 100,
     }));
     expect(updateMany).toHaveBeenLastCalledWith(expect.objectContaining({

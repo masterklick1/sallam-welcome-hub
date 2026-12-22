@@ -22,7 +22,7 @@ export function mapSallamConversationToChat(
     : undefined
   const lastMessage = conversation.lastMessage
   const preview = lastMessage
-    ? (lastMessage.text?.trim() || messageKindLabel(lastMessage.kind))
+    ? (lastMessage.encryptionVersion ? t('msg.encrypted') : (lastMessage.text?.trim() || messageKindLabel(lastMessage.kind)))
     : undefined
 
   return {
@@ -36,6 +36,8 @@ export function mapSallamConversationToChat(
     online: peer?.online ?? false,
     presenceHidden: peer?.presenceHidden ?? false,
     blockedByMe: peer?.blockedByMe ?? false,
+    encryptionMode: conversation.encryptionMode ?? 'PLAINTEXT',
+    e2eeAcceptedByMe: conversation.e2eeAcceptedByMe ?? false,
     typing: peer?.typing ?? false,
     ...(peer?.lastSeenAt ? { lastSeenAt: peer.lastSeenAt } : {}),
     description: peer?.bio || undefined,
@@ -75,7 +77,8 @@ export function mapSallamMessageToMessage(message: SallamMessage, currentUserId:
     chatId: message.conversationId,
     senderId: isOwnMessage ? 'usr_me' : message.senderId,
     senderName: isOwnMessage ? t('common.you') : (message.sender?.displayName || message.sender?.username || t('common.user')),
-    text: message.deletedAt ? t('msg.deleted') : (message.text?.trim() || (message.attachments?.length ? '' : (message.kind === 'TEXT' ? '' : messageKindLabel(message.kind)))),
+    text: message.deletedAt ? t('msg.deleted') : (message.encryptionVersion ? t('msg.encrypted') : (message.text?.trim() || (message.attachments?.length ? '' : (message.kind === 'TEXT' ? '' : messageKindLabel(message.kind))))),
+    isEncrypted: message.encryptionVersion != null,
     edited: !!message.editedAt,
     deleted: !!message.deletedAt,
     attachments: message.deletedAt ? undefined : message.attachments?.map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
