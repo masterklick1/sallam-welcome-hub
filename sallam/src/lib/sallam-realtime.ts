@@ -235,6 +235,22 @@ async function connect(currentGeneration: number): Promise<void> {
       clearHeartbeat()
       pingTimer = window.setInterval(probeSocket, PING_INTERVAL_MS)
       notifyConnectionChange(true)
+      // WebSocket delivery is best-effort while disconnected. Immediately drain
+      // persisted envelopes after every successful (re)connection.
+      void getSallamE2EEClient()
+        .then((client) => client.receivePending())
+        .then((pending) => {
+          for (const message of pending) {
+            useChatStore.getState().applyDecryptedSallamE2EEMessage({
+              conversationId: message.conversationId,
+              messageId: message.messageId,
+              senderUserId: message.senderUserId,
+              createdAt: message.createdAt,
+              plaintext: message.plaintext,
+            })
+          }
+        })
+        .catch((error) => console.warn('SALLAM pending encrypted messages could not be restored after realtime reconnect:', error))
     }
     nextSocket.onmessage = (event) => {
       if (currentGeneration !== generation || typeof event.data !== 'string') return
