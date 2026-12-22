@@ -5,6 +5,52 @@ import { indexedDbStore } from '@open-e2ee/signal-protocol-sdk/local/store/web'
 import { webSqliteStore } from '@open-e2ee/signal-protocol-sdk/local/store/web-sqlite'
 
 let active: { userId: string; promise: Promise<SallamE2EEClient> } | null = null
+let releaseProtocolLock: (() => void) | null = null
+let protocolLockTask: Promise<void> | null = null
+
+async function acquireProtocolTabLock(userId: string): Promise<void> {
+  if (typeof navigator === 'undefined' || !('locks' in navigator) || !navigator.locks?.request) {
+    throw new Error('Encrypted messaging requires a browser with tab coordination. Update your browser before enabling E2EE.')
+  }
+
+  let resolveAcquired!: () => void
+  let rejectAcquired!: (error: Error) => void
+  let release!: () => void
+  const acquired = new Promise<void>((resolve, reject) => {
+    resolveAcquired = resolve
+    rejectAcquired = reject
+  })
+  const hold = new Promise<void>((resolve) => { release = resolve })
+  const task = navigator.locks.request(
+    `sallam-e2ee-protocol-store:${userId}`,
+    { mode: 'exclusive', ifAvailable: true },
+    async (lock) => {
+      if (!lock) {
+        rejectAcquired(new Error('SALLAM encryption is already active in another tab. Close the other SALLAM tab and retry.'))
+        return
+      }
+      releaseProtocolLock = release
+      resolveAcquired()
+      await hold
+    },
+  )
+  protocolLockTask = task
+  try {
+    await acquired
+  } catch (error) {
+    await task.catch(() => undefined)
+    protocolLockTask = null
+    throw error
+  }
+}
+
+async function releaseProtocolTabLock(): Promise<void> {
+  const release = releaseProtocolLock
+  releaseProtocolLock = null
+  release?.()
+  await protocolLockTask?.catch(() => undefined)
+  protocolLockTask = null
+}
 
 const INDEXED_DB_OWNER_KEY = 'sallam-e2ee-indexeddb-owner'
 const STORAGE_MODE_PREFIX = 'sallam-e2ee-storage-mode:'
@@ -89,9 +135,13 @@ export async function getSallamE2EEClient(): Promise<SallamE2EEClient> {
     getAccessToken: () => readSallamSession()?.accessToken ?? '',
     fetcher: authenticatedFetch,
   })
-  const promise = createAccountStorage(session.userId).then((storage) =>
-    SallamE2EEClient.create({ userId: session.userId, api, storage }),
-  )
+  await acquireProtocolTabLock(session.userId)
+  const promise = createAccountStorage(session.userId)
+    .then((storage) => SallamE2EEClient.create({ userId: session.userId, api, storage }))
+    .catch(async (error) => {
+      await releaseProtocolTabLock()
+      throw error
+    })
   active = { userId: session.userId, promise }
 
   try {
@@ -107,4 +157,5 @@ export async function closeSallamE2EEClient(): Promise<void> {
   const previous = active
   active = null
   if (previous) await previous.promise.then((client) => client.stop()).catch(() => undefined)
+  await releaseProtocolTabLock()
 }
