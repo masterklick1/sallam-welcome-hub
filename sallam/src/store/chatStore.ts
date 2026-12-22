@@ -1609,9 +1609,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
         let attachment: Awaited<ReturnType<typeof attachSallamFile>> | null = null
         const activeSallamChat = get().chats.find((chat) => chat.id === activeChatId)
         if (activeSallamChat?.encryptionMode === 'E2EE') {
-          if (imageFile) throw new Error('Encrypted chats currently support text messages only.')
+          if (imageFile || stickerId) throw new Error('Encrypted chats currently support text messages only.')
           const client = await getSallamE2EEClient()
           const prepared = await client.prepareEncryptedMessage(activeChatId, safeText, clientMessageId)
+          if (!prepared.envelopes.length) throw new Error('No active recipient devices are ready for encrypted messaging.')
           const encrypted = await client.submitPreparedMessage(activeChatId, prepared)
           sentMessageId = encrypted.messageId
           void cacheSallamE2EEMessage(sendSession?.userId || '', activeChatId, encrypted.messageId, safeText).catch((error) => {
