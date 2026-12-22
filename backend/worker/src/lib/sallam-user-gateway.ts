@@ -35,8 +35,8 @@ type ClientCommand =
   | { type: "typing"; requestId: string; conversationId: string; typing: boolean }
   | { type: "watch_presence"; requestId: string; conversationId: string };
 
-/** One database round trip per call; `close` releases the connection. */
-export type GatewayDatabase = { query: RawQuery; close: () => Promise<void>; loadMessage?: (userId: string, sessionId: string, messageId: string, conversationId: string) => Promise<Record<string, unknown> | null> };
+/** Database client retained for the lifetime of this Durable Object instance. */
+export type GatewayDatabase = { query: RawQuery; loadMessage?: (userId: string, sessionId: string, messageId: string, conversationId: string) => Promise<Record<string, unknown> | null> };
 export type GatewayDatabaseFactory = (env: GatewayEnv) => Promise<GatewayDatabase>;
 
 // A sender/recipient snapshot confirmed by the database for this session and
@@ -62,7 +62,6 @@ const defaultDatabaseFactory: GatewayDatabaseFactory = async (env) => {
   const prisma = createDatabase(env);
   return {
     query: (sql, params) => prisma.$queryRawUnsafe(sql, ...params) as Promise<Array<Record<string, unknown>>>,
-    close: () => prisma.$disconnect().catch(() => undefined),
     loadMessage: (userId, sessionId, messageId, conversationId) =>
       (new ChatService(prisma, userId, sessionId) as unknown as {
         loadFullMessage(id: string, conversationId: string): Promise<Record<string, unknown> | null>;
