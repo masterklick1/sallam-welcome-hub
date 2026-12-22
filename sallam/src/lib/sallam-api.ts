@@ -35,6 +35,7 @@ export type SallamMessage = {
   senderId: string;
   kind: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE' | 'FILE';
   text?: string | null;
+  encryptionVersion?: number | null;
   createdAt: string;
   editedAt?: string | null;
   deletedAt?: string | null;
@@ -94,6 +95,10 @@ function installationId(): string {
     localStorage.setItem(key, value);
   }
   return value;
+}
+
+export function getSallamInstallationId(): string {
+  return installationId();
 }
 
 export class SallamApiError extends Error {
