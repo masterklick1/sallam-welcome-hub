@@ -265,7 +265,7 @@ export class E2EERelayService {
     const devices = await this.db.device.findMany({
       where: {
         userId: { in: memberIds },
-        id: requestedDeviceIds ? { in: requestedDeviceIds } : { not: deviceId },
+        id: requestedDeviceIds ? { in: requestedDeviceIds.filter((id) => id !== deviceId), not: deviceId } : { not: deviceId },
         protocolDeviceId: { not: null },
         sessions: { some: { revokedAt: null, expiresAt: { gt: this.now() } } },
       },
