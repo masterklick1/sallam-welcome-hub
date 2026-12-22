@@ -1119,7 +1119,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const result = await acceptSallamConversationE2EE(conversationId)
     set((state) => ({
       chats: state.chats.map((item) => item.id === conversationId
-        ? { ...item, e2eeAcceptedByMe: true, encryptionMode: result.enabled ? 'E2EE' : (item.encryptionMode ?? 'PLAINTEXT') }
+        ? { ...item, e2eeAcceptedByMe: true, e2eeConsentRequestedBy: undefined, encryptionMode: result.enabled ? 'E2EE' : (item.encryptionMode ?? 'PLAINTEXT') }
         : item),
     }))
     if (result.enabled) void get().loadSallamMessages(conversationId)
