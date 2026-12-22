@@ -1,0 +1,17 @@
+{
+  "name": "sallam-e2ee-protocol-spike",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@open-e2ee/signal-protocol-sdk": "15.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.16.5",
+    "typescript": "5.8.3",
+    "vitest": "4.1.12"
+  }
+}
