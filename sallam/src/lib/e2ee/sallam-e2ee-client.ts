@@ -5,11 +5,13 @@ import {
 } from "@open-e2ee/signal-protocol-sdk";
 import { inMemoryStore } from "@open-e2ee/signal-protocol-sdk/local/store/memory";
 import { indexedDbStore } from "@open-e2ee/signal-protocol-sdk/local/store/web";
+import { webSqliteStore } from "@open-e2ee/signal-protocol-sdk/local/store/web-sqlite";
 
 type ProtocolClient = Awaited<ReturnType<typeof createSignalProtocolClient>>;
 type StorageAdapter =
   | ReturnType<typeof inMemoryStore>
-  | Awaited<ReturnType<typeof indexedDbStore>>;
+  | Awaited<ReturnType<typeof indexedDbStore>>
+  | Awaited<ReturnType<typeof webSqliteStore>>;
 
 export type RelayDeviceBundle = {
   userId: string;
