@@ -406,7 +406,7 @@ model E2EEEnvelope {
   senderDevice      Device @relation("E2EEEnvelopeSenderDevice", fields: [senderUserId, senderDeviceId], references: [userId, id], onDelete: Cascade)
   recipientDevice   Device @relation("E2EEEnvelopeRecipientDevice", fields: [recipientUserId, recipientDeviceId], references: [userId, id], onDelete: Cascade)
 
-  @@unique([senderDeviceId, clientEnvelopeId, recipientDeviceId])
+  @@unique([senderDeviceId, conversationId, clientEnvelopeId, recipientDeviceId])
   @@index([recipientDeviceId, acknowledgedAt, createdAt])
   @@index([conversationId, createdAt])
 }
