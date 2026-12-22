@@ -84,7 +84,7 @@ export type SallamConversation = {
   encryptionMode?: 'PLAINTEXT' | 'E2EE';
   e2eeAcceptedByMe?: boolean;
   members: SallamUser[];
-  lastMessage: Pick<SallamMessage, 'id' | 'senderId' | 'kind' | 'text' | 'createdAt'> | null;
+  lastMessage: Pick<SallamMessage, 'id' | 'senderId' | 'kind' | 'text' | 'encryptionVersion' | 'createdAt'> | null;
 };
 
 function installationId(): string {
