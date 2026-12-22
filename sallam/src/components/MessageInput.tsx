@@ -158,7 +158,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
     messages, activeChatId, chats,
   } = useChatStore()
   const t = useT()
-  const isE2EEChat = !!chats.find((chat) => chat.id === activeChatId)?.encryptionMode === 'E2EE'
+  const isE2EEChat = chats.find((chat) => chat.id === activeChatId)?.encryptionMode === 'E2EE'
 
   // ── Voice messages ───────────────────────────────────────
   // Hold the microphone to record and release to send; slide left to cancel.
