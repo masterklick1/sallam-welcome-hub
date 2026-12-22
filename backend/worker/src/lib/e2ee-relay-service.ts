@@ -459,7 +459,7 @@ export class E2EERelayService {
         },
         select: { id: true },
       })).id;
-      await tx.e2EEEnvelope.createMany({
+      const inserted = await tx.e2EEEnvelope.createMany({
         data: parsed.map((item) => {
           const recipient = recipients.find((device) => device.id === item.recipientDeviceId)!;
           return {
@@ -478,7 +478,7 @@ export class E2EERelayService {
         }),
         skipDuplicates: true,
       });
-      return { id: messageId };
+      return { id: messageId, inserted: inserted.count };
     });
     const stored = await this.db.e2EEEnvelope.findMany({
       where: {
@@ -498,7 +498,7 @@ export class E2EERelayService {
     return {
       messageId: message.id,
       accepted: stored.length,
-      inserted: stored.length,
+      inserted: message.inserted,
       envelopes: stored.map((envelope) => ({
         ...envelope,
         ciphertext: encodeBase64(envelope.ciphertext),
