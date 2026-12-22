@@ -8,7 +8,7 @@ on:
       - "prisma/**"
       - ".github/workflows/sallam-backend-check.yml"
   push:
-    branches: [backend/foundation]
+    branches: [backend/foundation, perf/e2ee-relay-first-delivery]
     paths:
       - "backend/worker/**"
       - "prisma/**"
