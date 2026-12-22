@@ -35,6 +35,8 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
     reactSallamMessage,
     hideSallamMessageForMe,
     enableSallamConversationE2EE,
+    disableSallamConversationE2EE,
+    declineSallamConversationE2EE,
   } = useChatStore()
   const t = useT()
   const hiddenState = useHiddenChatsState()
@@ -355,6 +357,43 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
         </button>
       </header>
 
+      {isSallamChat && !chat?.isGroup && chat?.e2eeConsentRequestedBy && chat.encryptionMode !== 'E2EE' && (
+        <div className="mx-3 mt-2 flex flex-wrap items-center gap-2 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-3 text-sm">
+          <Lock size={16} className="shrink-0 text-emerald-600" />
+          <span className="min-w-0 flex-1 text-gray-800 dark:text-gray-100">{t('chat.e2ee.consentRequested')}</span>
+          <button
+            disabled={e2eeBusy}
+            onClick={() => {
+              if (!chat?.id) return
+              setE2eeBusy(true)
+              setE2eeFeedback('')
+              void enableSallamConversationE2EE(chat.id).then((result) => {
+                setE2eeFeedback(result.enabled
+                  ? t('chat.e2ee.enabled')
+                  : result.missingDeviceCount > 0
+                    ? t('chat.e2ee.devices')
+                    : t('chat.e2ee.waiting'))
+              }).catch((error) => {
+                console.warn('Could not accept SALLAM E2EE request:', error)
+                setE2eeFeedback(error instanceof Error ? error.message : t('chat.e2ee.failed'))
+              }).finally(() => setE2eeBusy(false))
+            }}
+            className="rounded-xl bg-emerald-600 px-3 py-2 font-semibold text-white disabled:opacity-50"
+          >{e2eeBusy ? t('common.loading') : t('chat.e2ee.accept')}</button>
+          <button
+            disabled={e2eeBusy}
+            onClick={() => {
+              if (!chat?.id) return
+              setE2eeBusy(true)
+              void declineSallamConversationE2EE(chat.id).then(() => setE2eeFeedback(t('chat.e2ee.declined')))
+                .catch((error) => setE2eeFeedback(error instanceof Error ? error.message : t('chat.e2ee.failed')))
+                .finally(() => setE2eeBusy(false))
+            }}
+            className="rounded-xl px-3 py-2 font-medium text-gray-600 hover:bg-black/5 dark:text-gray-300 dark:hover:bg-white/10 disabled:opacity-50"
+          >{t('chat.e2ee.decline')}</button>
+        </div>
+      )}
+
       {chatMenuOpen && (
         <div className="absolute right-3 top-[68px] z-40 min-w-[240px] rounded-2xl border border-white/15 bg-white/95 p-2 shadow-2xl backdrop-blur-xl dark:bg-surface-dark/95">
           {isSallamChat && !chat?.isGroup && <>
@@ -363,6 +402,27 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
                 <Lock size={15} className={chat?.encryptionMode === 'E2EE' ? 'text-emerald-500' : 'text-gray-500'} />
                 {chat?.encryptionMode === 'E2EE' ? t('chat.e2ee.enabled') : (chat?.e2eeAcceptedByMe ? t('chat.e2ee.waiting') : t('chat.e2ee.enable'))}
               </div>
+              {chat?.encryptionMode === 'E2EE' && (
+                <button
+                  disabled={e2eeBusy}
+                  onClick={() => {
+                    if (!chat?.id) return
+                    const confirmed = window.confirm(t('chat.e2ee.disableConfirm'))
+                    if (!confirmed) return
+                    setE2eeBusy(true)
+                    setE2eeFeedback('')
+                    void disableSallamConversationE2EE(chat.id).then(() => {
+                      setE2eeFeedback(t('chat.e2ee.disable'))
+                    }).catch((error) => {
+                      console.warn('Could not disable SALLAM E2EE:', error)
+                      setE2eeFeedback(error instanceof Error ? error.message : t('chat.e2ee.disableFailed'))
+                    }).finally(() => setE2eeBusy(false))
+                  }}
+                  className="mt-2 block w-full rounded-xl bg-amber-500/10 px-3 py-2 text-left text-sm font-medium text-amber-700 hover:bg-amber-500/15 disabled:opacity-50 dark:text-amber-300"
+                >
+                  {e2eeBusy ? t('common.loading') : t('chat.e2ee.disable')}
+                </button>
+              )}
               {chat?.encryptionMode !== 'E2EE' && (
                 <button
                   disabled={e2eeBusy}

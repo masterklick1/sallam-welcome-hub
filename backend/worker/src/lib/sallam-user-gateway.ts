@@ -25,6 +25,8 @@ type RealtimeEvent =
   | { event: "presence"; userId: string; online: boolean; lastSeenAt: string | null; hidden?: boolean }
   // A chat setting changed (how long new messages live).
   | { event: "conversation_updated"; conversationId: string; disappearAfterSeconds?: number | null; encryptionMode?: "PLAINTEXT" | "E2EE" }
+  | { event: "e2ee_consent_requested"; conversationId: string; requesterUserId: string }
+  | { event: "e2ee_consent_declined"; conversationId: string; userId: string }
   | { event: "e2ee_envelope"; id: string; envelopeId: string; messageId: string; conversationId: string; senderUserId: string; senderDeviceId: string; senderProtocolDeviceId: number; targetDeviceId: string; protocolVersion: number; ciphertext: string; createdAt: string };
 
 type ClientCommand =
@@ -49,7 +51,7 @@ const PRIVACY_CONTACTS_KEY = "privacy-contacts";
 const HIDDEN_PRESENCE = { online: false, lastSeenAt: null, hidden: true } as const;
 const ACCESS_TTL_MS = 10 * 60_000;
 const ID_PATTERN = /^[a-zA-Z0-9._:-]{8,128}$/;
-const EVENTS = ["message_created", "message_updated", "receipts_updated", "conversation_read", "message_failed", "typing", "presence", "conversation_updated", "e2ee_envelope"];
+const EVENTS = ["message_created", "message_updated", "receipts_updated", "conversation_read", "message_failed", "typing", "presence", "conversation_updated", "e2ee_consent_requested", "e2ee_consent_declined", "e2ee_envelope"];
 // A watcher asks again every minute while the chat is open; after this it is forgotten.
 const WATCH_TTL_MS = 150_000;
 const WATCHER_PREFIX = "watcher:";

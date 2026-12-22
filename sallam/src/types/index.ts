@@ -91,6 +91,7 @@ export interface Chat {
   blockedByMe?: boolean
   encryptionMode?: 'PLAINTEXT' | 'E2EE'
   e2eeAcceptedByMe?: boolean
+  e2eeConsentRequestedBy?: string
 }
 
 // ─── Group ────────────────────────────────────────────────────────

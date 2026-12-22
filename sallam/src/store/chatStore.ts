@@ -4,7 +4,7 @@ import type { Chat, Message, Reaction, StickerPack } from '@/types'
 import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createImageDrafty, uploadFile, getFileUrl } from '@/lib/tinode-client'
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
 import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
-import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, attachSallamFile, discardSallamUpload, acceptSallamConversationE2EE } from '@/lib/sallam-api'
+import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, attachSallamFile, discardSallamUpload, acceptSallamConversationE2EE, disableSallamConversationE2EE, declineSallamConversationE2EE } from '@/lib/sallam-api'
 import type { SallamMessage, SallamE2EEAcceptance, TranslationLanguage } from '@/lib/sallam-api'
 import { mapSallamConversationToChat, mapSallamMessageToMessage, mapSallamReactions } from '@/lib/sallam-chat-adapter'
 import { markSallamConversationReadRealtime, sendSallamMessageRealtime } from '@/lib/sallam-realtime'
@@ -469,6 +469,8 @@ interface ChatState {
   initFromSallam: () => Promise<void>
   loadSallamMessages: (conversationId: string) => Promise<void>
   enableSallamConversationE2EE: (conversationId: string) => Promise<SallamE2EEAcceptance>
+  disableSallamConversationE2EE: (conversationId: string) => Promise<void>
+  declineSallamConversationE2EE: (conversationId: string) => Promise<void>
   applyDecryptedSallamE2EEMessage: (payload: { conversationId: string; messageId: string; senderUserId: string; createdAt: string; plaintext: string }) => void
   appendIncomingSallamMessage: (message: SallamMessage) => void
   applySallamReceiptUpdates: (conversationId: string, updates: Array<{ messageId: string; senderId: string; receipts: Array<{ userId: string; status: 'SENT' | 'DELIVERED' | 'READ' }> }>) => void
@@ -1117,11 +1119,30 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const result = await acceptSallamConversationE2EE(conversationId)
     set((state) => ({
       chats: state.chats.map((item) => item.id === conversationId
-        ? { ...item, e2eeAcceptedByMe: true, encryptionMode: result.enabled ? 'E2EE' : (item.encryptionMode ?? 'PLAINTEXT') }
+        ? { ...item, e2eeAcceptedByMe: true, e2eeConsentRequestedBy: undefined, encryptionMode: result.enabled ? 'E2EE' : (item.encryptionMode ?? 'PLAINTEXT') }
         : item),
     }))
     if (result.enabled) void get().loadSallamMessages(conversationId)
     return result
+  },
+
+  disableSallamConversationE2EE: async (conversationId) => {
+    await disableSallamConversationE2EE(conversationId)
+    set((state) => ({
+      chats: state.chats.map((item) => item.id === conversationId
+        ? { ...item, encryptionMode: 'PLAINTEXT', e2eeAcceptedByMe: false, e2eeConsentRequestedBy: undefined }
+        : item),
+    }))
+    if (get().activeChatId === conversationId) void get().loadSallamMessages(conversationId)
+  },
+
+  declineSallamConversationE2EE: async (conversationId) => {
+    await declineSallamConversationE2EE(conversationId)
+    set((state) => ({
+      chats: state.chats.map((item) => item.id === conversationId
+        ? { ...item, e2eeConsentRequestedBy: undefined }
+        : item),
+    }))
   },
 
   loadSallamMessages: async (conversationId) => {
@@ -1176,7 +1197,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (nextCursor) writeSallamSyncCursor(session.userId, conversationId, nextCursor)
 
       let decryptedE2EEMessages = new Map<string, string>()
-      if (get().chats.find((chat) => chat.id === conversationId)?.encryptionMode === 'E2EE') {
+      // A chat may return to PLAINTEXT while its earlier messages remain encrypted.
+      // Keep decrypting those historical envelopes after the mode switch.
+      if (get().chats.find((chat) => chat.id === conversationId)?.encryptionMode === 'E2EE' || incoming.some((message) => message.encryptionVersion != null)) {
         try {
           decryptedE2EEMessages = await readSallamE2EEMessageCache(session.userId, conversationId)
           const client = await getSallamE2EEClient()

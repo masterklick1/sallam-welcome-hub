@@ -18,6 +18,8 @@ type RealtimeFrame =
   | { event: 'typing'; conversationId: string; userId: string; typing: boolean }
   | { event: 'presence'; userId: string; online: boolean; lastSeenAt: string | null; presenceHidden?: boolean }
   | { event: 'conversation_updated'; conversationId: string; encryptionMode?: 'PLAINTEXT' | 'E2EE'; disappearAfterSeconds?: number | null }
+  | { event: 'e2ee_consent_requested'; conversationId: string; requesterUserId: string }
+  | { event: 'e2ee_consent_declined'; conversationId: string; userId: string }
   | { event: 'e2ee_envelope'; id: string; messageId: string; conversationId: string; senderUserId: string; senderDeviceId: string; senderProtocolDeviceId: number; protocolVersion: 1; ciphertext: string; createdAt: string; targetDeviceId?: string }
 
 let socket: WebSocket | null = null
@@ -267,15 +269,41 @@ async function connect(currentGeneration: number): Promise<void> {
         return
       }
       if (frame.event === 'conversation_updated') {
-        if (frame.encryptionMode === 'E2EE' && typeof frame.conversationId === 'string') {
+        if (typeof frame.conversationId === 'string' && (frame.encryptionMode === 'E2EE' || frame.encryptionMode === 'PLAINTEXT')) {
           useChatStore.setState((current) => ({
             chats: current.chats.map((chat) => chat.id === frame.conversationId
-              ? { ...chat, encryptionMode: 'E2EE' }
+              ? {
+                  ...chat,
+                  encryptionMode: frame.encryptionMode,
+                  ...(frame.encryptionMode === 'PLAINTEXT'
+                    ? { e2eeAcceptedByMe: false, e2eeConsentRequestedBy: undefined }
+                    : {}),
+                }
               : chat),
           }))
           if (useChatStore.getState().activeChatId === frame.conversationId) {
             void useChatStore.getState().loadSallamMessages(frame.conversationId)
           }
+        }
+        return
+      }
+      if (frame.event === 'e2ee_consent_requested') {
+        if (typeof frame.conversationId === 'string' && frame.requesterUserId !== session.userId) {
+          useChatStore.setState((current) => ({
+            chats: current.chats.map((chat) => chat.id === frame.conversationId
+              ? { ...chat, e2eeConsentRequestedBy: frame.requesterUserId }
+              : chat),
+          }))
+        }
+        return
+      }
+      if (frame.event === 'e2ee_consent_declined') {
+        if (typeof frame.conversationId === 'string') {
+          useChatStore.setState((current) => ({
+            chats: current.chats.map((chat) => chat.id === frame.conversationId
+              ? { ...chat, e2eeConsentRequestedBy: undefined }
+              : chat),
+          }))
         }
         return
       }

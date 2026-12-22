@@ -312,8 +312,25 @@ export class SallamE2EEClient {
           ...publicBundle,
           registrationId: bundle.registrationId,
           deviceId: bundle.protocolDeviceId,
-          ...(bundle.ecOneTimePreKey ? { ecOneTimePreKey: bundle.ecOneTimePreKey } : {}),
-          ...(bundle.kemOneTimePreKey ? { kemOneTimePreKey: bundle.kemOneTimePreKey } : {}),
+          ...(bundle.ecOneTimePreKey ? {
+            ecOneTimePreKey: {
+              keyId: bundle.ecOneTimePreKey.keyId,
+              publicKey: typeof bundle.ecOneTimePreKey.publicKey === "string"
+                ? base64ToBytes(bundle.ecOneTimePreKey.publicKey)
+                : bundle.ecOneTimePreKey.publicKey,
+            },
+          } : {}),
+          ...(bundle.kemOneTimePreKey ? {
+            kemOneTimePreKey: {
+              keyId: bundle.kemOneTimePreKey.keyId,
+              publicKey: typeof bundle.kemOneTimePreKey.publicKey === "string"
+                ? base64ToBytes(bundle.kemOneTimePreKey.publicKey)
+                : bundle.kemOneTimePreKey.publicKey,
+              signature: typeof bundle.kemOneTimePreKey.signature === "string"
+                ? base64ToBytes(bundle.kemOneTimePreKey.signature)
+                : bundle.kemOneTimePreKey.signature,
+            },
+          } : {}),
         };
         const address = ProtocolAddress.create(bundle.userId, bundle.protocolDeviceId);
         await this.protocol.establishSession(address, preKeyBundle as Parameters<ProtocolClient["establishSession"]>[1]);

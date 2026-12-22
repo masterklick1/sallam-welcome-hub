@@ -426,3 +426,65 @@ describe("E2EERelayService conversation encryption consent", () => {
     });
   });
 });
+
+
+describe("E2EERelayService encryption controls", () => {
+  it("allows a conversation member to disable E2EE and resets consent for both members", async () => {
+    const conversationUpdate = vi.fn().mockResolvedValue({ count: 1 });
+    const memberUpdate = vi.fn().mockResolvedValue({ count: 2 });
+    const service = new E2EERelayService({
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        $queryRawUnsafe: vi.fn().mockResolvedValue([]),
+        conversation: {
+          findFirst: vi.fn().mockResolvedValue({
+            type: "DIRECT",
+            members: [{ userId: USER }, { userId: PEER }],
+          }),
+          updateMany: conversationUpdate,
+        },
+        conversationMember: { updateMany: memberUpdate },
+      })),
+    } as never);
+
+    await expect(service.disableConversationE2EE(USER, CHAT)).resolves.toEqual({
+      success: true,
+      conversationId: CHAT,
+      memberIds: [USER, PEER],
+    });
+    expect(conversationUpdate).toHaveBeenCalledWith({
+      where: { id: CHAT },
+      data: { encryptionMode: "PLAINTEXT" },
+    });
+    expect(memberUpdate).toHaveBeenCalledWith({
+      where: { conversationId: CHAT, leftAt: null },
+      data: { e2eeAcceptedAt: null },
+    });
+  });
+
+  it("only lets an active conversation member decline an E2EE request", async () => {
+    const lock = vi.fn().mockResolvedValue([]);
+    const conversationFindFirst = vi.fn().mockResolvedValue({ encryptionMode: "PLAINTEXT" });
+    const memberUpdate = vi.fn().mockResolvedValue({ count: 1 });
+    const service = new E2EERelayService({
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        $queryRawUnsafe: lock,
+        conversation: { findFirst: conversationFindFirst },
+        conversationMember: { updateMany: memberUpdate },
+      })),
+    } as never);
+
+    await expect(service.declineConversationE2EE(PEER, CHAT)).resolves.toEqual({
+      success: true,
+      conversationId: CHAT,
+    });
+    expect(lock).toHaveBeenCalledOnce();
+    expect(conversationFindFirst).toHaveBeenCalledWith({
+      where: { id: CHAT, members: { some: { userId: PEER, leftAt: null } } },
+      select: { encryptionMode: true },
+    });
+    expect(memberUpdate).toHaveBeenCalledWith({
+      where: { conversationId: CHAT, userId: PEER, leftAt: null },
+      data: { e2eeAcceptedAt: null },
+    });
+  });
+});

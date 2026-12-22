@@ -367,7 +367,7 @@ export class E2EERelayService {
       }
       if (conversation.encryptionMode === "E2EE") return { enabled: true, acceptedByAll: true, missingDeviceCount: 0 };
 
-      await tx.conversationMember.updateMany({
+      const acceptance = await tx.conversationMember.updateMany({
         where: { conversationId, userId, leftAt: null, e2eeAcceptedAt: null },
         data: { e2eeAcceptedAt: now },
       });
@@ -377,7 +377,7 @@ export class E2EERelayService {
       });
       const acceptedByAll = members.length === 2 && members.every((member) => member.e2eeAcceptedAt !== null);
       if (!acceptedByAll) {
-        return { enabled: false, acceptedByAll: false, acceptedCount: members.filter((member) => member.e2eeAcceptedAt !== null).length, missingDeviceCount: 0 };
+        return { enabled: false, acceptedByAll: false, acceptedCount: members.filter((member) => member.e2eeAcceptedAt !== null).length, missingDeviceCount: 0, consentRequested: acceptance.count > 0 };
       }
 
       const memberIds = members.map((member) => member.userId);
@@ -398,6 +398,50 @@ export class E2EERelayService {
         data: { encryptionMode: "E2EE" },
       });
       return { enabled: true, acceptedByAll: true, acceptedCount: 2, missingDeviceCount: 0 };
+    });
+  }
+
+  async declineConversationE2EE(userId: string, conversationId: string) {
+    if (!UUID.test(conversationId)) throw new ApiError(422, "VALIDATION_FAILED", "Conversation identifier is invalid.");
+    return this.db.$transaction(async (tx) => {
+      await tx.$queryRawUnsafe('SELECT "id" FROM "Conversation" WHERE "id" = $1::uuid FOR UPDATE', conversationId);
+      const conversation = await tx.conversation.findFirst({
+        where: { id: conversationId, members: { some: { userId, leftAt: null } } },
+        select: { encryptionMode: true },
+      });
+      if (!conversation) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
+      if (conversation.encryptionMode === "E2EE") {
+        throw new ApiError(409, "CONFLICT", "This conversation already has end-to-end encryption enabled.");
+      }
+      await tx.conversationMember.updateMany({
+        where: { conversationId, userId, leftAt: null },
+        data: { e2eeAcceptedAt: null },
+      });
+      return { success: true, conversationId };
+    });
+  }
+
+  async disableConversationE2EE(userId: string, conversationId: string) {
+    if (!UUID.test(conversationId)) throw new ApiError(422, "VALIDATION_FAILED", "Conversation identifier is invalid.");
+    return this.db.$transaction(async (tx) => {
+      await tx.$queryRawUnsafe('SELECT "id" FROM "Conversation" WHERE "id" = $1::uuid FOR UPDATE', conversationId);
+      const conversation = await tx.conversation.findFirst({
+        where: { id: conversationId, members: { some: { userId, leftAt: null } } },
+        select: { type: true, members: { where: { leftAt: null }, select: { userId: true } } },
+      });
+      if (!conversation) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
+      if (conversation.type !== "DIRECT" || conversation.members.length !== 2) {
+        throw new ApiError(409, "CONFLICT", "E2EE is currently available for one-to-one conversations only.");
+      }
+      await tx.conversation.updateMany({
+        where: { id: conversationId },
+        data: { encryptionMode: "PLAINTEXT" },
+      });
+      await tx.conversationMember.updateMany({
+        where: { conversationId, leftAt: null },
+        data: { e2eeAcceptedAt: null },
+      });
+      return { success: true, conversationId, memberIds: conversation.members.map((member) => member.userId) };
     });
   }
 
