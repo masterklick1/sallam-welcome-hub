@@ -27,7 +27,7 @@ type RealtimeEvent =
   | { event: "conversation_updated"; conversationId: string; disappearAfterSeconds: number | null };
 
 type ClientCommand =
-  | { type: "send_message"; requestId: string; conversationId: string; clientMessageId: string; text: string; replyToId?: string; translateFrom?: string; translateTo?: string }
+  | { type: "send_message"; requestId: string; conversationId: string; clientMessageId: string; text: string; ciphertext?: string; encryptionVersion?: number; replyToId?: string; translateFrom?: string; translateTo?: string }
   | { type: "mark_read"; requestId: string; conversationId: string }
   | { type: "typing"; requestId: string; conversationId: string; typing: boolean }
   | { type: "watch_presence"; requestId: string; conversationId: string };
@@ -47,6 +47,13 @@ const PRIVACY_KEY = "privacy";
 const PRIVACY_CONTACTS_KEY = "privacy-contacts";
 const HIDDEN_PRESENCE = { online: false, lastSeenAt: null, hidden: true } as const;
 const ACCESS_TTL_MS = 10 * 60_000;
+function decodeRealtimeCiphertext(value: string): Uint8Array {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  if (bytes.length < 28) throw new Error("Encrypted message payload is invalid.");
+  return bytes;
+}
 const ID_PATTERN = /^[a-zA-Z0-9._:-]{8,128}$/;
 const EVENTS = ["message_created", "message_updated", "receipts_updated", "conversation_read", "message_failed", "typing", "presence", "conversation_updated"];
 // A watcher asks again every minute while the chat is open; after this it is forgotten.
@@ -199,7 +206,7 @@ export class SallamUserGateway {
 
   async webSocketMessage(socket: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     if (raw === "ping") { try { socket.send("pong"); } catch { /* closing */ } return; }
-    if (typeof raw !== "string" || raw.length > 16_384) {
+    if (typeof raw !== "string" || raw.length > 200_000) {
       this.sendError(socket, "", "INVALID_FRAME", "Realtime frame is invalid."); return;
     }
     let command: ClientCommand;
@@ -217,7 +224,9 @@ export class SallamUserGateway {
     }
     if (command.type === "send_message" &&
       (typeof command.clientMessageId !== "string" || !ID_PATTERN.test(command.clientMessageId) ||
-        typeof command.text !== "string" || !command.text.trim() || command.text.length > 4000 ||
+        typeof command.text !== "string" || (command.encryptionVersion !== 1 && (!command.text.trim() || command.text.length > 4000)) ||
+        (command.encryptionVersion === 1 && (typeof command.ciphertext !== "string" || !/^[A-Za-z0-9_-]{40,140000}$/.test(command.ciphertext) || command.text.length !== 0 || command.translateTo || command.translateFrom)) ||
+        (command.encryptionVersion !== undefined && command.encryptionVersion !== 1) ||
         (command.replyToId !== undefined && !isUuid(command.replyToId)) ||
         (command.translateTo !== undefined && (!isTranslationLanguage(command.translateTo) || !isTranslationLanguage(command.translateFrom))))) {
       this.sendError(socket, command.requestId, "VALIDATION_FAILED", "Text message details are invalid."); return;
@@ -255,11 +264,13 @@ export class SallamUserGateway {
     open: () => Promise<GatewayDatabase>, timing: Record<string, number | string>,
   ): Promise<void> {
     const { conversationId, clientMessageId } = command;
+    const encrypted = command.encryptionVersion === 1;
+    const ciphertext = encrypted ? decodeRealtimeCiphertext(command.ciphertext!) : null;
     const originalText = command.text.trim();
     let text = originalText;
     let translatedFrom: string | null = null;
     let translatedTo: string | null = null;
-    if (command.translateTo && isTranslationLanguage(command.translateFrom) && isTranslationLanguage(command.translateTo)) {
+    if (!encrypted && command.translateTo && isTranslationLanguage(command.translateFrom) && isTranslationLanguage(command.translateTo)) {
       try {
         text = await translateText(this.env.AI, originalText, command.translateFrom, command.translateTo);
         translatedFrom = command.translateFrom;
@@ -277,7 +288,7 @@ export class SallamUserGateway {
     let lifetime: number | null = null;
     const buildMessage = (sender: RealtimeSender, recipientIds: string[], delivered: string[], replyTo: Record<string, unknown> | null) => ({
       id: messageId, conversationId, senderId: identity.userId, clientMessageId, replyToId,
-      kind: "TEXT", text, originalText: translatedFrom ? originalText : null, translatedFrom, translatedTo, ciphertext: null, encryptionVersion: null, editedAt: null, deletedAt: null,
+      kind: "TEXT", text: encrypted ? null : text, originalText: translatedFrom ? originalText : null, translatedFrom, translatedTo, ciphertext: command.ciphertext ?? null, encryptionVersion: encrypted ? 1 : null, editedAt: null, deletedAt: null,
       expiresAt: expiryOf(lifetime),
       createdAt, updatedAt: createdAt, sender, replyTo, attachments: [],
       receipts: recipientIds.map((userId) => delivered.includes(userId)
@@ -324,7 +335,7 @@ export class SallamUserGateway {
       timing.connectMs = ms(storeStartedAt);
       stored = await persistRealtimeMessage(database.query, {
         sessionId: identity.sessionId, userId: identity.userId, conversationId, messageId,
-        clientMessageId, text, originalText: translatedFrom ? originalText : null, translatedFrom, translatedTo, replyToId, createdAt, deliveredUserIds: relayed ?? [],
+        clientMessageId, text: encrypted ? "" : text, ciphertext, encryptionVersion: encrypted ? 1 : null, originalText: translatedFrom ? originalText : null, translatedFrom, translatedTo, replyToId, createdAt, deliveredUserIds: relayed ?? [],
       });
       timing.storeMs = ms(storeStartedAt);
     } catch (error) {

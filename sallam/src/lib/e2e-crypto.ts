@@ -112,3 +112,14 @@ export async function e2eSafetyFingerprint(publicKey: string, userId: string): P
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(`SALLAM-E2E-v1:${userId}:${publicKey}`)));
   return Array.from(digest.slice(0, 20), (byte) => byte.toString(16).padStart(2, "0").toUpperCase()).join("").match(/.{1,4}/g)!.join(" ");
 }
+
+/** Wire representation: 12-byte IV followed by AES-GCM ciphertext and tag. */
+export function packE2ECiphertext(value: E2ECiphertext): string {
+  if (value.version !== E2E_VERSION) throw new Error("Unsupported E2E encryption version.");
+  const iv = fromBase64Url(value.iv);
+  const data = fromBase64Url(value.data);
+  if (iv.length !== 12 || data.length < 16) throw new Error("Invalid E2E ciphertext.");
+  const bytes = new Uint8Array(iv.length + data.length);
+  bytes.set(iv); bytes.set(data, iv.length);
+  return toBase64Url(bytes);
+}

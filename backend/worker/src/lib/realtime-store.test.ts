@@ -17,7 +17,7 @@ CREATE TABLE "ConversationMember" (id uuid PRIMARY KEY DEFAULT gen_random_uuid()
   "userId" uuid NOT NULL, "leftAt" timestamp(3), "lastReadAt" timestamp(3));
 CREATE TABLE "Message" (id uuid PRIMARY KEY, "conversationId" uuid NOT NULL REFERENCES "Conversation"(id),
   "senderId" uuid NOT NULL, "clientMessageId" varchar(128) NOT NULL, "replyToId" uuid,
-  kind "MessageKind" NOT NULL DEFAULT 'TEXT', text text, "originalText" text, "translatedFrom" varchar(8), "translatedTo" varchar(8), "deletedAt" timestamp(3), "expiresAt" timestamp(3),
+  kind "MessageKind" NOT NULL DEFAULT 'TEXT', text text, "originalText" text, "translatedFrom" varchar(8), "translatedTo" varchar(8), ciphertext bytea, "encryptionVersion" integer, "deletedAt" timestamp(3), "expiresAt" timestamp(3),
   "createdAt" timestamp(3) NOT NULL DEFAULT now(), "updatedAt" timestamp(3) NOT NULL,
   UNIQUE ("senderId", "clientMessageId"));
 CREATE TABLE "MessageReceipt" (id uuid PRIMARY KEY, "messageId" uuid NOT NULL REFERENCES "Message"(id),
@@ -185,6 +185,15 @@ describe("realtime messaging", () => {
     await ctx.send(ALICE, alice, "blocked again");
     expect(bob.frames).toHaveLength(0);
     expect(alice.frames.at(-1)).toMatchObject({ type: "command_error" });
+  });
+
+  it("persists encrypted direct messages as ciphertext without plaintext", async () => {
+    const raw = new Uint8Array(32).fill(7);
+    const payload = btoa(String.fromCharCode(...raw)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+    await ctx.command(ALICE, alice, { type: "send_message", conversationId: CHAT, clientMessageId: "encrypted-msg-001", text: "", ciphertext: payload, encryptionVersion: 1 });
+    const stored = await ctx.rows(`SELECT text, encode(ciphertext, 'base64') AS ciphertext, "encryptionVersion" FROM "Message"`);
+    expect(stored).toEqual([{ text: null, ciphertext: btoa(String.fromCharCode(...raw)), encryptionVersion: 1 }]);
+    expect(bob.frames[0]).toMatchObject({ event: "message_created", message: { text: null, encryptionVersion: 1, ciphertext: payload } });
   });
 
   it("stores a retried message only once", async () => {
