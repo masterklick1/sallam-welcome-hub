@@ -11,7 +11,7 @@ describe("SALLAM E2EE HTTP relay client", () => {
       { success: true, data: [], error: null },
       { success: true, data: { acknowledged: 1 }, error: null },
     ];
-    const fetcher = vi.fn(async () => new Response(JSON.stringify(responses.shift()), {
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify(responses.shift()), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     }));
@@ -53,7 +53,7 @@ describe("SALLAM E2EE HTTP relay client", () => {
   });
 
   it("surfaces relay errors and refuses requests without an access token", async () => {
-    const fetcher = vi.fn(async () => new Response(JSON.stringify({
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({
       success: false,
       data: null,
       error: { code: "CONFLICT", message: "Device slot limit reached." },
