@@ -25,7 +25,7 @@ type RealtimeEvent =
   | { event: "presence"; userId: string; online: boolean; lastSeenAt: string | null; hidden?: boolean }
   // A chat setting changed (how long new messages live).
   | { event: "conversation_updated"; conversationId: string; disappearAfterSeconds: number | null }
-  | { event: "e2ee_envelope"; envelopeId: string; conversationId: string; senderUserId: string; senderDeviceId: string; targetDeviceId: string; protocolVersion: number; ciphertext: string; createdAt: string };
+  | { event: "e2ee_envelope"; envelopeId: string; conversationId: string; senderUserId: string; senderDeviceId: string; senderProtocolDeviceId: number; targetDeviceId: string; protocolVersion: number; ciphertext: string; createdAt: string };
 
 type ClientCommand =
   | { type: "send_message"; requestId: string; conversationId: string; clientMessageId: string; text: string; replyToId?: string; translateFrom?: string; translateTo?: string }
@@ -89,7 +89,7 @@ export class SallamUserGateway {
       if (payload.event === "e2ee_envelope") {
         if (!isUuid(payload.envelopeId) || !isUuid(payload.conversationId) ||
             !isUuid(payload.senderUserId) || !isUuid(payload.senderDeviceId) ||
-            !isUuid(payload.targetDeviceId) || payload.protocolVersion !== 1 ||
+            !isUuid(payload.targetDeviceId) || !Number.isSafeInteger(payload.senderProtocolDeviceId) || payload.senderProtocolDeviceId < 1 || payload.protocolVersion !== 1 ||
             typeof payload.ciphertext !== "string" || payload.ciphertext.length < 24 || payload.ciphertext.length > 22_000 ||
             typeof payload.createdAt !== "string") {
           return new Response("Invalid encrypted envelope event", { status: 400 });
