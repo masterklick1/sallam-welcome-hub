@@ -270,6 +270,8 @@ describe("E2EERelayService encrypted envelopes", () => {
       conversation_type: "DIRECT",
       encryption_mode: "E2EE",
       disappear_after_seconds: null,
+      sender_device_id: DEVICE,
+      sender_is_member: true,
       sender_protocol_device_id: 3,
       blocked: false,
       active_device_id: DEVICE,
