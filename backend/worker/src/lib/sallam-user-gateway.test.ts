@@ -149,6 +149,7 @@ describe("SallamUserGateway encrypted device delivery", () => {
       conversationId: "00000000-0000-4000-8000-0000000000c1",
       senderUserId: "00000000-0000-4000-8000-0000000000a1",
       senderDeviceId: "00000000-0000-4000-8000-0000000000a2",
+      senderProtocolDeviceId: 3,
       targetDeviceId: "00000000-0000-4000-8000-0000000000d1",
       protocolVersion: 1,
       ciphertext: "A".repeat(32),
