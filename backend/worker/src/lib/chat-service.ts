@@ -12,6 +12,15 @@ type RealtimeSender = {
 };
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+const decodeE2ECiphertext = (value: unknown): Uint8Array => {
+  if (typeof value !== "string" || value.length < 32 || value.length > 140000 || !/^[A-Za-z0-9_-]+$/.test(value)) throw new ApiError(422, "VALIDATION_FAILED", "Encrypted message payload is invalid.");
+  const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
+  let binary: string;
+  try { binary = atob(base64 + "=".repeat((4 - base64.length % 4) % 4)); }
+  catch { throw new ApiError(422, "VALIDATION_FAILED", "Encrypted message payload is invalid."); }
+  if (binary.length < 28) throw new ApiError(422, "VALIDATION_FAILED", "Encrypted message payload is too short.");
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+};
 const cleanString = (value: unknown, max: number) =>
   typeof value === "string" ? value.trim().slice(0, max) : "";
 /** Messages whose lifetime ended are never returned, even before they are erased. */
@@ -448,7 +457,11 @@ export class ChatService {
     if (!isRecord(value)) throw new ApiError(422, "VALIDATION_FAILED", "Message details are invalid.");
     const conversationId = cleanString(value.conversationId, 64);
     const clientMessageId = cleanString(value.clientMessageId, 128);
-    const text = typeof value.text === "string" ? value.text.trim() : "";
+    const encrypted = value.encryptionVersion === 1;
+    if (value.encryptionVersion !== undefined && !encrypted) throw new ApiError(422, "VALIDATION_FAILED", "Unsupported encryption version.");
+    const ciphertext = encrypted ? decodeE2ECiphertext(value.ciphertext) : null;
+    if (encrypted && ((typeof value.text === "string" && value.text.length > 0) || value.originalText != null || value.translatedFrom != null || value.translatedTo != null)) throw new ApiError(422, "VALIDATION_FAILED", "Encrypted messages cannot contain plaintext or translation fields.");
+    const text = encrypted ? "" : (typeof value.text === "string" ? value.text.trim() : "");
     const replyToId = cleanString(value.replyToId, 64);
     if (text.length > 4000) throw new ApiError(422, "VALIDATION_FAILED", "Message text must not exceed 4000 characters.");
     if (!conversationId || !clientMessageId || (!text && !["IMAGE", "FILE", "VOICE", "AUDIO"].includes(String(value.kind)))) {
@@ -483,6 +496,7 @@ export class ChatService {
     timing.conversationLookupMs = Math.round((performance.now() - conversationStartedAt) * 10) / 10;
     if (!conversation) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
     const recipientIds = conversation.members.map((member) => member.userId);
+    if (encrypted && (conversation.type !== "DIRECT" || recipientIds.length !== 1)) throw new ApiError(422, "VALIDATION_FAILED", "End-to-end encryption currently supports one-to-one chats only.");
     if (conversation.type === "DIRECT" && recipientIds.length) {
       const blockStartedAt = performance.now();
       const block = await this.db.userBlock.findFirst({
@@ -547,6 +561,7 @@ export class ChatService {
           clientMessageId,
           kind,
           ...(text ? { text } : {}),
+          ...(encrypted && ciphertext ? { ciphertext, encryptionVersion: 1 } : {}),
           ...(typeof value.originalText === "string" ? { originalText: value.originalText } : {}),
           ...(typeof value.translatedFrom === "string" ? { translatedFrom: value.translatedFrom } : {}),
           ...(typeof value.translatedTo === "string" ? { translatedTo: value.translatedTo } : {}),
