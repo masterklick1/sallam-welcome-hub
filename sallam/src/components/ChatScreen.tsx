@@ -34,6 +34,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
     deleteMessage,
     reactSallamMessage,
     hideSallamMessageForMe,
+    enableSallamConversationE2EE,
   } = useChatStore()
   const t = useT()
   const hiddenState = useHiddenChatsState()
@@ -86,6 +87,8 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [chatMenuOpen, setChatMenuOpen] = useState(false)
   const [disappearBusy, setDisappearBusy] = useState(false)
+  const [e2eeBusy, setE2eeBusy] = useState(false)
+  const [e2eeFeedback, setE2eeFeedback] = useState('')
   const appLanguage = useUserSettingsStore((state) => state.language) as string
   const supportedTranslationLanguages: TranslationLanguage[] = ['ru', 'en', 'uz', 'kk', 'ar', 'tr', 'zh', 'de', 'fr', 'es']
   const defaultSourceLanguage: TranslationLanguage = supportedTranslationLanguages.includes(appLanguage as TranslationLanguage) ? appLanguage as TranslationLanguage : 'ru'
@@ -353,7 +356,40 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
 
       {chatMenuOpen && (
         <div className="absolute right-3 top-[68px] z-40 min-w-[240px] rounded-2xl border border-white/15 bg-white/95 p-2 shadow-2xl backdrop-blur-xl dark:bg-surface-dark/95">
-          {isSallamChat && <>
+          {isSallamChat && !chat?.isGroup && <>
+            <div className="px-3 py-2">
+              <div className="flex items-center gap-2 text-sm font-semibold text-gray-800 dark:text-gray-100">
+                <Lock size={15} className={chat?.encryptionMode === 'E2EE' ? 'text-emerald-500' : 'text-gray-500'} />
+                {chat?.encryptionMode === 'E2EE' ? t('chat.e2ee.enabled') : (chat?.e2eeAcceptedByMe ? t('chat.e2ee.waiting') : t('chat.e2ee.enable'))}
+              </div>
+              {chat?.encryptionMode !== 'E2EE' && (
+                <button
+                  disabled={e2eeBusy}
+                  onClick={() => {
+                    if (!chat?.id) return
+                    setE2eeBusy(true)
+                    setE2eeFeedback('')
+                    void enableSallamConversationE2EE(chat.id).then((result) => {
+                      setE2eeFeedback(result.enabled
+                        ? t('chat.e2ee.enabled')
+                        : result.missingDeviceCount > 0
+                          ? t('chat.e2ee.devices')
+                          : t('chat.e2ee.waiting'))
+                    }).catch((error) => {
+                      console.warn('Could not enable SALLAM end-to-end encryption:', error)
+                      setE2eeFeedback(t('chat.e2ee.failed'))
+                    }).finally(() => setE2eeBusy(false))
+                  }}
+                  className="mt-2 block w-full rounded-xl bg-black/5 px-3 py-2 text-left text-sm font-medium hover:bg-black/10 disabled:opacity-50 dark:bg-white/10 dark:hover:bg-white/15"
+                >
+                  {e2eeBusy ? t('common.loading') : t('chat.e2ee.enable')}
+                </button>
+              )}
+              {e2eeFeedback && <p className="mt-2 text-xs text-gray-500">{e2eeFeedback}</p>}
+            </div>
+            <div className="my-1 border-t border-black/10 dark:border-white/10" />
+          </>}
+          {isSallamChat && chat?.encryptionMode !== 'E2EE' && <>
             <p className="px-3 py-2 text-xs font-semibold uppercase tracking-wide text-gray-500">{t('translation.auto')}</p>
             <button onClick={() => saveTranslationPrefs({ ...translationPrefs, enabled: !translationPrefs.enabled })} className="block w-full rounded-xl px-3 py-2 text-left text-sm hover:bg-black/5 dark:hover:bg-white/10">{translationPrefs.enabled ? t('translation.autoOn') : t('translation.autoOff')}</button>
             <label className="block px-3 py-2 text-xs text-gray-500">{t('translation.sourceLanguage')}
