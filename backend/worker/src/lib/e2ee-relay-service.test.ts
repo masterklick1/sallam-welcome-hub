@@ -69,10 +69,10 @@ describe("E2EERelayService device key registration", () => {
       protocolVersion: 1,
       registrationId: 123,
       publicBundle: PUBLIC_BUNDLE,
-      oneTimePreKeys: [{ keyId: 1, publicKey: KEY }, { keyId: 2, publicKey: KEY }],
+      oneTimePreKeys: [{ type: "EC", keyId: 1, publicKey: KEY }, { type: "EC", keyId: 2, publicKey: KEY }],
     });
 
-    expect(result).toMatchObject({ registered: true, protocolVersion: 1, uploadedPrekeys: 2, availablePrekeys: 2 });
+    expect(result).toMatchObject({ registered: true, protocolVersion: 1, uploadedPrekeys: 2, availablePrekeys: { ec: 2, kem: 2 } });
     expect(upsert).toHaveBeenCalledWith(expect.objectContaining({
       where: { deviceId: DEVICE },
       create: expect.objectContaining({ userId: USER, deviceId: DEVICE, publicBundle: PUBLIC_BUNDLE }),
@@ -96,7 +96,7 @@ describe("E2EERelayService device key registration", () => {
     } as never);
     await expect(service.registerDeviceKeys(USER, DEVICE, {
       protocolVersion: 1, registrationId: 123, publicBundle: PUBLIC_BUNDLE,
-      oneTimePreKeys: [{ keyId: 1, publicKey: KEY }],
+      oneTimePreKeys: [{ type: "EC", keyId: 1, publicKey: KEY }],
     })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
   });
 
@@ -126,7 +126,7 @@ describe("E2EERelayService device key registration", () => {
       protocolVersion: 1,
       registrationId: 123,
       publicBundle: PUBLIC_BUNDLE,
-      oneTimePreKeys: [{ keyId: 1, publicKey: KEY }, { keyId: 1, publicKey: KEY }],
+      oneTimePreKeys: [{ type: "EC", keyId: 1, publicKey: KEY }, { type: "EC", keyId: 1, publicKey: KEY }],
     })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
   });
 });
@@ -141,7 +141,9 @@ describe("E2EERelayService conversation bundles", () => {
     const bundleFindMany = vi.fn().mockResolvedValue([{
       deviceId: PEER_DEVICE, userId: PEER, registrationId: 321, publicBundle: { ...PUBLIC_BUNDLE, deviceId: 77, registrationId: 321 },
     }]);
-    const prekeyFindFirst = vi.fn().mockResolvedValue({ id: "prekey-row", keyId: 44, publicKey: new Uint8Array(32).fill(9) });
+    const prekeyFindFirst = vi.fn()
+      .mockResolvedValueOnce({ id: "prekey-row", keyId: 44, publicKey: new Uint8Array(32).fill(9), signature: null })
+      .mockResolvedValueOnce(null);
     const prekeyUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
     const db = {
       conversation: { findFirst },
@@ -157,7 +159,8 @@ describe("E2EERelayService conversation bundles", () => {
     expect(result.bundles).toHaveLength(1);
     expect(result.bundles[0]).toMatchObject({
       userId: PEER, deviceId: PEER_DEVICE, protocolVersion: 1, registrationId: 321, protocolDeviceId: 77,
-      oneTimePreKey: { keyId: 44, publicKey: btoa(String.fromCharCode(...new Uint8Array(32).fill(9))) },
+      ecOneTimePreKey: { keyId: 44, publicKey: btoa(String.fromCharCode(...new Uint8Array(32).fill(9))) },
+      kemOneTimePreKey: null,
     });
     expect(prekeyUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: "prekey-row", deviceId: PEER_DEVICE, consumedAt: null },
@@ -166,8 +169,9 @@ describe("E2EERelayService conversation bundles", () => {
 
   it("retries another prekey when a concurrent request wins the first claim", async () => {
     const prekeyFindFirst = vi.fn()
-      .mockResolvedValueOnce({ id: "prekey-first", keyId: 44, publicKey: new Uint8Array(32).fill(4) })
-      .mockResolvedValueOnce({ id: "prekey-second", keyId: 45, publicKey: new Uint8Array(32).fill(5) });
+      .mockResolvedValueOnce({ id: "prekey-first", keyId: 44, publicKey: new Uint8Array(32).fill(4), signature: null })
+      .mockResolvedValueOnce({ id: "prekey-second", keyId: 45, publicKey: new Uint8Array(32).fill(5), signature: null })
+      .mockResolvedValueOnce(null);
     const prekeyUpdateMany = vi.fn()
       .mockResolvedValueOnce({ count: 0 })
       .mockResolvedValueOnce({ count: 1 });
@@ -182,7 +186,8 @@ describe("E2EERelayService conversation bundles", () => {
     const result = await service.getConversationBundles(USER, DEVICE, CHAT);
 
     expect(prekeyFindFirst).toHaveBeenCalledTimes(2);
-    expect(result.bundles[0]?.oneTimePreKey?.keyId).toBe(45);
+    expect(result.bundles[0]?.ecOneTimePreKey?.keyId).toBe(45);
+    expect(result.bundles[0]?.kemOneTimePreKey).toBeNull();
   });
 
   it("does not return bundles for a conversation the caller cannot access", async () => {
