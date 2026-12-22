@@ -68,7 +68,7 @@ Envelopes are idempotent per sender device, conversation, client envelope ID, an
 - GET /api/v1/e2ee/envelopes/pending — returns up to 100 unacknowledged envelopes for the authenticated device.
 - POST /api/v1/e2ee/envelopes/ack with {"envelopeIds":["..."]} — acknowledges only IDs addressed to the authenticated device.
 
-Live delivery is sent through the existing Durable Object gateway and filtered by the target device ID. Polling remains the recovery path when a device was offline or its socket was not connected.
+Live delivery is sent through the existing Durable Object gateway and filtered by the target device ID. Each envelope includes the sender's server-assigned protocol device slot, so the receiver can reconstruct the protocol address even if the sender device is later revoked. Polling remains the recovery path when a device was offline or its socket was not connected.
 
 ## Device revocation
 
