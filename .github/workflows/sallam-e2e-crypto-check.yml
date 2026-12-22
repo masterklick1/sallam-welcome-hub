@@ -1,0 +1,30 @@
+name: SALLAM E2E crypto tests
+
+on:
+  push:
+    branches:
+      - feature/phase-4-content-protection-and-e2e
+    paths:
+      - "sallam/src/lib/e2e-crypto.ts"
+      - "sallam/src/lib/e2e-crypto.test.ts"
+      - "vitest.config.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/sallam-e2e-crypto-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e-crypto:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - name: E2E crypto unit tests
+        run: npx vitest run sallam/src/lib/e2e-crypto.test.ts
