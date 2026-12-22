@@ -21,7 +21,7 @@ describe("E2EERelayService device key registration", () => {
     const db = {
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
         deviceKeyBundle: { upsert },
-        deviceOneTimePreKey: { createMany },
+        deviceOneTimePreKey: { createMany, count: vi.fn().mockResolvedValue(2) },
       })),
       deviceOneTimePreKey: { count },
     };
@@ -43,6 +43,22 @@ describe("E2EERelayService device key registration", () => {
       data: expect.arrayContaining([expect.objectContaining({ deviceId: DEVICE, keyId: 1 })]),
       skipDuplicates: true,
     }));
+  });
+
+  it("rolls back registration when the device would exceed the unused-prekey cap", async () => {
+    const service = new E2EERelayService({
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        deviceKeyBundle: { upsert: vi.fn().mockResolvedValue({}) },
+        deviceOneTimePreKey: {
+          createMany: vi.fn().mockResolvedValue({ count: 100 }),
+          count: vi.fn().mockResolvedValue(2_001),
+        },
+      })),
+    } as never);
+    await expect(service.registerDeviceKeys(USER, DEVICE, {
+      protocolVersion: 1, registrationId: 123, publicBundle: PUBLIC_BUNDLE,
+      oneTimePreKeys: [{ keyId: 1, publicKey: KEY }],
+    })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
   });
 
   it("rejects private key material and duplicate prekey identifiers", async () => {
