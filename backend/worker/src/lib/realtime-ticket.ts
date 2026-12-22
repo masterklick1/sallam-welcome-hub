@@ -1,8 +1,10 @@
 const encoder = new TextEncoder();
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export type RealtimeTicketClaims = {
   userId: string;
   sessionId: string;
+  deviceId: string;
   expiresAt: number;
   nonce: string;
 };
@@ -23,10 +25,17 @@ async function signingKey(secret: string): Promise<CryptoKey> {
   return crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 }
 
-export async function createRealtimeTicket(userId: string, sessionId: string, secret: string): Promise<{ ticket: string; expiresIn: number }> {
+export async function createRealtimeTicket(
+  userId: string,
+  sessionId: string,
+  deviceId: string,
+  secret: string,
+): Promise<{ ticket: string; expiresIn: number }> {
+  if (!UUID.test(deviceId)) throw new Error("A valid authenticated device id is required.");
   const claims: RealtimeTicketClaims = {
     userId,
     sessionId,
+    deviceId,
     expiresAt: Math.floor(Date.now() / 1000) + 60,
     nonce: base64UrlEncode(crypto.getRandomValues(new Uint8Array(18))),
   };
@@ -45,7 +54,8 @@ export async function verifyRealtimeTicket(ticket: string, secret: string): Prom
     const valid = await crypto.subtle.verify("HMAC", await signingKey(secret), signatureBuffer, encoder.encode(payload));
     if (!valid) return null;
     const claims = JSON.parse(new TextDecoder().decode(base64UrlDecode(payload))) as RealtimeTicketClaims;
-    if (!claims.userId || !claims.sessionId || !claims.nonce || !Number.isInteger(claims.expiresAt) || claims.expiresAt <= Math.floor(Date.now() / 1000)) return null;
+    if (!claims.userId || !claims.sessionId || !UUID.test(claims.deviceId) || !claims.nonce ||
+        !Number.isInteger(claims.expiresAt) || claims.expiresAt <= Math.floor(Date.now() / 1000)) return null;
     return claims;
   } catch {
     return null;
