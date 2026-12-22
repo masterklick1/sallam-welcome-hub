@@ -588,7 +588,7 @@ export class E2EERelayService {
           })) {
             throw new ApiError(409, "CONFLICT", "This message identifier was already used with a different encrypted payload.");
           }
-          return { id: existing.id, inserted: 0, envelopes: stored.map((item) => ({ ...item, ciphertext: encodeBase64(item.ciphertext) })) };
+          return { id: existing.id, inserted: 0, envelopes: stored.map((item) => ({ ...item, messageId: existing.id, ciphertext: encodeBase64(item.ciphertext) })) };
         }
 
         await tx.message.create({
