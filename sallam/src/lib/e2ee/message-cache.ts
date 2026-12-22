@@ -56,11 +56,13 @@ async function getOrCreateKey(db: IDBDatabase, keyId: string): Promise<CryptoKey
 
   const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
   const write = db.transaction(KEY_STORE, 'readwrite')
+  const completed = transactionDone(write)
   try {
     await requestResult(write.objectStore(KEY_STORE).add({ id: keyId, key } satisfies StoredKey))
-    await transactionDone(write)
+    await completed
     return key
   } catch {
+    await completed.catch(() => undefined)
     // Another tab may have won the create race. Always use the persisted winner.
     const retry = db.transaction(KEY_STORE, 'readonly')
     const winner = await requestResult(retry.objectStore(KEY_STORE).get(keyId)) as StoredKey | undefined
