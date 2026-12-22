@@ -23,11 +23,11 @@ POST /api/v1/e2ee/devices/keys
 }
 ```
 
-Only public material is accepted. Fields containing private keys, secrets, seeds, or refresh tokens are rejected. Up to 100 one-time prekeys can be uploaded per request. Duplicate device/key IDs are ignored, so clients should use monotonically increasing key IDs.
+Only public material is accepted. Fields containing private keys, secrets, seeds, or refresh tokens are rejected. Up to 100 one-time prekeys can be uploaded per request, with at most 2,000 unused keys retained per device. Duplicate device/key IDs are ignored, so clients should use monotonically increasing key IDs.
 
 ## 2. Get active conversation device bundles
 
-GET /api/v1/e2ee/conversations/{conversationId}/bundles
+POST /api/v1/e2ee/conversations/{conversationId}/bundles
 
 Returns key bundles only for active devices whose users are current members of the conversation, excluding the requesting device. Direct conversations are denied if either user has blocked the other.
 
