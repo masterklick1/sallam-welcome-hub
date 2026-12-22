@@ -24,6 +24,77 @@ export class LinkedDeviceService {
     if (accessSecret.length < 32) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Device linking is not configured.");
   }
 
+  async publishE2EKey(userId: string, sessionId: string, value: unknown) {
+    if (!isRecord(value) || typeof value.publicKey !== "string" ||
+        !/^[A-Za-z0-9_-]{80,100}$/.test(value.publicKey) ||
+        value.version !== 1) {
+      throw new ApiError(422, "VALIDATION_FAILED", "E2E public key details are invalid.");
+    }
+    // P-256 raw uncompressed public keys are exactly 65 bytes (base64url: 87 chars).
+    let decoded: Uint8Array;
+    try {
+      const raw = value.publicKey.replace(/-/g, "+").replace(/_/g, "/");
+      const binary = atob(raw + "=".repeat((4 - raw.length % 4) % 4));
+      decoded = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    } catch { throw new ApiError(422, "VALIDATION_FAILED", "E2E public key encoding is invalid."); }
+    if (decoded.length !== 65 || decoded[0] !== 4) {
+      throw new ApiError(422, "VALIDATION_FAILED", "E2E public key must be an uncompressed P-256 key.");
+    }
+    const device = await this.db.device.updateMany({
+      where: { id: (await this.db.session.findFirst({
+        where: { id: sessionId, userId, revokedAt: null, expiresAt: { gt: this.now() } },
+        select: { deviceId: true },
+      }))?.deviceId ?? "", userId },
+      data: { e2ePublicKey: value.publicKey, e2eKeyVersion: 1, e2eKeyPublishedAt: this.now() },
+    });
+    if (device.count !== 1) throw new ApiError(401, "UNAUTHORIZED", "Authenticated device is not available.");
+    return { published: true, version: 1 };
+  }
+
+  async listConversationE2EDevices(userId: string, conversationId: string) {
+    if (!/^[0-9a-f-]{36}$/i.test(conversationId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Conversation identifier is invalid.");
+    }
+    const conversation = await this.db.conversation.findFirst({
+      where: {
+        id: conversationId,
+        type: "DIRECT",
+        members: { some: { userId, leftAt: null } },
+      },
+      select: {
+        members: {
+          where: { leftAt: null },
+          select: {
+            userId: true,
+            user: {
+              select: {
+                devices: {
+                  where: {
+                    e2ePublicKey: { not: null },
+                    e2eKeyVersion: 1,
+                    sessions: { some: { revokedAt: null, expiresAt: { gt: this.now() } } },
+                  },
+                  orderBy: { createdAt: "asc" },
+                  select: { id: true, e2ePublicKey: true, e2eKeyVersion: true, e2eKeyPublishedAt: true, platform: true, name: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!conversation) throw new ApiError(404, "NOT_FOUND", "Direct conversation was not found.");
+    return conversation.members.flatMap((member) => member.user.devices.map((device) => ({
+      userId: member.userId,
+      deviceId: device.id,
+      publicKey: device.e2ePublicKey,
+      version: device.e2eKeyVersion,
+      publishedAt: device.e2eKeyPublishedAt,
+      platform: device.platform,
+      name: device.name || "SALLAM GO",
+    })));
+  }
+
   async createChallenge(value: unknown) {
     const input = isRecord(value) ? value : {};
     const deviceName = typeof input.deviceName === "string" ? input.deviceName.trim().slice(0, 120) : "SALLAM GO Web";
