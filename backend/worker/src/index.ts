@@ -514,7 +514,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
     }
 
     const bundlesMatch = path.match(/^\/api\/v1\/e2ee\/conversations\/([0-9a-f-]{36})\/bundles$/i);
-    if (bundlesMatch && request.method === "GET") {
+    if (bundlesMatch && request.method === "POST") {
       return json({ success: true, data: await service.getConversationBundles(session.userId, session.deviceId, bundlesMatch[1]!), error: null });
     }
 
@@ -665,6 +665,7 @@ export default {
         const responseHeaders = new Headers(response.headers);
         cors.forEach((value, key) => responseHeaders.set(key, value));
         responseHeaders.set("x-request-id", id);
+        responseHeaders.set("Cache-Control", "no-store");
         return new Response(response.body, { status: response.status, headers: responseHeaders });
       }
 
