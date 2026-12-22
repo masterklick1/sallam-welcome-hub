@@ -22,7 +22,7 @@ export function mapSallamConversationToChat(
     : undefined
   const lastMessage = conversation.lastMessage
   const preview = lastMessage
-    ? (lastMessage.text?.trim() || messageKindLabel(lastMessage.kind))
+    ? (lastMessage.encryptionVersion ? t('msg.encrypted') : (lastMessage.text?.trim() || messageKindLabel(lastMessage.kind)))
     : undefined
 
   return {
@@ -36,6 +36,8 @@ export function mapSallamConversationToChat(
     online: peer?.online ?? false,
     presenceHidden: peer?.presenceHidden ?? false,
     blockedByMe: peer?.blockedByMe ?? false,
+    encryptionMode: conversation.encryptionMode ?? 'PLAINTEXT',
+    e2eeAcceptedByMe: conversation.e2eeAcceptedByMe ?? false,
     typing: peer?.typing ?? false,
     ...(peer?.lastSeenAt ? { lastSeenAt: peer.lastSeenAt } : {}),
     description: peer?.bio || undefined,
