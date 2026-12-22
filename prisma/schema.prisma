@@ -133,6 +133,7 @@ model Device {
   id                String         @id @default(uuid()) @db.Uuid
   userId            String         @db.Uuid
   installationId    String         @db.VarChar(128)
+  protocolDeviceId  Int?
   platform          DevicePlatform
   name              String?        @db.VarChar(120)
   appVersion        String?        @db.VarChar(40)
@@ -151,6 +152,7 @@ model Device {
 
   @@unique([userId, installationId])
   @@unique([userId, id])
+  @@unique([userId, protocolDeviceId])
   @@index([userId, lastActiveAt])
 }
 
@@ -363,14 +365,12 @@ model DeviceKeyBundle {
   deviceId        String   @unique @db.Uuid
   protocolVersion    Int
   registrationId     Int
-  protocolDeviceId   Int
   publicBundle       Json
   createdAt          DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
   device          Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, protocolDeviceId])
 }
 
 model DeviceOneTimePreKey {
