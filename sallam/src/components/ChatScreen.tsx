@@ -65,6 +65,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
       if (isRealtimeConnected()) {
         if (refreshId !== null) window.clearInterval(refreshId)
         refreshId = null
+        sync()
       } else if (refreshId === null) {
         refreshId = window.setInterval(sync, 1500)
         sync()
