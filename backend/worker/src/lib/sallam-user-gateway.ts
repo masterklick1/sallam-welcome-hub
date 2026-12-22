@@ -335,7 +335,7 @@ export class SallamUserGateway {
       timing.connectMs = ms(storeStartedAt);
       stored = await persistRealtimeMessage(database.query, {
         sessionId: identity.sessionId, userId: identity.userId, conversationId, messageId,
-        clientMessageId, text: encrypted ? "" : text, ciphertext, encryptionVersion: encrypted ? 1 : null, originalText: translatedFrom ? originalText : null, translatedFrom, translatedTo, replyToId, createdAt, deliveredUserIds: relayed ?? [],
+        clientMessageId, text: encrypted ? null : text, ciphertext, encryptionVersion: encrypted ? 1 : null, originalText: translatedFrom ? originalText : null, translatedFrom, translatedTo, replyToId, createdAt, deliveredUserIds: relayed ?? [],
       });
       timing.storeMs = ms(storeStartedAt);
     } catch (error) {
