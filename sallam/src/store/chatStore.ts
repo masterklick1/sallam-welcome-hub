@@ -1224,8 +1224,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
         const mergedById = new Map(current.map((message) => [message.id, message]))
         for (const message of mappedMessages) {
           const existing = mergedById.get(message.id)
-          const preserveDecryptedText = message.isEncrypted && existing?.isEncrypted && existing.text !== t('msg.encrypted')
-          mergedById.set(message.id, preserveDecryptedText ? { ...message, text: existing.text } : message)
+          const preserveDecryptedText = existing?.isEncrypted === true && existing.text !== t('msg.encrypted')
+          mergedById.set(message.id, preserveDecryptedText
+            ? { ...message, isEncrypted: true, text: existing.text }
+            : message)
         }
         for (const update of receiptUpdates) {
           const existing = mergedById.get(update.messageId)
@@ -1332,11 +1334,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (mapped.expiresAt && mapped.expiresAt.getTime() <= Date.now()) byId.delete(mapped.id)
       else {
         const existing = byId.get(mapped.id)
-        const preserveDecryptedText = mapped.isEncrypted && existing?.isEncrypted && existing.text !== t('msg.encrypted')
+        // Realtime message_created may race the E2EE envelope. Some API payloads
+        // omit encryptionVersion, so never let that metadata event replace plaintext
+        // already authenticated and decrypted from the matching envelope.
+        const preserveDecryptedText = existing?.isEncrypted === true && existing.text !== t('msg.encrypted')
         byId.set(mapped.id, {
           ...existing,
           ...mapped,
-          ...(preserveDecryptedText ? { text: existing.text } : {}),
+          ...(preserveDecryptedText ? { isEncrypted: true, text: existing.text } : {}),
         })
       }
       const nextMessages = Array.from(byId.values()).sort((a, b) => a.ts.getTime() - b.ts.getTime())
