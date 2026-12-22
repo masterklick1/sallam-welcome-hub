@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS "DeviceKeyBundle" (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS "DeviceKeyBundle_deviceId_key" ON "DeviceKeyBundle"("deviceId");
+CREATE UNIQUE INDEX IF NOT EXISTS "DeviceKeyBundle_userId_deviceId_key" ON "DeviceKeyBundle"("userId", "deviceId");
 
 CREATE TABLE IF NOT EXISTS "DeviceOneTimePreKey" (
   "id" UUID NOT NULL,
