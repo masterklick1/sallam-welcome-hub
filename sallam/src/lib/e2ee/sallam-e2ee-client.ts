@@ -354,16 +354,17 @@ export class SallamE2EEClient {
       }
     }
 
-    const envelopes: Array<{ recipientDeviceId: string; ciphertext: string }> = [];
-    for (const device of devices) {
+    // Ratchet encryption is independent per recipient device. Run it in parallel
+    // so multi-device accounts do not pay one crypto round-trip per device.
+    const envelopes = await Promise.all(devices.map(async (device) => {
       const address = ProtocolAddress.create(device.userId, device.protocolDeviceId);
       const ciphertext = await this.protocol.encryptMessage(address, plaintext);
       const serialized = JSON.stringify(encodeWireValue(ciphertext));
-      envelopes.push({
+      return {
         recipientDeviceId: device.deviceId,
         ciphertext: bytesToBase64(new TextEncoder().encode(serialized)),
-      });
-    }
+      };
+    }));
     return { clientEnvelopeId, envelopes };
   }
 
