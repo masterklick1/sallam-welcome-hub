@@ -80,6 +80,8 @@ export type SallamConversation = {
   lastMessageAt?: string | null;
   /** Lifetime of new messages in seconds; null or absent keeps them forever. */
   disappearAfterSeconds?: number | null;
+  encryptionMode?: 'PLAINTEXT' | 'E2EE';
+  e2eeAcceptedByMe?: boolean;
   members: SallamUser[];
   lastMessage: Pick<SallamMessage, 'id' | 'senderId' | 'kind' | 'text' | 'createdAt'> | null;
 };
@@ -294,6 +296,21 @@ export function setSallamTyping(conversationId: string, typing: boolean): Promis
 
 export function listSallamConversations(): Promise<SallamConversation[]> {
   return get('/api/v1/conversations', requireAccessToken());
+}
+
+export type SallamE2EEAcceptance = {
+  enabled: boolean;
+  acceptedByAll: boolean;
+  acceptedCount?: number;
+  missingDeviceCount: number;
+};
+
+export function acceptSallamConversationE2EE(conversationId: string): Promise<SallamE2EEAcceptance> {
+  return request(
+    `/api/v1/e2ee/conversations/${encodeURIComponent(conversationId)}/accept`,
+    {},
+    requireAccessToken(),
+  );
 }
 
 export function createSallamDirectConversation(userId: string): Promise<{ id: string; created: boolean }> {
