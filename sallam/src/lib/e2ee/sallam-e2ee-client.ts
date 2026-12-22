@@ -316,19 +316,19 @@ export class SallamE2EEClient {
             ecOneTimePreKey: {
               keyId: bundle.ecOneTimePreKey.keyId,
               publicKey: typeof bundle.ecOneTimePreKey.publicKey === "string"
-                ? base64ToBytes(bundle.ecOneTimePreKey.publicKey)
-                : bundle.ecOneTimePreKey.publicKey,
+                ? bundle.ecOneTimePreKey.publicKey
+                : bytesToBase64(bundle.ecOneTimePreKey.publicKey),
             },
           } : {}),
           ...(bundle.kemOneTimePreKey ? {
             kemOneTimePreKey: {
               keyId: bundle.kemOneTimePreKey.keyId,
               publicKey: typeof bundle.kemOneTimePreKey.publicKey === "string"
-                ? base64ToBytes(bundle.kemOneTimePreKey.publicKey)
-                : bundle.kemOneTimePreKey.publicKey,
+                ? bundle.kemOneTimePreKey.publicKey
+                : bytesToBase64(bundle.kemOneTimePreKey.publicKey),
               signature: typeof bundle.kemOneTimePreKey.signature === "string"
-                ? base64ToBytes(bundle.kemOneTimePreKey.signature)
-                : bundle.kemOneTimePreKey.signature,
+                ? bundle.kemOneTimePreKey.signature
+                : bytesToBase64(bundle.kemOneTimePreKey.signature),
             },
           } : {}),
         };
