@@ -346,11 +346,10 @@ export class SallamE2EEClient {
     } else {
       this.conversationDevicesCache.set(conversationId, devices);
     }
-    const missing: RelayDeviceBundle[] = [];
-    for (const device of devices) {
-      const address = ProtocolAddress.create(device.userId, device.protocolDeviceId);
-      if (!(await this.protocol.hasSession(address))) missing.push(device);
-    }
+    const sessionStates = await Promise.all(devices.map((device) =>
+      this.protocol.hasSession(ProtocolAddress.create(device.userId, device.protocolDeviceId)),
+    ));
+    const missing: CachedConversationDevice[] = devices.filter((_, index) => !sessionStates[index]);
 
     if (missing.length) {
       const claimed = await this.api.getConversationBundles(conversationId, {
