@@ -546,7 +546,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
       return json({ success: true, data: result, error: null });
     }
 
-    const disableConversationMatch = path.match(/^\\/api\\/v1\\/e2ee\\/conversations\\/([0-9a-f-]{36})\\/disable$/i);
+    const disableConversationMatch = path.match(/^\/api\/v1\/e2ee\/conversations\/([0-9a-f-]{36})\/disable$/i);
     if (disableConversationMatch && request.method === "POST") {
       const conversationId = disableConversationMatch[1]!;
       const result = await service.disableConversationE2EE(session.userId, conversationId);
@@ -558,7 +558,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
       return json({ success: true, data: { success: true }, error: null });
     }
 
-    const declineConversationMatch = path.match(/^\\/api\\/v1\\/e2ee\\/conversations\\/([0-9a-f-]{36})\\/decline$/i);
+    const declineConversationMatch = path.match(/^\/api\/v1\/e2ee\/conversations\/([0-9a-f-]{36})\/decline$/i);
     if (declineConversationMatch && request.method === "POST") {
       const conversationId = declineConversationMatch[1]!;
       const result = await service.declineConversationE2EE(session.userId, conversationId);
