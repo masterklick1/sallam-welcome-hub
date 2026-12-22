@@ -4,10 +4,12 @@ import type { Chat, Message, Reaction, StickerPack } from '@/types'
 import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createImageDrafty, uploadFile, getFileUrl } from '@/lib/tinode-client'
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
 import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
-import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, attachSallamFile, discardSallamUpload } from '@/lib/sallam-api'
-import type { SallamMessage, TranslationLanguage } from '@/lib/sallam-api'
+import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, attachSallamFile, discardSallamUpload, acceptSallamConversationE2EE } from '@/lib/sallam-api'
+import type { SallamMessage, SallamE2EEAcceptance, TranslationLanguage } from '@/lib/sallam-api'
 import { mapSallamConversationToChat, mapSallamMessageToMessage, mapSallamReactions } from '@/lib/sallam-chat-adapter'
 import { markSallamConversationReadRealtime, sendSallamMessageRealtime } from '@/lib/sallam-realtime'
+import { getSallamE2EEClient } from '@/lib/e2ee'
+import { cacheSallamE2EEMessage, readSallamE2EEMessageCache } from '@/lib/e2ee/message-cache'
 
 // в”Ђв”Ђв”Ђ Mock Data (removed - using real Tinode data only) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 // Mock data has been removed. All data now comes from Tinode server.
@@ -462,6 +464,8 @@ interface ChatState {
   initFromTinode: () => Promise<void>
   initFromSallam: () => Promise<void>
   loadSallamMessages: (conversationId: string) => Promise<void>
+  enableSallamConversationE2EE: (conversationId: string) => Promise<SallamE2EEAcceptance>
+  applyDecryptedSallamE2EEMessage: (payload: { conversationId: string; messageId: string; senderUserId: string; createdAt: string; plaintext: string }) => void
   appendIncomingSallamMessage: (message: SallamMessage) => void
   applySallamReceiptUpdates: (conversationId: string, updates: Array<{ messageId: string; senderId: string; receipts: Array<{ userId: string; status: 'SENT' | 'DELIVERED' | 'READ' }> }>) => void
   cleanup: () => void
