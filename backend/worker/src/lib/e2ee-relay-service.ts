@@ -79,14 +79,50 @@ function parseOneTimePreKeys(value: unknown): OneTimePreKeyInput[] {
 export class E2EERelayService {
   constructor(private readonly db: PrismaClient, private readonly now: () => Date = () => new Date()) {}
 
+  async getOrAssignProtocolDeviceId(userId: string, deviceId: string) {
+    return this.db.$transaction(async (tx) => {
+      // Serialize slot allocation for this account so concurrent first-time
+      // device registrations cannot receive the same numeric protocol ID.
+      await tx.$queryRawUnsafe('SELECT "id" FROM "User" WHERE "id" = $1::uuid FOR UPDATE', userId);
+      const device = await tx.device.findFirst({
+        where: { id: deviceId, userId },
+        select: { protocolDeviceId: true },
+      });
+      if (!device) throw new ApiError(404, "NOT_FOUND", "Device was not found.");
+      if (device.protocolDeviceId !== null) return { protocolDeviceId: device.protocolDeviceId };
+
+      const maximum = await tx.device.aggregate({
+        where: { userId },
+        _max: { protocolDeviceId: true },
+      });
+      const protocolDeviceId = (maximum._max.protocolDeviceId ?? 0) + 1;
+      if (protocolDeviceId > 2_147_483_647) {
+        throw new ApiError(409, "DEVICE_SLOTS_EXHAUSTED", "No protocol device slots remain for this account.");
+      }
+      const updated = await tx.device.updateMany({
+        where: { id: deviceId, userId, protocolDeviceId: null },
+        data: { protocolDeviceId },
+      });
+      if (updated.count !== 1) throw new ApiError(409, "DEVICE_SLOT_ASSIGNMENT_FAILED", "Could not assign a protocol device slot.");
+      return { protocolDeviceId };
+    });
+  }
+
   async registerDeviceKeys(userId: string, deviceId: string, value: unknown) {
-    if (!isRecord(value) || Object.keys(value).some((key) => !["protocolVersion", "registrationId", "protocolDeviceId", "publicBundle", "oneTimePreKeys"].includes(key)) ||
+    if (!isRecord(value) || Object.keys(value).some((key) => !["protocolVersion", "registrationId", "publicBundle", "oneTimePreKeys"].includes(key)) ||
         value.protocolVersion !== PROTOCOL_VERSION ||
-        !Number.isSafeInteger(value.registrationId) || (value.registrationId as number) < 1 || (value.registrationId as number) > 16_383 ||
-        !Number.isSafeInteger(value.protocolDeviceId) || (value.protocolDeviceId as number) < 1 || (value.protocolDeviceId as number) > 2_147_483_647) {
+        !Number.isSafeInteger(value.registrationId) || (value.registrationId as number) < 1 || (value.registrationId as number) > 16_383) {
       throw new ApiError(422, "VALIDATION_FAILED", "E2EE device registration is invalid.");
     }
-    const publicBundle = parsePublicBundle(value.publicBundle, value.protocolDeviceId as number, value.registrationId as number);
+    const device = await this.db.device.findFirst({
+      where: { id: deviceId, userId },
+      select: { protocolDeviceId: true },
+    });
+    if (!device || device.protocolDeviceId === null) {
+      throw new ApiError(409, "DEVICE_SLOT_NOT_ASSIGNED", "Request a server-assigned protocol device slot before registering keys.");
+    }
+    const protocolDeviceId = device.protocolDeviceId;
+    const publicBundle = parsePublicBundle(value.publicBundle, protocolDeviceId, value.registrationId as number);
     const oneTimePreKeys = parseOneTimePreKeys(value.oneTimePreKeys);
     const now = this.now();
 
@@ -100,7 +136,6 @@ export class E2EERelayService {
           deviceId,
           protocolVersion: PROTOCOL_VERSION,
           registrationId: value.registrationId as number,
-          protocolDeviceId: value.protocolDeviceId as number,
           publicBundle: publicBundle as never,
         },
         update: {
@@ -131,7 +166,7 @@ export class E2EERelayService {
     }
 
     const availablePrekeys = await this.db.deviceOneTimePreKey.count({ where: { deviceId, consumedAt: null } });
-    return { registered: true, protocolVersion: PROTOCOL_VERSION, uploadedPrekeys: insertedPrekeys, availablePrekeys };
+    return { registered: true, protocolVersion: PROTOCOL_VERSION, protocolDeviceId, uploadedPrekeys: insertedPrekeys, availablePrekeys };
   }
 
   private async consumeOneTimePreKey(deviceId: string): Promise<{ keyId: number; publicKey: string } | null> {
@@ -180,27 +215,28 @@ export class E2EERelayService {
       where: {
         userId: { in: memberIds },
         id: { not: deviceId },
+        protocolDeviceId: { not: null },
         sessions: { some: { revokedAt: null, expiresAt: { gt: this.now() } } },
       },
-      select: { id: true, userId: true },
+      select: { id: true, userId: true, protocolDeviceId: true },
     });
     if (!devices.length) return { protocolVersion: PROTOCOL_VERSION, bundles: [] };
 
     const deviceIds = devices.map((device) => device.id);
     const bundles = await this.db.deviceKeyBundle.findMany({
       where: { deviceId: { in: deviceIds }, protocolVersion: PROTOCOL_VERSION },
-      select: { deviceId: true, userId: true, registrationId: true, protocolDeviceId: true, publicBundle: true },
+      select: { deviceId: true, userId: true, registrationId: true, publicBundle: true },
     });
-    const byDevice = new Map(devices.map((device) => [device.id, device.userId]));
+    const byDevice = new Map(devices.map((device) => [device.id, device]));
     const result = [];
     for (const bundle of bundles) {
       const oneTimePreKey = await this.consumeOneTimePreKey(bundle.deviceId);
       result.push({
-        userId: byDevice.get(bundle.deviceId) ?? bundle.userId,
+        userId: byDevice.get(bundle.deviceId)?.userId ?? bundle.userId,
         deviceId: bundle.deviceId,
         protocolVersion: PROTOCOL_VERSION,
         registrationId: bundle.registrationId,
-        protocolDeviceId: bundle.protocolDeviceId,
+        protocolDeviceId: byDevice.get(bundle.deviceId)!.protocolDeviceId,
         publicBundle: bundle.publicBundle,
         oneTimePreKey,
       });
