@@ -369,7 +369,7 @@ model DeviceKeyBundle {
   createdAt          DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  device          Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  device          Device   @relation(fields: [userId, deviceId], references: [userId, id], onDelete: Cascade)
 
 }
 
