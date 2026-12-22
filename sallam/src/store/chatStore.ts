@@ -1601,6 +1601,42 @@ export const useChatStore = create<ChatState>((set, get) => ({
       try {
         let sent: Awaited<ReturnType<typeof sendSallamMessage>>
         let attachment: Awaited<ReturnType<typeof attachSallamFile>> | null = null
+        const activeSallamChat = get().chats.find((chat) => chat.id === activeChatId)
+        if (activeSallamChat?.encryptionMode === 'E2EE') {
+          if (imageFile) throw new Error('Encrypted chats currently support text messages only.')
+          const client = await getSallamE2EEClient()
+          const prepared = await client.prepareEncryptedMessage(activeChatId, safeText, clientMessageId)
+          const encrypted = await client.submitPreparedMessage(activeChatId, prepared)
+          sentMessageId = encrypted.messageId
+          void cacheSallamE2EEMessage(sendSession?.userId || '', activeChatId, encrypted.messageId, safeText).catch((error) => {
+            console.warn('SALLAM encrypted message was sent but could not be cached locally:', error)
+          })
+          const existingEcho = get().messages[activeChatId]?.find((message) => message.id === encrypted.messageId)
+          const confirmedMessage: Message = {
+            ...optimisticMessage,
+            ...(existingEcho || {}),
+            id: encrypted.messageId,
+            text: safeText,
+            isEncrypted: true,
+            ts: existingEcho?.ts ?? optimisticTs,
+            deliveryStatus: existingEcho?.deliveryStatus ?? 'SENT',
+            read: existingEcho?.read ?? false,
+          }
+          set((state) => ({
+            messages: {
+              ...state.messages,
+              [activeChatId]: (state.messages[activeChatId] || [])
+                .filter((message) => message.id !== optimisticId && message.id !== encrypted.messageId)
+                .concat(confirmedMessage)
+                .sort((a, b) => a.ts.getTime() - b.ts.getTime()),
+            },
+            chats: state.chats.map((chat) => chat.id === activeChatId
+              ? { ...chat, lastMessage: messageToPreview(confirmedMessage), lastMessageTs: confirmedMessage.ts }
+              : chat),
+          }))
+          if (sendSession?.userId) writeSallamMessagesCache(sendSession.userId, activeChatId, get().messages[activeChatId] || [])
+          return
+        }
         if (imageFile) {
           const uploaded = await uploadSallamFile(imageFile, onUploadProgress)
           stagedUploadId = uploaded.uploadId
