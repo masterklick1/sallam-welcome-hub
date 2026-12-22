@@ -254,9 +254,17 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
 
   useEffect(() => () => finishRecording('cancel'), [activeChatId])
 
-  const replyMessage = replyToId && activeChatId
+  const replyMessage = !isE2EEChat && replyToId && activeChatId
     ? messages[activeChatId]?.find((m) => m.id === replyToId)
     : null
+
+  useEffect(() => {
+    if (isE2EEChat) {
+      startReply(null)
+      startEdit(null)
+      setShowStickerPicker(false)
+    }
+  }, [isE2EEChat, startReply, startEdit, setShowStickerPicker])
 
   // в”Ђв”Ђ Helpers в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
@@ -356,7 +364,9 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
     setIsSending(true)
     if (sallamMode) stopSallamTyping()
     try {
-      if (editingMessageId) {
+      if (isE2EEChat) {
+        await sendMessage(text, undefined, undefined, drafty)
+      } else if (editingMessageId) {
         await editMessage(editingMessageId, text, drafty)
         startEdit(null)
       } else if (replyToId) {
