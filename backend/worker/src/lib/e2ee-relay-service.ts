@@ -401,6 +401,20 @@ export class E2EERelayService {
     });
   }
 
+  async declineConversationE2EE(userId: string, conversationId: string) {
+    if (!UUID.test(conversationId)) throw new ApiError(422, "VALIDATION_FAILED", "Conversation identifier is invalid.");
+    const member = await this.db.conversationMember.findFirst({
+      where: { conversationId, userId, leftAt: null },
+      select: { id: true },
+    });
+    if (!member) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
+    await this.db.conversationMember.updateMany({
+      where: { conversationId, userId, leftAt: null },
+      data: { e2eeAcceptedAt: null },
+    });
+    return { success: true, conversationId };
+  }
+
   async disableConversationE2EE(userId: string, conversationId: string) {
     if (!UUID.test(conversationId)) throw new ApiError(422, "VALIDATION_FAILED", "Conversation identifier is invalid.");
     return this.db.$transaction(async (tx) => {
