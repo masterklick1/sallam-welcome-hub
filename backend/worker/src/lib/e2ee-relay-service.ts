@@ -263,6 +263,7 @@ export class E2EERelayService {
     const stored = await this.db.e2EEEnvelope.findMany({
       where: {
         senderDeviceId,
+        conversationId,
         clientEnvelopeId,
         recipientDeviceId: { in: parsed.map((item) => item.recipientDeviceId) },
         acknowledgedAt: null,
