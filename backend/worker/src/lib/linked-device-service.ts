@@ -108,6 +108,10 @@ export class LinkedDeviceService {
         where: { deviceId, userId, revokedAt: null },
         data: { revokedAt: now },
       });
+      await tx.device.update({
+        where: { id: deviceId },
+        data: { protocolDeviceId: null },
+      });
       // A revoked device must not keep advertising keys or receiving queued ciphertext.
       await tx.deviceKeyBundle.deleteMany({ where: { deviceId } });
       await tx.deviceOneTimePreKey.deleteMany({ where: { deviceId } });
