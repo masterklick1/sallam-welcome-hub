@@ -1199,7 +1199,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
       set((state) => {
         const current = state.messages[conversationId] || []
         const mergedById = new Map(current.map((message) => [message.id, message]))
-        for (const message of mappedMessages) mergedById.set(message.id, message)
+        for (const message of mappedMessages) {
+          const existing = mergedById.get(message.id)
+          const preserveDecryptedText = message.isEncrypted && existing?.isEncrypted && existing.text !== t('msg.encrypted')
+          mergedById.set(message.id, preserveDecryptedText ? { ...message, text: existing.text } : message)
+        }
         for (const update of receiptUpdates) {
           const existing = mergedById.get(update.messageId)
           if (!existing || existing.senderId !== 'usr_me') continue
