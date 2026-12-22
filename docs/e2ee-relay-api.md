@@ -26,12 +26,13 @@ POST /api/v1/e2ee/devices/keys
     "kemLastResortPreKey": {}
   },
   "oneTimePreKeys": [
-    { "keyId": 1, "publicKey": "base64-public-key-bytes" }
+    { "type": "EC", "keyId": 1, "publicKey": "base64-32-byte-public-key" },
+    { "type": "KEM", "keyId": 1, "publicKey": "base64-kem-public-key", "signature": "base64-signature" }
   ]
 }
 ```
 
-The server checks that the SDK's deviceId inside the public bundle matches the slot assigned to the authenticated device. Only public material is accepted. Fields containing private keys, secrets, seeds, or refresh tokens are rejected. Up to 100 one-time prekeys can be uploaded per request, with at most 2,000 unused keys retained per device. Duplicate device/key IDs are ignored, so clients should use monotonically increasing key IDs.
+The server checks that the SDK's deviceId inside the public bundle matches the slot assigned to the authenticated device. Only public material is accepted. Fields containing private keys, secrets, seeds, or refresh tokens are rejected. Up to 100 EC and 100 KEM one-time prekeys can be uploaded per request and retained per device. EC keys are 32 bytes; KEM keys and their signatures are validated separately. Duplicate device/key IDs are ignored, so clients should use monotonically increasing key IDs.
 
 ## 3. Get active conversation device bundles
 
@@ -39,7 +40,7 @@ POST /api/v1/e2ee/conversations/{conversationId}/bundles
 
 Returns key bundles only for active devices whose users are current members of the conversation, excluding the requesting device. Direct conversations are denied if either user has blocked the other.
 
-Each available one-time prekey is claimed with a conditional database update. A successful claim is never returned to another requester. If a device has no remaining one-time prekey, oneTimePreKey is null.
+An EC and a KEM one-time prekey are each claimed with conditional database updates. A successful claim is never returned to another requester. The response exposes ecOneTimePreKey and kemOneTimePreKey separately; either may be null when that key inventory is exhausted, allowing the protocol's signed/last-resort fallback.
 
 ## 4. Submit encrypted envelopes
 
