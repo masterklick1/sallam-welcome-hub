@@ -446,6 +446,19 @@ export class ChatService {
     };
   }
 
+  async assertPlaintextAllowed(conversationIdValue: unknown): Promise<void> {
+    const conversationId = cleanString(conversationIdValue, 64);
+    if (!conversationId) throw new ApiError(422, "VALIDATION_FAILED", "Conversation ID is required.");
+    const conversation = await this.db.conversation.findFirst({
+      where: { id: conversationId, members: { some: { userId: this.userId, leftAt: null } } },
+      select: { encryptionMode: true },
+    });
+    if (!conversation) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
+    if (conversation.encryptionMode === "E2EE") {
+      throw new ApiError(409, "E2EE_REQUIRED", "This conversation requires the encrypted message transport.");
+    }
+  }
+
   async sendMessage(value: unknown, realtimeContext?: { sender: RealtimeSender }) {
     if (!isRecord(value)) throw new ApiError(422, "VALIDATION_FAILED", "Message details are invalid.");
     const conversationId = cleanString(value.conversationId, 64);
