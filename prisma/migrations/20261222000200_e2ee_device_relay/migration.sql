@@ -25,8 +25,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS "DeviceKeyBundle_userId_deviceId_key" ON "Devi
 CREATE TABLE IF NOT EXISTS "DeviceOneTimePreKey" (
   "id" UUID NOT NULL,
   "deviceId" UUID NOT NULL,
+  "type" VARCHAR(8) NOT NULL,
   "keyId" INTEGER NOT NULL,
   "publicKey" BYTEA NOT NULL,
+  "signature" BYTEA,
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "consumedAt" TIMESTAMP(3),
   CONSTRAINT "DeviceOneTimePreKey_pkey" PRIMARY KEY ("id"),
@@ -34,10 +36,10 @@ CREATE TABLE IF NOT EXISTS "DeviceOneTimePreKey" (
     FOREIGN KEY ("deviceId") REFERENCES "Device"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS "DeviceOneTimePreKey_deviceId_keyId_key"
-  ON "DeviceOneTimePreKey"("deviceId", "keyId");
-CREATE INDEX IF NOT EXISTS "DeviceOneTimePreKey_deviceId_consumedAt_keyId_idx"
-  ON "DeviceOneTimePreKey"("deviceId", "consumedAt", "keyId");
+CREATE UNIQUE INDEX IF NOT EXISTS "DeviceOneTimePreKey_deviceId_type_keyId_key"
+  ON "DeviceOneTimePreKey"("deviceId", "type", "keyId");
+CREATE INDEX IF NOT EXISTS "DeviceOneTimePreKey_deviceId_type_consumedAt_keyId_idx"
+  ON "DeviceOneTimePreKey"("deviceId", "type", "consumedAt", "keyId");
 
 CREATE TABLE IF NOT EXISTS "E2EEEnvelope" (
   "id" UUID NOT NULL,
