@@ -225,7 +225,21 @@ export class E2EERelayService {
     return null;
   }
 
-  async getConversationBundles(userId: string, deviceId: string, conversationId: string) {
+  async getConversationBundles(userId: string, deviceId: string, conversationId: string, options: unknown = {}) {
+    if (!isRecord(options) || Object.keys(options).some((key) => !["claimPrekeys", "deviceIds"].includes(key)) ||
+        (options.claimPrekeys !== undefined && typeof options.claimPrekeys !== "boolean")) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Conversation bundle request is invalid.");
+    }
+    const claimPrekeys = options.claimPrekeys === true;
+    let requestedDeviceIds: string[] | undefined;
+    if (options.deviceIds !== undefined) {
+      if (!Array.isArray(options.deviceIds) || options.deviceIds.length > 64 ||
+          options.deviceIds.some((id) => typeof id !== "string" || !UUID.test(id)) ||
+          new Set(options.deviceIds).size !== options.deviceIds.length) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Requested device identifiers are invalid.");
+      }
+      requestedDeviceIds = options.deviceIds as string[];
+    }
     if (!UUID.test(conversationId)) throw new ApiError(422, "VALIDATION_FAILED", "Conversation identifier is invalid.");
     const conversation = await this.db.conversation.findFirst({
       where: { id: conversationId, members: { some: { userId, leftAt: null } } },
@@ -251,7 +265,7 @@ export class E2EERelayService {
     const devices = await this.db.device.findMany({
       where: {
         userId: { in: memberIds },
-        id: { not: deviceId },
+        id: requestedDeviceIds ? { in: requestedDeviceIds } : { not: deviceId },
         protocolDeviceId: { not: null },
         sessions: { some: { revokedAt: null, expiresAt: { gt: this.now() } } },
       },
@@ -269,8 +283,8 @@ export class E2EERelayService {
     for (const bundle of bundles) {
       const device = byDevice.get(bundle.deviceId);
       if (!device || device.protocolDeviceId === null) continue;
-      const ecOneTimePreKey = await this.consumeOneTimePreKey(bundle.deviceId, "EC");
-      const kemOneTimePreKey = await this.consumeOneTimePreKey(bundle.deviceId, "KEM");
+      const ecOneTimePreKey = claimPrekeys ? await this.consumeOneTimePreKey(bundle.deviceId, "EC") : null;
+      const kemOneTimePreKey = claimPrekeys ? await this.consumeOneTimePreKey(bundle.deviceId, "KEM") : null;
       result.push({
         userId: device.userId,
         deviceId: bundle.deviceId,
