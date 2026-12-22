@@ -510,7 +510,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
     const service = new E2EERelayService(prisma);
 
     if (path === "/api/v1/e2ee/devices/keys" && request.method === "POST") {
-      return json({ success: true, data: await service.registerDeviceKeys(session.userId, session.deviceId, await readJsonBody(request)), error: null }, 201);
+      return json({ success: true, data: await service.registerDeviceKeys(session.userId, session.deviceId, await readJsonBody(request, 600_000)), error: null }, 201);
     }
 
     const bundlesMatch = path.match(/^\/api\/v1\/e2ee\/conversations\/([0-9a-f-]{36})\/bundles$/i);
@@ -520,7 +520,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
 
     const envelopesMatch = path.match(/^\/api\/v1\/e2ee\/conversations\/([0-9a-f-]{36})\/envelopes$/i);
     if (envelopesMatch && request.method === "POST") {
-      const body = await readJsonBody(request);
+      const body = await readJsonBody(request, 1_500_000);
       const input = typeof body === "object" && body !== null && !Array.isArray(body)
         ? { ...(body as Record<string, unknown>), conversationId: envelopesMatch[1] }
         : body;
