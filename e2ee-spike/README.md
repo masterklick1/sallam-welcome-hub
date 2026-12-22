@@ -11,10 +11,9 @@ This directory is an isolated, test-only protocol experiment. It is not imported
 - A second message verifies that the ratchet session advances.
 - IndexedDB persistence tests close and recreate the sender, then continue the same session.
 - A separate IndexedDB persistence test closes and recreates the recipient, then decrypts the next message in the same session.
+- A Playwright test launches two isolated Chromium browser contexts, exchanges a public prekey bundle and ciphertext, reloads each browser device, and verifies that the same session continues.
 
-The protocol round-trip uses in-memory storage only for isolated peers. Persistence tests use the SDK's IndexedDB store for the device being restarted. The test does not contact a hosted relay, production SALLAM API, or any user account. In-memory storage is strictly test-only.
-
-The SDK IndexedDB adapter uses one fixed database name per browser origin. The tests therefore exercise one persistent identity at a time; they do not pretend that two independent IndexedDB stores in the same origin are isolated devices.
+The protocol round-trip uses in-memory storage only for isolated peers. Persistence and browser tests use the SDK's IndexedDB store for each persistent device. The browser test uses separate browser contexts, so each device has an independent origin storage partition. Messages are passed through the Playwright test runner as a local test transport; no hosted relay, production SALLAM API, or user account is contacted. In-memory storage is strictly test-only.
 
 ## Run
 
@@ -24,8 +23,10 @@ Node.js 22:
 npm install
 npm run typecheck
 npm test
+npx playwright install chromium
+npm run test:browser
 ```
 
 ## Deliberate limits
 
-A passing test proves local protocol and IndexedDB ratchet restoration in the test runtime. It does not prove real-browser isolation, self-hosted relay behavior, per-device fanout, offline delivery, revocation, key rotation, or production security. Those remain separate gates before any SALLAM integration.
+Passing tests prove local protocol behavior, IndexedDB ratchet restoration, and a real Chromium two-context exchange with reloads. They do not prove a self-hosted relay, production per-device fanout, offline delivery, device revocation, key rotation, group messaging, encrypted attachments, or production security. Those remain separate gates before any SALLAM integration.
