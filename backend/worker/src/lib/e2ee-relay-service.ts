@@ -47,10 +47,11 @@ function containsPrivateMaterial(value: unknown, depth = 0): boolean {
   return false;
 }
 
-function parsePublicBundle(value: unknown): JsonRecord {
+function parsePublicBundle(value: unknown, protocolDeviceId: number, registrationId: number): JsonRecord {
   if (!isRecord(value)) throw new ApiError(422, "VALIDATION_FAILED", "Public key bundle is invalid.");
   const serialized = JSON.stringify(value);
   if (serialized.length > 32_768 || containsPrivateMaterial(value) ||
+      value.deviceId !== protocolDeviceId || value.registrationId !== registrationId ||
       !isRecord(value.identity) || !isRecord(value.ecSignedPreKey) || !isRecord(value.kemLastResortPreKey)) {
     throw new ApiError(422, "VALIDATION_FAILED", "Public key bundle is invalid or contains private material.");
   }
@@ -79,12 +80,13 @@ export class E2EERelayService {
   constructor(private readonly db: PrismaClient, private readonly now: () => Date = () => new Date()) {}
 
   async registerDeviceKeys(userId: string, deviceId: string, value: unknown) {
-    if (!isRecord(value) || Object.keys(value).some((key) => !["protocolVersion", "registrationId", "publicBundle", "oneTimePreKeys"].includes(key)) ||
+    if (!isRecord(value) || Object.keys(value).some((key) => !["protocolVersion", "registrationId", "protocolDeviceId", "publicBundle", "oneTimePreKeys"].includes(key)) ||
         value.protocolVersion !== PROTOCOL_VERSION ||
-        !Number.isSafeInteger(value.registrationId) || (value.registrationId as number) < 1 || (value.registrationId as number) > 16_383) {
+        !Number.isSafeInteger(value.registrationId) || (value.registrationId as number) < 1 || (value.registrationId as number) > 16_383 ||
+        !Number.isSafeInteger(value.protocolDeviceId) || (value.protocolDeviceId as number) < 1 || (value.protocolDeviceId as number) > 2_147_483_647) {
       throw new ApiError(422, "VALIDATION_FAILED", "E2EE device registration is invalid.");
     }
-    const publicBundle = parsePublicBundle(value.publicBundle);
+    const publicBundle = parsePublicBundle(value.publicBundle, value.protocolDeviceId as number, value.registrationId as number);
     const oneTimePreKeys = parseOneTimePreKeys(value.oneTimePreKeys);
     const now = this.now();
 
@@ -97,14 +99,15 @@ export class E2EERelayService {
           deviceId,
           protocolVersion: PROTOCOL_VERSION,
           registrationId: value.registrationId as number,
+          protocolDeviceId: value.protocolDeviceId as number,
           publicBundle: publicBundle as never,
         },
         update: {
           userId,
           protocolVersion: PROTOCOL_VERSION,
           registrationId: value.registrationId as number,
+          protocolDeviceId: value.protocolDeviceId as number,
           publicBundle: publicBundle as never,
-          revokedAt: null,
         },
       });
       if (oneTimePreKeys.length) {
@@ -178,8 +181,8 @@ export class E2EERelayService {
 
     const deviceIds = devices.map((device) => device.id);
     const bundles = await this.db.deviceKeyBundle.findMany({
-      where: { deviceId: { in: deviceIds }, revokedAt: null, protocolVersion: PROTOCOL_VERSION },
-      select: { deviceId: true, userId: true, registrationId: true, publicBundle: true },
+      where: { deviceId: { in: deviceIds }, protocolVersion: PROTOCOL_VERSION },
+      select: { deviceId: true, userId: true, registrationId: true, protocolDeviceId: true, publicBundle: true },
     });
     const byDevice = new Map(devices.map((device) => [device.id, device.userId]));
     const result = [];
@@ -190,6 +193,7 @@ export class E2EERelayService {
         deviceId: bundle.deviceId,
         protocolVersion: PROTOCOL_VERSION,
         registrationId: bundle.registrationId,
+        protocolDeviceId: bundle.protocolDeviceId,
         publicBundle: bundle.publicBundle,
         oneTimePreKey,
       });
