@@ -40,7 +40,7 @@ describe("E2EERelayService device key registration", () => {
     expect(result).toMatchObject({ registered: true, protocolVersion: 1, uploadedPrekeys: 2, availablePrekeys: 2 });
     expect(upsert).toHaveBeenCalledWith(expect.objectContaining({
       where: { deviceId: DEVICE },
-      create: expect.objectContaining({ userId: USER, deviceId: DEVICE, publicBundle: PUBLIC_BUNDLE }),
+      create: expect.objectContaining({ userId: USER, deviceId: DEVICE, protocolDeviceId: 55, publicBundle: PUBLIC_BUNDLE }),
     }));
     expect(createMany).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.arrayContaining([expect.objectContaining({ deviceId: DEVICE, keyId: 1 })]),
@@ -120,7 +120,7 @@ describe("E2EERelayService conversation bundles", () => {
 
     expect(result.bundles).toHaveLength(1);
     expect(result.bundles[0]).toMatchObject({
-      userId: PEER, deviceId: PEER_DEVICE, protocolVersion: 1, registrationId: 321,
+      userId: PEER, deviceId: PEER_DEVICE, protocolVersion: 1, registrationId: 321, protocolDeviceId: 77,
       oneTimePreKey: { keyId: 44, publicKey: btoa(String.fromCharCode(...new Uint8Array(32).fill(9))) },
     });
     expect(prekeyUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
@@ -138,7 +138,7 @@ describe("E2EERelayService conversation bundles", () => {
     const service = new E2EERelayService({
       conversation: { findFirst: vi.fn().mockResolvedValue({ type: "DIRECT", members: [{ userId: USER }, { userId: PEER }] }) },
       device: { findMany: vi.fn().mockResolvedValue([{ id: PEER_DEVICE, userId: PEER }]) },
-      deviceKeyBundle: { findMany: vi.fn().mockResolvedValue([{ deviceId: PEER_DEVICE, userId: PEER, registrationId: 321, publicBundle: PUBLIC_BUNDLE }]) },
+      deviceKeyBundle: { findMany: vi.fn().mockResolvedValue([{ deviceId: PEER_DEVICE, userId: PEER, registrationId: 321, protocolDeviceId: 77, publicBundle: { ...PUBLIC_BUNDLE, deviceId: 77, registrationId: 321 } }]) },
       deviceOneTimePreKey: { findFirst: prekeyFindFirst, updateMany: prekeyUpdateMany },
       userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
     } as never);
