@@ -18,7 +18,7 @@ type RealtimeFrame =
   | { event: 'typing'; conversationId: string; userId: string; typing: boolean }
   | { event: 'presence'; userId: string; online: boolean; lastSeenAt: string | null; presenceHidden?: boolean }
   | { event: 'conversation_updated'; conversationId: string; encryptionMode?: 'PLAINTEXT' | 'E2EE'; disappearAfterSeconds?: number | null }
-  | { event: 'e2ee_envelope'; id: string; messageId: string; conversationId: string; senderUserId: string; senderDeviceId: string; senderProtocolDeviceId: number; protocolVersion: number; ciphertext: string; createdAt: string; targetDeviceId?: string }
+  | { event: 'e2ee_envelope'; id: string; messageId: string; conversationId: string; senderUserId: string; senderDeviceId: string; senderProtocolDeviceId: number; protocolVersion: 1; ciphertext: string; createdAt: string; targetDeviceId?: string }
 
 let socket: WebSocket | null = null
 let reconnectTimer: number | null = null
