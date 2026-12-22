@@ -109,7 +109,7 @@ describe("E2EERelayService device key registration", () => {
       protocolVersion: 1,
       registrationId: 123,
       publicBundle: PUBLIC_BUNDLE,
-    })).rejects.toMatchObject({ status: 409, code: "DEVICE_KEY_BUNDLE_CONFLICT" });
+    })).rejects.toMatchObject({ status: 409, code: "CONFLICT" });
   });
 
   it("rejects private key material and duplicate prekey identifiers", async () => {
