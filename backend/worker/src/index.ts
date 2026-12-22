@@ -320,6 +320,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
         sourceLanguage: input.sourceLanguage, targetLanguage: input.targetLanguage };
     } else if (path === "/api/v1/messages" && request.method === "POST") {
       const input = await readJsonBody(request) as Record<string, unknown>;
+      await service.assertPlaintextAllowed(input.conversationId);
       if (input.translateTo !== undefined) {
         if (!isTranslationLanguage(input.translateTo) || !isTranslationLanguage(input.translateFrom)) {
           throw new ApiError(422, "VALIDATION_FAILED", "Translation languages are invalid.");
