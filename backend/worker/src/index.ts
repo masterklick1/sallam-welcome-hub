@@ -610,7 +610,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
         : body;
       const result = await service.sendEnvelopes(session.userId, session.deviceId, input, {
         deliver: async (envelopes) => {
-          await Promise.all(envelopes.map((envelope) => callGateway(env, envelope.recipientUserId, "/broadcast", {
+          const deliveries = await Promise.allSettled(envelopes.map((envelope) => callGateway(env, envelope.recipientUserId, "/broadcast", {
             event: "e2ee_envelope", id: envelope.id, envelopeId: envelope.id,
             conversationId: envelope.conversationId, senderUserId: envelope.senderUserId,
             senderDeviceId: envelope.senderDeviceId, senderProtocolDeviceId: envelope.senderProtocolDeviceId,
@@ -618,6 +618,8 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
             protocolVersion: envelope.protocolVersion, ciphertext: envelope.ciphertext,
             createdAt: envelope.createdAt.toISOString(),
           })));
+          const failedDelivery = deliveries.find((delivery) => delivery.status === "rejected");
+          if (failedDelivery?.status === "rejected") throw failedDelivery.reason;
         },
         retract: async (messageId, userIds) => {
           await Promise.all([...new Set(userIds)].map((userId) => callGateway(env, userId, "/broadcast", {
