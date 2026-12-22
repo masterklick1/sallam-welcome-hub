@@ -610,7 +610,7 @@ export class E2EERelayService {
           // Start the network fan-out and Postgres insert together. The transaction
           // commits only after both complete, so a failed write can still retract
           // the already-started realtime delivery before the HTTP request returns.
-          const [deliveryResult, insertResult] = await Promise.all([
+          const [deliveryResult, insertResult] = await Promise.allSettled([
             hooks.deliver(prepared),
             tx.e2EEEnvelope.createMany({
               data: prepared.map((item, index) => ({
@@ -620,8 +620,11 @@ export class E2EERelayService {
               })),
             }),
           ]);
-          void deliveryResult;
-          inserted = insertResult;
+          // Wait for both sides to settle before retracting; otherwise a late
+          // gateway completion could arrive after the compensating failure event.
+          if (deliveryResult.status === "rejected") throw deliveryResult.reason;
+          if (insertResult.status === "rejected") throw insertResult.reason;
+          inserted = insertResult.value;
         } else {
           inserted = await tx.e2EEEnvelope.createMany({
             data: prepared.map((item, index) => ({
