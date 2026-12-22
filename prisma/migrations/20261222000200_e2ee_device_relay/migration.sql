@@ -59,8 +59,8 @@ CREATE TABLE IF NOT EXISTS "E2EEEnvelope" (
     FOREIGN KEY ("recipientUserId", "recipientDeviceId") REFERENCES "Device"("userId", "id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS "E2EEEnvelope_senderDeviceId_clientEnvelopeId_recipientDeviceId_key"
-  ON "E2EEEnvelope"("senderDeviceId", "clientEnvelopeId", "recipientDeviceId");
+CREATE UNIQUE INDEX IF NOT EXISTS "E2EEEnvelope_senderDeviceId_conversationId_clientEnvelopeId_recipientDeviceId_key"
+  ON "E2EEEnvelope"("senderDeviceId", "conversationId", "clientEnvelopeId", "recipientDeviceId");
 CREATE INDEX IF NOT EXISTS "E2EEEnvelope_recipientDeviceId_acknowledgedAt_createdAt_idx"
   ON "E2EEEnvelope"("recipientDeviceId", "acknowledgedAt", "createdAt");
 CREATE INDEX IF NOT EXISTS "E2EEEnvelope_conversationId_createdAt_idx"
