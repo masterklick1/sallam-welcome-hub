@@ -60,10 +60,11 @@ function parsePublicBundle(value: unknown, protocolDeviceId: number, registratio
 
 function parseOneTimePreKeys(value: unknown): OneTimePreKeyInput[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > 100) {
-    throw new ApiError(422, "VALIDATION_FAILED", "At most 100 one-time prekeys can be uploaded at once.");
+  if (!Array.isArray(value) || value.length > 200) {
+    throw new ApiError(422, "VALIDATION_FAILED", "At most 100 EC and 100 KEM one-time prekeys can be uploaded at once.");
   }
   const ids = new Set<string>();
+  const counts = { EC: 0, KEM: 0 };
   return value.map((item) => {
     if (!isRecord(item) || Object.keys(item).some((key) => !["type", "keyId", "publicKey", "signature"].includes(key)) ||
         (item.type !== "EC" && item.type !== "KEM") ||
@@ -72,9 +73,13 @@ function parseOneTimePreKeys(value: unknown): OneTimePreKeyInput[] {
     }
     const type = item.type;
     const keyId = item.keyId as number;
-    const uniqueId = `${type}:${keyId}`;
-    if (ids.has(uniqueId as never)) throw new ApiError(422, "VALIDATION_FAILED", "One-time prekey identifiers must be unique per type.");
-    ids.add(uniqueId as never);
+    const uniqueId = type + ":" + keyId;
+    if (ids.has(uniqueId)) throw new ApiError(422, "VALIDATION_FAILED", "One-time prekey identifiers must be unique per type.");
+    ids.add(uniqueId);
+    counts[type] += 1;
+    if (counts[type] > MAX_ONE_TIME_PREKEYS_PER_TYPE) {
+      throw new ApiError(422, "VALIDATION_FAILED", "At most 100 one-time prekeys of each type can be uploaded.");
+    }
     const publicKey = decodeBase64(item.publicKey, type === "EC" ? 32 : 1569, type === "EC" ? 32 : 1569, "One-time prekey");
     const signature = type === "KEM" ? decodeBase64(item.signature, 64, 64, "KEM one-time prekey signature") : undefined;
     if (type === "EC" && item.signature !== undefined) {
