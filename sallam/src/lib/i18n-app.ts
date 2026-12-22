@@ -184,6 +184,12 @@ const rows = {
   'msg.kind.message': ['Сообщение', 'Message', 'Xabar', 'Хабар', 'Паём'],
   'msg.kind.sticker': ['Стикер', 'Sticker', 'Stiker', 'Стикер', 'Стикер'],
   'msg.deleted': ['Сообщение удалено', 'Message deleted', 'Xabar oʻchirildi', 'Хабар жойылды', 'Паём нест карда шуд'],
+  'msg.encrypted': ['🔒 Зашифрованное сообщение', '🔒 Encrypted message', '🔒 Shifrlangan xabar', '🔒 Шифрланған хабар', '🔒 Паёми рамзгузоришуда'],
+  'chat.e2ee.enable': ['Включить сквозное шифрование', 'Enable end-to-end encryption', 'Uchdan-uch shifrlashni yoqish', 'Шеттен-шетке шифрлауды қосу', 'Фаъол кардани рамзгузории сар то сар'],
+  'chat.e2ee.waiting': ['Ожидаем согласие собеседника', 'Waiting for the other person to accept', 'Suhbatdosh roziligi kutilmoqda', 'Әңгімелесушінің келісімі күтілуде', 'Интизори розигии ҳамсуҳбат'],
+  'chat.e2ee.enabled': ['Сквозное шифрование включено', 'End-to-end encryption is enabled', 'Uchdan-uch shifrlash yoqilgan', 'Шеттен-шетке шифрлау қосылды', 'Рамзгузории сар то сар фаъол аст'],
+  'chat.e2ee.devices': ['Откройте SALLAM на остальных активных устройствах и повторите', 'Open SALLAM on your other active devices and try again', 'Boshqa faol qurilmalarda SALLAMni ochib, qayta urinib ko‘ring', 'Басқа белсенді құрылғыларда SALLAM ашып, қайталап көріңіз', 'SALLAM-ро дар дастгоҳҳои фаъоли дигар кушоед ва такрор кунед'],
+  'chat.e2ee.failed': ['Не удалось включить шифрование', 'Could not enable encryption', 'Shifrlashni yoqib bo‘lmadi', 'Шифрлауды қосу мүмкін болмады', 'Рамзгузорӣ фаъол нашуд'],
 
   'chat.lastSeenToday': ['был(а) в сети в {time}', 'last seen at {time}', 'oxirgi faollik: {time}', 'соңғы рет желіде: {time}', 'охирин бор дар шабака: {time}'],
   'chat.lastSeen': ['был(а) в сети {time}', 'last seen {time}', 'oxirgi faollik: {time}', 'соңғы рет желіде: {time}', 'охирин бор дар шабака: {time}'],
