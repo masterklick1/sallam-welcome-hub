@@ -509,6 +509,10 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
     const session = await auth.authenticate(request.headers.get("authorization"));
     const service = new E2EERelayService(prisma);
 
+    if (path === "/api/v1/e2ee/devices/slot" && request.method === "POST") {
+      return json({ success: true, data: await service.getOrAssignProtocolDeviceId(session.userId, session.deviceId), error: null });
+    }
+
     if (path === "/api/v1/e2ee/devices/keys" && request.method === "POST") {
       return json({ success: true, data: await service.registerDeviceKeys(session.userId, session.deviceId, await readJsonBody(request, 600_000)), error: null }, 201);
     }
