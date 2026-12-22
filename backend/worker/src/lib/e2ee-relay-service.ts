@@ -170,7 +170,7 @@ export class E2EERelayService {
         const inserted = await tx.deviceOneTimePreKey.createMany({
           data: oneTimePreKeys.map((key) => ({
             deviceId, type: key.type, keyId: key.keyId, publicKey: key.publicKey,
-            signature: key.signature, createdAt: now,
+            signature: key.signature ?? null, createdAt: now,
           })),
           skipDuplicates: true,
         });
