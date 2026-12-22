@@ -35,7 +35,9 @@ function fromBase64Url(value: string): Uint8Array {
   if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error("Invalid E2E key or ciphertext encoding.");
   const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
   const binary = atob(base64 + "=".repeat((4 - base64.length % 4) % 4));
-  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  if (toBase64Url(bytes) !== value) throw new Error("Non-canonical E2E key or ciphertext encoding.");
+  return bytes;
 }
 
 export async function generateE2EKeyPair(): Promise<E2EKeyPair> {
