@@ -12,10 +12,8 @@ CREATE TABLE IF NOT EXISTS "DeviceKeyBundle" (
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" TIMESTAMP(3) NOT NULL,
   CONSTRAINT "DeviceKeyBundle_pkey" PRIMARY KEY ("id"),
-  CONSTRAINT "DeviceKeyBundle_userId_fkey"
-    FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE,
-  CONSTRAINT "DeviceKeyBundle_userId_deviceId_fkey"
-    FOREIGN KEY ("userId", "deviceId") REFERENCES "Device"("userId", "id") ON DELETE CASCADE ON UPDATE CASCADE
+  CONSTRAINT "DeviceKeyBundle_deviceId_fkey"
+    FOREIGN KEY ("deviceId") REFERENCES "Device"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS "DeviceKeyBundle_deviceId_key" ON "DeviceKeyBundle"("deviceId");
@@ -55,14 +53,10 @@ CREATE TABLE IF NOT EXISTS "E2EEEnvelope" (
   CONSTRAINT "E2EEEnvelope_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "E2EEEnvelope_conversationId_fkey"
     FOREIGN KEY ("conversationId") REFERENCES "Conversation"("id") ON DELETE CASCADE ON UPDATE CASCADE,
-  CONSTRAINT "E2EEEnvelope_senderUserId_fkey"
-    FOREIGN KEY ("senderUserId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE,
-  CONSTRAINT "E2EEEnvelope_recipientUserId_fkey"
-    FOREIGN KEY ("recipientUserId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE,
-  CONSTRAINT "E2EEEnvelope_senderDeviceId_fkey"
-    FOREIGN KEY ("senderDeviceId") REFERENCES "Device"("id") ON DELETE CASCADE ON UPDATE CASCADE,
-  CONSTRAINT "E2EEEnvelope_recipientDeviceId_fkey"
-    FOREIGN KEY ("recipientDeviceId") REFERENCES "Device"("id") ON DELETE CASCADE ON UPDATE CASCADE
+  CONSTRAINT "E2EEEnvelope_senderUserId_senderDeviceId_fkey"
+    FOREIGN KEY ("senderUserId", "senderDeviceId") REFERENCES "Device"("userId", "id") ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT "E2EEEnvelope_recipientUserId_recipientDeviceId_fkey"
+    FOREIGN KEY ("recipientUserId", "recipientDeviceId") REFERENCES "Device"("userId", "id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS "E2EEEnvelope_senderDeviceId_clientEnvelopeId_recipientDeviceId_key"
