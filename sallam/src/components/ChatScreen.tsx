@@ -407,7 +407,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
                   disabled={e2eeBusy}
                   onClick={() => {
                     if (!chat?.id) return
-                    const confirmed = window.confirm(t('chat.e2ee.disable'))
+                    const confirmed = window.confirm(t('chat.e2ee.disableConfirm'))
                     if (!confirmed) return
                     setE2eeBusy(true)
                     setE2eeFeedback('')
