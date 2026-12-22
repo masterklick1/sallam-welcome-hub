@@ -40,14 +40,23 @@ export class LinkedDeviceService {
     if (decoded.length !== 65 || decoded[0] !== 4) {
       throw new ApiError(422, "VALIDATION_FAILED", "E2E public key must be an uncompressed P-256 key.");
     }
-    const device = await this.db.device.updateMany({
-      where: { id: (await this.db.session.findFirst({
-        where: { id: sessionId, userId, revokedAt: null, expiresAt: { gt: this.now() } },
-        select: { deviceId: true },
-      }))?.deviceId ?? "", userId },
-      data: { e2ePublicKey: value.publicKey, e2eKeyVersion: 1, e2eKeyPublishedAt: this.now() },
+    const session = await this.db.session.findFirst({
+      where: { id: sessionId, userId, revokedAt: null, expiresAt: { gt: this.now() } },
+      select: { deviceId: true },
     });
-    if (device.count !== 1) throw new ApiError(401, "UNAUTHORIZED", "Authenticated device is not available.");
+    if (!session) throw new ApiError(401, "UNAUTHORIZED", "Authenticated device is not available.");
+    const existing = await this.db.device.findFirst({
+      where: { id: session.deviceId, userId },
+      select: { e2ePublicKey: true, e2eKeyVersion: true },
+    });
+    if (!existing) throw new ApiError(401, "UNAUTHORIZED", "Authenticated device is not available.");
+    if (existing.e2ePublicKey && existing.e2ePublicKey !== value.publicKey) {
+      throw new ApiError(409, "CONFLICT", "This device already has an E2E identity key. Key replacement requires a separate verified recovery flow.");
+    }
+    await this.db.device.update({
+      where: { id: session.deviceId },
+      data: { e2ePublicKey: value.publicKey, e2eKeyVersion: 1, e2eKeyPublishedAt: existing.e2ePublicKey ? undefined : this.now() },
+    });
     return { published: true, version: 1 };
   }
 
