@@ -367,7 +367,7 @@ export class E2EERelayService {
       }
       if (conversation.encryptionMode === "E2EE") return { enabled: true, acceptedByAll: true, missingDeviceCount: 0 };
 
-      await tx.conversationMember.updateMany({
+      const acceptance = await tx.conversationMember.updateMany({
         where: { conversationId, userId, leftAt: null, e2eeAcceptedAt: null },
         data: { e2eeAcceptedAt: now },
       });
@@ -377,7 +377,7 @@ export class E2EERelayService {
       });
       const acceptedByAll = members.length === 2 && members.every((member) => member.e2eeAcceptedAt !== null);
       if (!acceptedByAll) {
-        return { enabled: false, acceptedByAll: false, acceptedCount: members.filter((member) => member.e2eeAcceptedAt !== null).length, missingDeviceCount: 0 };
+        return { enabled: false, acceptedByAll: false, acceptedCount: members.filter((member) => member.e2eeAcceptedAt !== null).length, missingDeviceCount: 0, consentRequested: acceptance.count > 0 };
       }
 
       const memberIds = members.map((member) => member.userId);
