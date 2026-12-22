@@ -1639,7 +1639,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
           const client = await getSallamE2EEClient()
           const prepared = await client.prepareEncryptedMessage(activeChatId, safeText, clientMessageId)
           if (!prepared.envelopes.length) throw new Error('No active recipient devices are ready for encrypted messaging.')
-          const encrypted = await client.submitPreparedMessage(activeChatId, prepared)
+          let encrypted: Awaited<ReturnType<typeof client.submitPreparedMessage>>
+          try {
+            encrypted = await client.submitPreparedMessage(activeChatId, prepared)
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : String(error)
+            if (!reason.includes('E2EE_DEVICE_SET_CHANGED')) throw error
+            // The recipient device set changed while the cached session was in use.
+            // Refresh once, establish any new sessions, then retry this same message ID.
+            client.invalidateConversationDevices(activeChatId)
+            const refreshed = await client.prepareEncryptedMessage(activeChatId, safeText, clientMessageId)
+            if (!refreshed.envelopes.length) throw new Error('No active recipient devices are ready for encrypted messaging.')
+            encrypted = await client.submitPreparedMessage(activeChatId, refreshed)
+          }
           sentMessageId = encrypted.messageId
           void cacheSallamE2EEMessage(sendSession?.userId || '', activeChatId, encrypted.messageId, safeText).catch((error) => {
             console.warn('SALLAM encrypted message was sent but could not be cached locally:', error)
