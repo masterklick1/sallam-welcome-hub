@@ -12,7 +12,7 @@ type RealtimeSender = {
 };
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-const decodeE2ECiphertext = (value: unknown): Uint8Array => {
+const decodeE2ECiphertext = (value: unknown): Uint8Array<ArrayBuffer> => {
   if (typeof value !== "string" || value.length < 32 || value.length > 140000 || !/^[A-Za-z0-9_-]+$/.test(value)) throw new ApiError(422, "VALIDATION_FAILED", "Encrypted message payload is invalid.");
   const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
   let binary: string;
@@ -589,7 +589,12 @@ export class ChatService {
             attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
             receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
           },
-        });
+        }) as unknown as {
+          createdAt: Date;
+          replyTo: { conversationId: string } | null;
+          attachments: Array<{ sizeBytes: bigint | number; [key: string]: unknown }>;
+          [key: string]: unknown;
+        };
         timing.transactionMessageCreateMs = Math.round((performance.now() - messageCreateStartedAt) * 10) / 10;
         const conversationUpdateStartedAt = performance.now();
         await tx.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: fullMessage.createdAt } });
