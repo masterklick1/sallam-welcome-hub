@@ -8,6 +8,7 @@ import { ResendEmailVerificationProvider } from "./lib/resend-email-provider";
 import { ChatService } from "./lib/chat-service";
 import { PasswordResetService } from "./lib/password-reset-service";
 import { LinkedDeviceService } from "./lib/linked-device-service";
+import { E2EERelayService } from "./lib/e2ee-relay-service";
 import { MessageMutationService } from "./lib/message-mutation-service";
 import { MediaService } from "./lib/media-service";
 import { createRealtimeTicket, verifyRealtimeTicket } from "./lib/realtime-ticket";
@@ -233,7 +234,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     let createdMessage: { conversationId: string; message: unknown } | null = null;
     let changedMessageId: string | null = null;
     if (path === "/api/v1/realtime/ticket" && request.method === "POST") {
-      data = await createRealtimeTicket(session.userId, session.sessionId, env.SALLAM_ACCESS_TOKEN_SECRET!);
+      data = await createRealtimeTicket(session.userId, session.sessionId, session.deviceId, env.SALLAM_ACCESS_TOKEN_SECRET!);
     } else if (path === "/api/v1/media/upload" && request.method === "POST" && media) {
       data = await media.upload(request);
     } else if (/^\/api\/v1\/media\/upload\/[0-9a-f-]{36}$/i.test(path) && request.method === "DELETE" && media) {
@@ -496,6 +497,65 @@ async function handleLinkedDevices(request: Request, env: Env): Promise<Response
     throw new ApiError(404, "NOT_FOUND", "Route not found.");
   } finally { await prisma.$disconnect(); }
 }
+
+async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+  if (!env.DATABASE_URL || !env.SALLAM_ACCESS_TOKEN_SECRET || env.SALLAM_ACCESS_TOKEN_SECRET.length < 32) {
+    throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Encrypted delivery is not configured.");
+  }
+  const path = new URL(request.url).pathname;
+  const prisma = createDatabase(env);
+  try {
+    const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
+    const session = await auth.authenticate(request.headers.get("authorization"));
+    const service = new E2EERelayService(prisma);
+
+    if (path === "/api/v1/e2ee/devices/keys" && request.method === "POST") {
+      return json({ success: true, data: await service.registerDeviceKeys(session.userId, session.deviceId, await readJsonBody(request)), error: null }, 201);
+    }
+
+    const bundlesMatch = path.match(/^\/api\/v1\/e2ee\/conversations\/([0-9a-f-]{36})\/bundles$/i);
+    if (bundlesMatch && request.method === "GET") {
+      return json({ success: true, data: await service.getConversationBundles(session.userId, session.deviceId, bundlesMatch[1]!), error: null });
+    }
+
+    const envelopesMatch = path.match(/^\/api\/v1\/e2ee\/conversations\/([0-9a-f-]{36})\/envelopes$/i);
+    if (envelopesMatch && request.method === "POST") {
+      const body = await readJsonBody(request);
+      const input = typeof body === "object" && body !== null && !Array.isArray(body)
+        ? { ...(body as Record<string, unknown>), conversationId: envelopesMatch[1] }
+        : body;
+      const result = await service.sendEnvelopes(session.userId, session.deviceId, input);
+      const notify = Promise.all(result.envelopes.map((envelope) => callGateway(env, envelope.recipientUserId, "/broadcast", {
+        event: "e2ee_envelope",
+        envelopeId: envelope.id,
+        conversationId: envelope.conversationId,
+        senderUserId: envelope.senderUserId,
+        senderDeviceId: envelope.senderDeviceId,
+        targetDeviceId: envelope.recipientDeviceId,
+        protocolVersion: envelope.protocolVersion,
+        ciphertext: envelope.ciphertext,
+        createdAt: envelope.createdAt.toISOString(),
+      })));
+      if (ctx) ctx.waitUntil(notify); else await notify;
+      return json({
+        success: true,
+        data: { accepted: result.accepted, inserted: result.inserted, envelopeIds: result.envelopes.map((item) => item.id) },
+        error: null,
+      }, 202);
+    }
+
+    if (path === "/api/v1/e2ee/envelopes/pending" && request.method === "GET") {
+      return json({ success: true, data: await service.listPendingEnvelopes(session.deviceId), error: null });
+    }
+    if (path === "/api/v1/e2ee/envelopes/ack" && request.method === "POST") {
+      return json({ success: true, data: await service.acknowledgeEnvelopes(session.deviceId, await readJsonBody(request)), error: null });
+    }
+    throw new ApiError(404, "NOT_FOUND", "Route not found.");
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
 async function handlePasswordReset(request: Request, env: Env): Promise<Response> {
   if (request.method !== "POST") throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
   if (!env.DATABASE_URL || !env.SALLAM_VERIFICATION_SECRET || env.SALLAM_VERIFICATION_SECRET.length < 32) {
@@ -559,6 +619,7 @@ export default {
         forwardedRequest.headers.set("x-sallam-ticket-nonce", claims.nonce);
         forwardedRequest.headers.set("x-sallam-user-id", claims.userId);
         forwardedRequest.headers.set("x-sallam-session-id", claims.sessionId);
+        forwardedRequest.headers.set("x-sallam-device-id", claims.deviceId);
         return stub.fetch(forwardedRequest);
       }
 
@@ -597,6 +658,14 @@ export default {
         } finally {
           await prisma.$disconnect();
         }
+      }
+
+      if (url.pathname.startsWith("/api/v1/e2ee/")) {
+        const response = await handleE2EE(request, env, ctx);
+        const responseHeaders = new Headers(response.headers);
+        cors.forEach((value, key) => responseHeaders.set(key, value));
+        responseHeaders.set("x-request-id", id);
+        return new Response(response.body, { status: response.status, headers: responseHeaders });
       }
 
       if (
