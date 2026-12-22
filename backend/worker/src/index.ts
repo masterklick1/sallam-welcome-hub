@@ -483,6 +483,13 @@ async function handleLinkedDevices(request: Request, env: Env): Promise<Response
     }
     const auth = new AuthService(prisma, accessTokenSecret);
     const session = await auth.authenticate(request.headers.get("authorization"));
+    if (path === "/api/v1/devices/e2e-key" && request.method === "POST") {
+      return json({ success: true, data: await service.publishE2EKey(session.userId, session.sessionId, body), error: null });
+    }
+    const e2eDevicesMatch = path.match(/^\/api\/v1\/conversations\/([0-9a-f-]{36})\/e2e-devices$/i);
+    if (e2eDevicesMatch && request.method === "GET") {
+      return json({ success: true, data: await service.listConversationE2EDevices(session.userId, e2eDevicesMatch[1]!), error: null });
+    }
     if (path === "/api/v1/devices/link/approve" && request.method === "POST") {
       return json({ success: true, data: await service.approveChallenge(session.userId, body), error: null });
     }
@@ -646,7 +653,8 @@ export default {
       }
 
       if (
-        ["/api/v1/devices/link/request", "/api/v1/devices/link/approve", "/api/v1/devices/link/claim", "/api/v1/devices", "/api/v1/devices/revoke-others"].includes(url.pathname) ||
+        ["/api/v1/devices/link/request", "/api/v1/devices/link/approve", "/api/v1/devices/link/claim", "/api/v1/devices", "/api/v1/devices/revoke-others", "/api/v1/devices/e2e-key"].includes(url.pathname) ||
+        /^\/api\/v1\/conversations\/[0-9a-f-]{36}\/e2e-devices$/i.test(url.pathname) ||
         /^\/api\/v1\/devices\/[0-9a-f-]{36}$/i.test(url.pathname)
       ) {
         const response = await handleLinkedDevices(request, env);
