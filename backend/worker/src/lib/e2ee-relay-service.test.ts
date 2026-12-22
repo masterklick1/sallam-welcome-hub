@@ -15,6 +15,41 @@ const PUBLIC_BUNDLE = {
   kemLastResortPreKey: { keyId: 8, publicKey: KEY },
 };
 
+describe("E2EERelayService server-owned device slots", () => {
+  it("returns an existing protocol slot without reallocating it", async () => {
+    const aggregate = vi.fn();
+    const service = new E2EERelayService({
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        $queryRawUnsafe: vi.fn(),
+        device: { findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: 9 }), aggregate },
+      })),
+    } as never);
+    await expect(service.getOrAssignProtocolDeviceId(USER, DEVICE)).resolves.toEqual({ protocolDeviceId: 9 });
+    expect(aggregate).not.toHaveBeenCalled();
+  });
+
+  it("allocates the next account-scoped slot while holding the account row lock", async () => {
+    const lock = vi.fn().mockResolvedValue([]);
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const service = new E2EERelayService({
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        $queryRawUnsafe: lock,
+        device: {
+          findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: null }),
+          aggregate: vi.fn().mockResolvedValue({ _max: { protocolDeviceId: 3 } }),
+          updateMany,
+        },
+      })),
+    } as never);
+    await expect(service.getOrAssignProtocolDeviceId(USER, DEVICE)).resolves.toEqual({ protocolDeviceId: 4 });
+    expect(lock).toHaveBeenCalledOnce();
+    expect(updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: DEVICE, userId: USER, protocolDeviceId: null },
+      data: { protocolDeviceId: 4 },
+    }));
+  });
+});
+
 describe("E2EERelayService device key registration", () => {
   it("stores only a validated public bundle and uploads one-time prekeys", async () => {
     const upsert = vi.fn().mockResolvedValue({});
@@ -40,7 +75,7 @@ describe("E2EERelayService device key registration", () => {
     expect(result).toMatchObject({ registered: true, protocolVersion: 1, uploadedPrekeys: 2, availablePrekeys: 2 });
     expect(upsert).toHaveBeenCalledWith(expect.objectContaining({
       where: { deviceId: DEVICE },
-      create: expect.objectContaining({ userId: USER, deviceId: DEVICE, protocolDeviceId: 55, publicBundle: PUBLIC_BUNDLE }),
+      create: expect.objectContaining({ userId: USER, deviceId: DEVICE, publicBundle: PUBLIC_BUNDLE }),
     }));
     expect(createMany).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.arrayContaining([expect.objectContaining({ deviceId: DEVICE, keyId: 1 })]),
@@ -82,14 +117,12 @@ describe("E2EERelayService device key registration", () => {
     await expect(service.registerDeviceKeys(USER, DEVICE, {
       protocolVersion: 1,
       registrationId: 123,
-      protocolDeviceId: 55,
       publicBundle: { ...PUBLIC_BUNDLE, privateKey: KEY },
     })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
 
     await expect(service.registerDeviceKeys(USER, DEVICE, {
       protocolVersion: 1,
       registrationId: 123,
-      protocolDeviceId: 55,
       publicBundle: PUBLIC_BUNDLE,
       oneTimePreKeys: [{ keyId: 1, publicKey: KEY }, { keyId: 1, publicKey: KEY }],
     })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
@@ -104,7 +137,7 @@ describe("E2EERelayService conversation bundles", () => {
     });
     const deviceFindMany = vi.fn().mockResolvedValue([{ id: PEER_DEVICE, userId: PEER, protocolDeviceId: 77 }]);
     const bundleFindMany = vi.fn().mockResolvedValue([{
-      deviceId: PEER_DEVICE, userId: PEER, registrationId: 321, publicBundle: PUBLIC_BUNDLE,
+      deviceId: PEER_DEVICE, userId: PEER, registrationId: 321, publicBundle: { ...PUBLIC_BUNDLE, deviceId: 77, registrationId: 321 },
     }]);
     const prekeyFindFirst = vi.fn().mockResolvedValue({ id: "prekey-row", keyId: 44, publicKey: new Uint8Array(32).fill(9) });
     const prekeyUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
