@@ -87,6 +87,7 @@ model User {
   hiddenMessages    MessageHidden[]       @relation("HiddenMessageUser")
   sentE2EEEnvelopes E2EEEnvelope[]        @relation("E2EEEnvelopeSender")
   receivedE2EEEnvelopes E2EEEnvelope[]    @relation("E2EEEnvelopeRecipient")
+  deviceKeyBundles DeviceKeyBundle[]
 
   @@index([createdAt])
 }
