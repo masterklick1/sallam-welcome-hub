@@ -152,6 +152,7 @@ export default function MessageBubble({
   menuOnTap = false,
 }: MessageBubbleProps) {
   const { setFullscreenImage, emojiStyle } = useChatStore()
+  const protectedContent = useChatStore((state) => state.chats.find((chat) => chat.id === message.chatId)?.protectedContent === true)
   const t = useT()
   const language = useUserSettingsStore((state) => state.language) as TranslationLanguage
   const [translatedText, setTranslatedText] = useState<string | null>(null)
@@ -260,7 +261,7 @@ export default function MessageBubble({
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
       onTouchCancel={handleTouchEnd}
-      onContextMenu={(event) => { if (menuOnTap) { event.preventDefault(); onLongPress() } }}
+      onContextMenu={(event) => { if (protectedContent || menuOnTap) { event.preventDefault(); if (!protectedContent) onLongPress() } }}
       style={swipeOffset ? { transform: `translateX(${swipeOffset}px)` } : { transition: 'transform 160ms ease-out' }}
     >
       {swipeOffset > 0 && (
@@ -275,6 +276,7 @@ export default function MessageBubble({
       <div
         className={clsx(
           'relative max-w-[78%] px-3.5 pt-2.5 pb-2',
+          protectedContent && 'select-none',
           isOwn
             ? 'bg-gradient-to-br from-bubble-own to-[#e0e7ff] dark:from-bubble-own-dark dark:to-[#234365] rounded-bubble rounded-br-[6px]'
             : 'bg-white dark:bg-bubble-peer-dark rounded-bubble rounded-bl-[6px] shadow-bubble border border-gray-100/40 dark:border-gray-700/20',
@@ -394,15 +396,16 @@ export default function MessageBubble({
               </div>
             )
             return (
-              <button key={attachment.id} type="button" onClick={(event) => { event.stopPropagation(); setFullscreenImage(imageUrl) }} className="mb-2 rounded-xl overflow-hidden cursor-zoom-in block">
-                <img src={imageUrl} alt={attachment.fileName} className="max-w-[260px] max-h-[260px] object-contain rounded-xl" loading="lazy" />
+              <button key={attachment.id} type="button" onClick={(event) => { event.stopPropagation(); setFullscreenImage(imageUrl) }} className="mb-2 rounded-xl overflow-hidden cursor-zoom-in block" onContextMenu={(event) => { if (protectedContent) event.preventDefault() }}>
+                <img src={imageUrl} alt={attachment.fileName} draggable={!protectedContent} onDragStart={(event) => { if (protectedContent) event.preventDefault() }} onContextMenu={(event) => { if (protectedContent) event.preventDefault() }} className="max-w-[260px] max-h-[260px] object-contain rounded-xl" loading="lazy" />
                 <span className="block px-1 pt-1 text-left text-[10px] text-gray-500">{attachment.fileName} · {formatAttachmentSize(attachment.sizeBytes)}</span>
               </button>
             )
           }
+          if (protectedContent) return <div key={attachment.id} className="mb-2 flex items-center gap-3 rounded-xl border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 px-3 py-2.5 text-left"><FileText size={22} className="shrink-0 text-brand" /><span className="min-w-0 flex-1 truncate text-[13px]">{attachment.fileName}</span></div>
           return (
             <a
-              key={attachment.id}
+              key={attachment.id
               href={imageUrl || undefined}
               onClick={async (event) => {
                 if (imageUrl) return
@@ -443,7 +446,7 @@ export default function MessageBubble({
               }
               className="text-[14px] leading-relaxed text-gray-900 dark:text-gray-100 break-words whitespace-pre-wrap"
               copiedCodeIndex={copiedCodeIndex}
-              onCopyCode={handleCopyCode}
+              onCopyCode={protectedContent ? () => {} : handleCopyCode}
             />
 
             {/* Sender: show the translated copy without replacing the author's text. */}

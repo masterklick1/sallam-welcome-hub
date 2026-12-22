@@ -12,6 +12,7 @@ type ReceiptUpdate = {
 type RealtimeFrame =
   | { event: 'message_created' | 'message_updated'; conversationId: string; message: SallamMessage }
   | { event: 'receipts_updated'; conversationId: string; userId: string; readAt: string; receiptUpdates: ReceiptUpdate[] }
+  | { event: 'conversation_updated'; conversationId: string; protectedContent?: boolean; disappearAfterSeconds?: number | null }
   | { event: 'conversation_read'; conversationId: string; userId: string; readAt: string }
   | { event: 'message_failed'; conversationId: string; messageId: string }
   | { event: 'typing'; conversationId: string; userId: string; typing: boolean }
@@ -255,6 +256,10 @@ async function connect(currentGeneration: number): Promise<void> {
       }
       const frame = parsed as unknown as RealtimeFrame
       const state = useChatStore.getState()
+      if (frame.event === 'conversation_updated' && typeof frame.conversationId === 'string') {
+        useChatStore.setState((current) => ({ chats: current.chats.map((chat) => chat.id === frame.conversationId ? { ...chat, ...(typeof frame.protectedContent === 'boolean' ? { protectedContent: frame.protectedContent } : {}) } : chat) }))
+        return
+      }
       if (frame.event === 'typing') {
         if (typeof frame.conversationId === 'string' && frame.userId !== session.userId) applyTyping(frame.conversationId, frame.typing === true)
         return
