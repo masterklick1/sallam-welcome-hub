@@ -90,6 +90,13 @@ export class SallamE2EERelayHttpApi implements SallamE2EERelayApi {
     return this.request("/api/v1/e2ee/envelopes/pending", "GET");
   }
 
+  listConversationEnvelopes(conversationId: string): Promise<RelayEnvelope[]> {
+    return this.request(
+      `/api/v1/e2ee/conversations/${encodeURIComponent(conversationId)}/envelopes`,
+      "GET",
+    );
+  }
+
   acknowledgeEnvelopes(envelopeIds: string[]): Promise<{ acknowledged: number }> {
     return this.request("/api/v1/e2ee/envelopes/ack", "POST", { envelopeIds });
   }

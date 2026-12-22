@@ -243,7 +243,7 @@ export class E2EERelayService {
     if (!UUID.test(conversationId)) throw new ApiError(422, "VALIDATION_FAILED", "Conversation identifier is invalid.");
     const conversation = await this.db.conversation.findFirst({
       where: { id: conversationId, members: { some: { userId, leftAt: null } } },
-      select: { type: true, members: { where: { leftAt: null }, select: { userId: true } } },
+      select: { type: true, encryptionMode: true, disappearAfterSeconds: true, members: { where: { leftAt: null }, select: { userId: true } } },
     });
     if (!conversation) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
 
@@ -299,6 +299,58 @@ export class E2EERelayService {
     return { protocolVersion: PROTOCOL_VERSION, bundles: result };
   }
 
+  async acceptConversationE2EE(userId: string, deviceId: string, conversationId: string) {
+    const now = this.now();
+    return this.db.$transaction(async (tx) => {
+      await tx.$queryRawUnsafe('SELECT "id" FROM "Conversation" WHERE "id" = $1::uuid FOR UPDATE', conversationId);
+      const conversation = await tx.conversation.findFirst({
+        where: { id: conversationId, members: { some: { userId, leftAt: null } } },
+        select: {
+          type: true,
+          encryptionMode: true,
+          members: { where: { leftAt: null }, select: { userId: true, e2eeAcceptedAt: true } },
+        },
+      });
+      if (!conversation) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
+      if (conversation.type !== "DIRECT" || conversation.members.length !== 2) {
+        throw new ApiError(409, "CONFLICT", "E2EE is currently available for one-to-one conversations only.");
+      }
+      if (conversation.encryptionMode === "E2EE") return { enabled: true, acceptedByAll: true, missingDeviceCount: 0 };
+
+      await tx.conversationMember.updateMany({
+        where: { conversationId, userId, leftAt: null, e2eeAcceptedAt: null },
+        data: { e2eeAcceptedAt: now },
+      });
+      const members = await tx.conversationMember.findMany({
+        where: { conversationId, leftAt: null },
+        select: { userId: true, e2eeAcceptedAt: true },
+      });
+      const acceptedByAll = members.length === 2 && members.every((member) => member.e2eeAcceptedAt !== null);
+      if (!acceptedByAll) {
+        return { enabled: false, acceptedByAll: false, acceptedCount: members.filter((member) => member.e2eeAcceptedAt !== null).length, missingDeviceCount: 0 };
+      }
+
+      const memberIds = members.map((member) => member.userId);
+      const activeDevices = await tx.device.findMany({
+        where: {
+          userId: { in: memberIds },
+          sessions: { some: { revokedAt: null, expiresAt: { gt: now } } },
+        },
+        select: { id: true, e2eeKeyBundle: { select: { id: true } } },
+      });
+      const missingDeviceCount = activeDevices.filter((device) => !device.e2eeKeyBundle).length;
+      if (activeDevices.length === 0 || missingDeviceCount > 0 || !activeDevices.some((device) => device.id === deviceId)) {
+        return { enabled: false, acceptedByAll: true, acceptedCount: 2, missingDeviceCount: Math.max(missingDeviceCount, activeDevices.length === 0 ? 1 : 0) };
+      }
+
+      await tx.conversation.updateMany({
+        where: { id: conversationId, encryptionMode: "PLAINTEXT" },
+        data: { encryptionMode: "E2EE" },
+      });
+      return { enabled: true, acceptedByAll: true, acceptedCount: 2, missingDeviceCount: 0 };
+    });
+  }
+
   async sendEnvelopes(userId: string, senderDeviceId: string, value: unknown) {
     if (!isRecord(value) || Object.keys(value).some((key) => !["conversationId", "clientEnvelopeId", "protocolVersion", "envelopes"].includes(key)) ||
         !UUID.test(String(value.conversationId ?? "")) ||
@@ -308,6 +360,7 @@ export class E2EERelayService {
     }
     const conversationId = value.conversationId as string;
     const clientEnvelopeId = value.clientEnvelopeId as string;
+    const clientMessageId = clientEnvelopeId;
     const parsed: EnvelopeInput[] = [];
     const seen = new Set<string>();
     for (const item of value.envelopes) {
@@ -334,9 +387,11 @@ export class E2EERelayService {
 
     const conversation = await this.db.conversation.findFirst({
       where: { id: conversationId, members: { some: { userId, leftAt: null } } },
-      select: { type: true, members: { where: { leftAt: null }, select: { userId: true } } },
+      select: { type: true, encryptionMode: true, disappearAfterSeconds: true, members: { where: { leftAt: null }, select: { userId: true } } },
     });
     if (!conversation) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
+    if (conversation.encryptionMode !== "E2EE") throw new ApiError(409, "CONFLICT", "This conversation has not enabled end-to-end encryption.");
+    if (conversation.type !== "DIRECT") throw new ApiError(409, "CONFLICT", "Encrypted group conversations are not enabled yet.");
     const memberIds = conversation.members.map((member) => member.userId);
     const recipients = await this.db.device.findMany({
       where: {
@@ -364,24 +419,68 @@ export class E2EERelayService {
       if (blocked) throw new ApiError(403, "FORBIDDEN", "Encrypted delivery is unavailable for this conversation.");
     }
 
+    const activeDevices = await this.db.device.findMany({
+      where: {
+        userId: { in: memberIds },
+        sessions: { some: { revokedAt: null, expiresAt: { gt: this.now() } } },
+      },
+      select: { id: true, userId: true, e2eeKeyBundle: { select: { id: true } } },
+    });
+    if (activeDevices.some((device) => !device.e2eeKeyBundle)) {
+      throw new ApiError(409, "E2EE_DEVICE_NOT_READY", "Every active device in this conversation must register its encryption keys first.");
+    }
+    const expectedRecipientIds = activeDevices.filter((device) => device.id !== senderDeviceId).map((device) => device.id).sort();
+    const suppliedRecipientIds = parsed.map((item) => item.recipientDeviceId).sort();
+    if (expectedRecipientIds.length !== suppliedRecipientIds.length ||
+        expectedRecipientIds.some((id, index) => id !== suppliedRecipientIds[index])) {
+      throw new ApiError(409, "E2EE_DEVICE_SET_CHANGED", "The active device list changed. Refresh device keys and retry.");
+    }
+
     const expiresAt = new Date(this.now().getTime() + ENVELOPE_TTL_MS);
-    const created = await this.db.e2EEEnvelope.createMany({
-      data: parsed.map((item) => {
-        const recipient = recipients.find((device) => device.id === item.recipientDeviceId)!;
-        return {
-          clientEnvelopeId,
+    const message = await this.db.$transaction(async (tx) => {
+      const existing = await tx.message.findUnique({
+        where: { senderId_clientMessageId: { senderId: userId, clientMessageId } },
+        select: { id: true, conversationId: true, encryptionVersion: true, text: true },
+      });
+      if (existing && (existing.conversationId !== conversationId || existing.encryptionVersion !== PROTOCOL_VERSION || existing.text !== null)) {
+        throw new ApiError(409, "CONFLICT", "This message identifier is already used by another message.");
+      }
+      const messageId = existing?.id ?? (await tx.message.create({
+        data: {
           conversationId,
-          senderUserId: userId,
-          senderDeviceId,
-          senderProtocolDeviceId,
-          recipientUserId: recipient.userId,
-          recipientDeviceId: recipient.id,
-          protocolVersion: PROTOCOL_VERSION,
-          ciphertext: item.ciphertext,
-          expiresAt,
-        };
-      }),
-      skipDuplicates: true,
+          senderId: userId,
+          clientMessageId,
+          kind: "TEXT",
+          text: null,
+          encryptionVersion: PROTOCOL_VERSION,
+          ...(conversation.disappearAfterSeconds ? { expiresAt: new Date(this.now().getTime() + conversation.disappearAfterSeconds * 1000) } : {}),
+          receipts: {
+            create: [...new Set(recipients.map((device) => device.userId).filter((recipientId) => recipientId !== userId))]
+              .map((recipientId) => ({ userId: recipientId, status: "SENT" as const })),
+          },
+        },
+        select: { id: true },
+      })).id;
+      const inserted = await tx.e2EEEnvelope.createMany({
+        data: parsed.map((item) => {
+          const recipient = recipients.find((device) => device.id === item.recipientDeviceId)!;
+          return {
+            messageId,
+            clientEnvelopeId,
+            conversationId,
+            senderUserId: userId,
+            senderDeviceId,
+            senderProtocolDeviceId,
+            recipientUserId: recipient.userId,
+            recipientDeviceId: recipient.id,
+            protocolVersion: PROTOCOL_VERSION,
+            ciphertext: item.ciphertext,
+            expiresAt,
+          };
+        }),
+        skipDuplicates: true,
+      });
+      return { id: messageId, inserted: inserted.count };
     });
     const stored = await this.db.e2EEEnvelope.findMany({
       where: {
@@ -389,24 +488,44 @@ export class E2EERelayService {
         conversationId,
         clientEnvelopeId,
         recipientDeviceId: { in: parsed.map((item) => item.recipientDeviceId) },
-        acknowledgedAt: null,
         expiresAt: { gt: this.now() },
       },
       orderBy: { createdAt: "asc" },
       select: {
-        id: true, conversationId: true, senderUserId: true, senderDeviceId: true, senderProtocolDeviceId: true,
+        id: true, messageId: true, conversationId: true, senderUserId: true, senderDeviceId: true, senderProtocolDeviceId: true,
         recipientUserId: true, recipientDeviceId: true, protocolVersion: true,
         ciphertext: true, createdAt: true,
       },
     });
     return {
+      messageId: message.id,
       accepted: stored.length,
-      inserted: created.count,
+      inserted: message.inserted,
       envelopes: stored.map((envelope) => ({
         ...envelope,
         ciphertext: encodeBase64(envelope.ciphertext),
       })),
     };
+  }
+
+  async listConversationEnvelopes(userId: string, deviceId: string, conversationId: string) {
+    if (!UUID.test(conversationId)) throw new ApiError(422, "VALIDATION_FAILED", "Conversation identifier is invalid.");
+    const conversation = await this.db.conversation.findFirst({
+      where: { id: conversationId, encryptionMode: "E2EE", members: { some: { userId, leftAt: null } } },
+      select: { id: true },
+    });
+    if (!conversation) throw new ApiError(404, "NOT_FOUND", "Encrypted conversation not found.");
+    const now = this.now();
+    const envelopes = await this.db.e2EEEnvelope.findMany({
+      where: { conversationId, recipientDeviceId: deviceId, expiresAt: { gt: now }, messageId: { not: null } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: 500,
+      select: {
+        id: true, messageId: true, conversationId: true, senderUserId: true, senderDeviceId: true,
+        senderProtocolDeviceId: true, protocolVersion: true, ciphertext: true, createdAt: true,
+      },
+    });
+    return envelopes.map((envelope) => ({ ...envelope, ciphertext: encodeBase64(envelope.ciphertext) }));
   }
 
   async listPendingEnvelopes(deviceId: string) {
@@ -416,7 +535,7 @@ export class E2EERelayService {
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       take: 100,
       select: {
-        id: true, conversationId: true, senderUserId: true, senderDeviceId: true, senderProtocolDeviceId: true,
+        id: true, messageId: true, conversationId: true, senderUserId: true, senderDeviceId: true, senderProtocolDeviceId: true,
         protocolVersion: true, ciphertext: true, createdAt: true,
       },
     });

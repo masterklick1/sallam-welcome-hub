@@ -25,7 +25,7 @@ export class MessageMutationService {
         deletedAt: null,
         conversation: { members: { some: { userId: this.userId, leftAt: null } } },
       },
-      select: { id: true, conversationId: true, kind: true, text: true, createdAt: true, editedAt: true },
+      select: { id: true, conversationId: true, kind: true, text: true, encryptionVersion: true, createdAt: true, editedAt: true },
     });
     if (!message) throw new ApiError(404, "NOT_FOUND", "Message not found.");
     return message;
@@ -40,6 +40,9 @@ export class MessageMutationService {
       throw new ApiError(422, "VALIDATION_FAILED", "Message text must contain 1–10000 characters.");
     }
     const message = await this.requireOwnedMessage(messageIdValue);
+    if (message.encryptionVersion != null) {
+      throw new ApiError(409, "E2EE_REQUIRED", "Encrypted messages must be edited through the encrypted client.");
+    }
     if (message.kind !== "TEXT") {
       throw new ApiError(422, "VALIDATION_FAILED", "Only text messages can be edited.");
     }
@@ -62,6 +65,9 @@ export class MessageMutationService {
       data: { deletedAt, text: null },
     });
     if (deleted.count !== 1) throw new ApiError(409, "CONFLICT", "Message changed. Refresh and try again.");
+    if (message.encryptionVersion != null) {
+      await this.db.e2EEEnvelope.deleteMany({ where: { messageId: message.id } });
+    }
     return {
       id: message.id,
       conversationId: message.conversationId,

@@ -267,6 +267,15 @@ export class SallamUserGateway {
     open: () => Promise<GatewayDatabase>, timing: Record<string, number | string>,
   ): Promise<void> {
     const { conversationId, clientMessageId } = command;
+    const database = await open();
+    const modeRows = await database.query(
+      'SELECT c."encryptionMode" FROM "Conversation" c INNER JOIN "ConversationMember" m ON m."conversationId" = c."id" WHERE c."id" = $1::uuid AND m."userId" = $2::uuid AND m."leftAt" IS NULL LIMIT 1',
+      [conversationId, identity.userId],
+    );
+    if (modeRows[0]?.encryptionMode === "E2EE") {
+      this.sendError(socket, command.requestId, "E2EE_REQUIRED", "This conversation requires the encrypted message transport.");
+      return;
+    }
     const originalText = command.text.trim();
     let text = originalText;
     let translatedFrom: string | null = null;

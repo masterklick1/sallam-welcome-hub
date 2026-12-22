@@ -37,6 +37,11 @@ enum ConversationType {
   GROUP
 }
 
+enum ConversationEncryptionMode {
+  PLAINTEXT
+  E2EE
+}
+
 enum MemberRole {
   MEMBER
   ADMIN
@@ -217,6 +222,7 @@ model Conversation {
   lastMessageAt     DateTime?
   // Lifetime of new messages in seconds; null keeps them forever.
   disappearAfterSeconds Int?
+  encryptionMode    ConversationEncryptionMode @default(PLAINTEXT)
 
   members           ConversationMember[]
   messages          Message[]
@@ -235,6 +241,7 @@ model ConversationMember {
   leftAt            DateTime?
   lastReadAt        DateTime?
   isMuted           Boolean      @default(false)
+  e2eeAcceptedAt    DateTime?
 
   conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   user              User         @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -270,6 +277,7 @@ model Message {
   receipts          MessageReceipt[]
   reactions         MessageReaction[]
   hiddenFor         MessageHidden[]
+  e2eeEnvelopes     E2EEEnvelope[]
 
   @@unique([senderId, clientMessageId])
   @@index([conversationId, createdAt, id])
@@ -398,6 +406,7 @@ model DeviceOneTimePreKey {
 model E2EEEnvelope {
   id                String   @id @default(uuid()) @db.Uuid
   clientEnvelopeId  String   @db.VarChar(128)
+  messageId         String?  @db.Uuid
   conversationId    String   @db.Uuid
   senderUserId      String   @db.Uuid
   senderDeviceId    String   @db.Uuid
@@ -412,10 +421,12 @@ model E2EEEnvelope {
   acknowledgedAt    DateTime?
 
   conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  message           Message? @relation(fields: [messageId], references: [id], onDelete: Cascade)
   senderDevice      Device @relation("E2EEEnvelopeSenderDevice", fields: [senderUserId, senderDeviceId], references: [userId, id], onDelete: Cascade)
   recipientDevice   Device @relation("E2EEEnvelopeRecipientDevice", fields: [recipientUserId, recipientDeviceId], references: [userId, id], onDelete: Cascade)
 
   @@unique([senderDeviceId, conversationId, clientEnvelopeId, recipientDeviceId])
   @@index([recipientDeviceId, acknowledgedAt, createdAt])
   @@index([conversationId, createdAt])
+  @@index([messageId])
 }

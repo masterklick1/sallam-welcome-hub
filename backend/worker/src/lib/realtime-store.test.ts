@@ -5,6 +5,7 @@ import { SallamUserGateway, type GatewayDatabase } from "./sallam-user-gateway";
 // Mirrors the Prisma schema for the tables the realtime statements touch.
 const SCHEMA = `
 CREATE TYPE "ConversationType" AS ENUM ('DIRECT', 'GROUP');
+CREATE TYPE "ConversationEncryptionMode" AS ENUM ('PLAINTEXT', 'E2EE');
 CREATE TYPE "MessageKind" AS ENUM ('TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'VOICE', 'FILE', 'SYSTEM');
 CREATE TYPE "ReceiptStatus" AS ENUM ('SENT', 'DELIVERED', 'READ');
 CREATE TABLE "User" (id uuid PRIMARY KEY, username varchar(32) NOT NULL, "displayName" varchar(80) NOT NULL,
@@ -12,7 +13,8 @@ CREATE TABLE "User" (id uuid PRIMARY KEY, username varchar(32) NOT NULL, "displa
 CREATE TABLE "Session" (id uuid PRIMARY KEY, "userId" uuid NOT NULL, "expiresAt" timestamp(3) NOT NULL, "revokedAt" timestamp(3));
 CREATE TABLE "UserBlock" (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "actorId" uuid NOT NULL, "targetUserId" uuid NOT NULL);
 CREATE TABLE "Conversation" (id uuid PRIMARY KEY, type "ConversationType" NOT NULL,
-  "updatedAt" timestamp(3) NOT NULL DEFAULT now(), "lastMessageAt" timestamp(3), "disappearAfterSeconds" integer);
+  "updatedAt" timestamp(3) NOT NULL DEFAULT now(), "lastMessageAt" timestamp(3), "disappearAfterSeconds" integer,
+  "encryptionMode" "ConversationEncryptionMode" NOT NULL DEFAULT 'PLAINTEXT');
 CREATE TABLE "ConversationMember" (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "conversationId" uuid NOT NULL,
   "userId" uuid NOT NULL, "leftAt" timestamp(3), "lastReadAt" timestamp(3));
 CREATE TABLE "Message" (id uuid PRIMARY KEY, "conversationId" uuid NOT NULL REFERENCES "Conversation"(id),
@@ -140,7 +142,7 @@ describe("realtime messaging", () => {
     ctx.order.length = 0;
     await ctx.send(ALICE, alice, "second");
 
-    expect(ctx.order).toEqual(["bob:message_created", "alice:command_ack", "database"]);
+    expect(ctx.order).toEqual(["database", "bob:message_created", "alice:command_ack", "database"]);
     expect(await ctx.rows(`SELECT text FROM "Message" ORDER BY "createdAt"`)).toEqual([{ text: "first" }, { text: "second" }]);
     expect(await ctx.rows(`SELECT DISTINCT status::text FROM "MessageReceipt"`)).toEqual([{ status: "DELIVERED" }]);
   });
@@ -151,6 +153,17 @@ describe("realtime messaging", () => {
     const ack = alice.frames.find((frame) => frame.type === "command_ack")!;
     expect(ack.result.receipts).toEqual([expect.objectContaining({ userId: BOB, status: "SENT" })]);
     expect(await ctx.rows(`SELECT status::text FROM "MessageReceipt"`)).toEqual([{ status: "SENT" }]);
+  });
+
+  it("fails closed when a realtime plaintext send targets an E2EE conversation", async () => {
+    await ctx.pg.query(`UPDATE "Conversation" SET "encryptionMode" = 'E2EE' WHERE id = $1`, [CHAT]);
+    await ctx.send(ALICE, alice, "must not be stored as plaintext");
+    expect(alice.frames.at(-1)).toMatchObject({
+      type: "command_error",
+      error: { code: "E2EE_REQUIRED" },
+    });
+    expect(bob.frames).toHaveLength(0);
+    expect(await ctx.rows(`SELECT 1 FROM "Message"`)).toHaveLength(0);
   });
 
   it("rejects a sender who is not a member of the conversation", async () => {
