@@ -1,18 +1,55 @@
 import { API_BASE, readSallamSession, refreshSallamSession } from '@/lib/sallam-api'
 import { SallamE2EEClient } from './sallam-e2ee-client'
 import { SallamE2EERelayHttpApi } from './sallam-e2ee-http-api'
+import { indexedDbStore } from '@open-e2ee/signal-protocol-sdk/local/store/web'
+import { webSqliteStore } from '@open-e2ee/signal-protocol-sdk/local/store/web-sqlite'
 
 let active: { userId: string; promise: Promise<SallamE2EEClient> } | null = null
 
 const INDEXED_DB_OWNER_KEY = 'sallam-e2ee-indexeddb-owner'
+const STORAGE_MODE_PREFIX = 'sallam-e2ee-storage-mode:'
 
-function assertProtocolStoreAccount(userId: string): void {
+async function accountDatabaseName(userId: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(userId))
+  const suffix = Array.from(new Uint8Array(digest).slice(0, 12), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return `sallam-e2ee-${suffix}.db`
+}
+
+function assertIndexedDbAccount(userId: string): void {
   if (typeof localStorage === 'undefined') throw new Error('SALLAM encrypted storage is unavailable in this browser.')
   const owner = localStorage.getItem(INDEXED_DB_OWNER_KEY)
   if (owner && owner !== userId) {
     throw new Error('This browser profile already holds SALLAM encryption keys for another account. Use a separate browser profile for each SALLAM account; do not clear the existing keys if you need access to its encrypted history.')
   }
   if (!owner) localStorage.setItem(INDEXED_DB_OWNER_KEY, userId)
+}
+
+async function createAccountStorage(userId: string) {
+  const modeKey = `${STORAGE_MODE_PREFIX}${userId}`
+  const storedMode = typeof localStorage === 'undefined' ? null : localStorage.getItem(modeKey)
+  const supportsOpfs = typeof navigator !== 'undefined' && typeof navigator.storage?.getDirectory === 'function'
+
+  if (storedMode === 'indexeddb') {
+    assertIndexedDbAccount(userId)
+    return indexedDbStore()
+  }
+  if (storedMode === 'web-sqlite' && !supportsOpfs) {
+    throw new Error('This SALLAM account uses encrypted browser storage that is unavailable in this browser. Return to the browser profile where this account was first enabled.')
+  }
+  if (supportsOpfs) {
+    try {
+      const storage = await webSqliteStore({ name: await accountDatabaseName(userId) })
+      localStorage?.setItem(modeKey, 'web-sqlite')
+      return storage
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error)
+      if (!/OPFS_UNAVAILABLE|WebAssembly|wasm|SecurityError/i.test(detail) || storedMode === 'web-sqlite') throw error
+    }
+  }
+
+  assertIndexedDbAccount(userId)
+  localStorage?.setItem(modeKey, 'indexeddb')
+  return indexedDbStore()
 }
 
 async function authenticatedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -39,8 +76,6 @@ async function authenticatedFetch(input: RequestInfo | URL, init?: RequestInit):
 export async function getSallamE2EEClient(): Promise<SallamE2EEClient> {
   const session = readSallamSession()
   if (!session?.userId || !session.accessToken) throw new Error('Sign in to SALLAM before enabling encrypted messaging.')
-  assertProtocolStoreAccount(session.userId)
-
   if (active?.userId === session.userId) return active.promise
 
   if (active) {
@@ -54,7 +89,9 @@ export async function getSallamE2EEClient(): Promise<SallamE2EEClient> {
     getAccessToken: () => readSallamSession()?.accessToken ?? '',
     fetcher: authenticatedFetch,
   })
-  const promise = SallamE2EEClient.create({ userId: session.userId, api })
+  const promise = createAccountStorage(session.userId).then((storage) =>
+    SallamE2EEClient.create({ userId: session.userId, api, storage }),
+  )
   active = { userId: session.userId, promise }
 
   try {
