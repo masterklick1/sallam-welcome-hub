@@ -24,8 +24,8 @@ type RealtimeEvent =
   // Sent to accounts that are watching this account's online state.
   | { event: "presence"; userId: string; online: boolean; lastSeenAt: string | null; hidden?: boolean }
   // A chat setting changed (how long new messages live).
-  | { event: "conversation_updated"; conversationId: string; disappearAfterSeconds: number | null }
-  | { event: "e2ee_envelope"; envelopeId: string; conversationId: string; senderUserId: string; senderDeviceId: string; senderProtocolDeviceId: number; targetDeviceId: string; protocolVersion: number; ciphertext: string; createdAt: string };
+  | { event: "conversation_updated"; conversationId: string; disappearAfterSeconds?: number | null; encryptionMode?: "PLAINTEXT" | "E2EE" }
+  | { event: "e2ee_envelope"; id: string; envelopeId: string; messageId: string; conversationId: string; senderUserId: string; senderDeviceId: string; senderProtocolDeviceId: number; targetDeviceId: string; protocolVersion: number; ciphertext: string; createdAt: string };
 
 type ClientCommand =
   | { type: "send_message"; requestId: string; conversationId: string; clientMessageId: string; text: string; replyToId?: string; translateFrom?: string; translateTo?: string }
