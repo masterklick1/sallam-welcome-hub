@@ -10,12 +10,12 @@ export function createDatabase(env: DatabaseEnv): PrismaClient {
     throw new Error("DATABASE_URL is not configured.");
   }
 
-  // Keep each request's PostgreSQL pool small and bound connection acquisition time.
+  // Each Durable Object reuses one small pool across WebSocket commands.
   const adapter = new PrismaPg({
     connectionString: env.DATABASE_URL,
     max: 1,
     connectionTimeoutMillis: 10_000,
-    idleTimeoutMillis: 5_000,
+    idleTimeoutMillis: 60_000,
   });
   return new PrismaClient({ adapter });
 }
