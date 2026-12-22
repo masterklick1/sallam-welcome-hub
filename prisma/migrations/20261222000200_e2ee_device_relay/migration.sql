@@ -1,5 +1,9 @@
 -- Additive E2EE device-key registry and encrypted delivery queue.
 -- No existing message rows or plaintext paths are changed.
+-- Protocol device slots are assigned by the server, never chosen by clients.
+ALTER TABLE "Device" ADD COLUMN IF NOT EXISTS "protocolDeviceId" INTEGER;
+CREATE UNIQUE INDEX IF NOT EXISTS "Device_userId_protocolDeviceId_key"
+  ON "Device"("userId", "protocolDeviceId");
 
 CREATE TABLE IF NOT EXISTS "DeviceKeyBundle" (
   "id" UUID NOT NULL,
@@ -7,7 +11,6 @@ CREATE TABLE IF NOT EXISTS "DeviceKeyBundle" (
   "deviceId" UUID NOT NULL,
   "protocolVersion" INTEGER NOT NULL,
   "registrationId" INTEGER NOT NULL,
-  "protocolDeviceId" INTEGER NOT NULL,
   "publicBundle" JSONB NOT NULL,
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" TIMESTAMP(3) NOT NULL,
@@ -17,7 +20,6 @@ CREATE TABLE IF NOT EXISTS "DeviceKeyBundle" (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS "DeviceKeyBundle_deviceId_key" ON "DeviceKeyBundle"("deviceId");
-CREATE UNIQUE INDEX IF NOT EXISTS "DeviceKeyBundle_userId_protocolDeviceId_key" ON "DeviceKeyBundle"("userId", "protocolDeviceId");
 
 CREATE TABLE IF NOT EXISTS "DeviceOneTimePreKey" (
   "id" UUID NOT NULL,
