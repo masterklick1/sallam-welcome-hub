@@ -8,6 +8,11 @@ datasource db {
   provider = "postgresql"
 }
 
+enum DevicePreKeyType {
+  EC
+  KEM
+}
+
 enum DevicePlatform {
   WEB
   ANDROID
@@ -377,15 +382,17 @@ model DeviceKeyBundle {
 model DeviceOneTimePreKey {
   id          String   @id @default(uuid()) @db.Uuid
   deviceId    String   @db.Uuid
+  type        DevicePreKeyType
   keyId       Int
   publicKey   Bytes
+  signature   Bytes?
   createdAt   DateTime @default(now())
   consumedAt  DateTime?
 
   device      Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 
-  @@unique([deviceId, keyId])
-  @@index([deviceId, consumedAt, keyId])
+  @@unique([deviceId, type, keyId])
+  @@index([deviceId, type, consumedAt, keyId])
 }
 
 model E2EEEnvelope {
