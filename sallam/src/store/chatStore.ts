@@ -1106,6 +1106,20 @@ export const useChatStore = create<ChatState>((set, get) => ({
     })
   },
 
+  enableSallamConversationE2EE: async (conversationId) => {
+    const chat = get().chats.find((item) => item.id === conversationId)
+    if (!chat || chat.isGroup) throw new Error(t('chat.e2ee.failed'))
+    await getSallamE2EEClient()
+    const result = await acceptSallamConversationE2EE(conversationId)
+    set((state) => ({
+      chats: state.chats.map((item) => item.id === conversationId
+        ? { ...item, e2eeAcceptedByMe: true, encryptionMode: result.enabled ? 'E2EE' : (item.encryptionMode ?? 'PLAINTEXT') }
+        : item),
+    }))
+    if (result.enabled) void get().loadSallamMessages(conversationId)
+    return result
+  },
+
   loadSallamMessages: async (conversationId) => {
     if (!get().sallamConversationIds.includes(conversationId)) return
 
@@ -1157,8 +1171,25 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (!currentSession?.userId || currentSession.userId !== session.userId) return
       if (nextCursor) writeSallamSyncCursor(session.userId, conversationId, nextCursor)
 
+      let decryptedE2EEMessages = new Map<string, string>()
+      if (get().chats.find((chat) => chat.id === conversationId)?.encryptionMode === 'E2EE') {
+        try {
+          decryptedE2EEMessages = await readSallamE2EEMessageCache(session.userId, conversationId)
+          const client = await getSallamE2EEClient()
+          const history = await client.loadConversationHistory(conversationId, new Set(decryptedE2EEMessages.keys()))
+          for (const item of history) {
+            decryptedE2EEMessages.set(item.messageId, item.plaintext)
+            void cacheSallamE2EEMessage(session.userId, conversationId, item.messageId, item.plaintext).catch(() => undefined)
+          }
+        } catch (error) {
+          console.warn('SALLAM encrypted history could not be fully decrypted:', error)
+        }
+      }
       const mappedMessages = incoming
         .map((message) => mapSallamMessageToMessage(message, session.userId))
+        .map((message) => message.isEncrypted && decryptedE2EEMessages.has(message.id)
+          ? { ...message, text: decryptedE2EEMessages.get(message.id)! }
+          : message)
         .sort((a, b) => a.ts.getTime() - b.ts.getTime())
 
       set((state) => {
