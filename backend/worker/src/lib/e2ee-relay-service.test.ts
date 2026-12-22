@@ -8,6 +8,8 @@ const PEER_DEVICE = "00000000-0000-4000-8000-0000000000b2";
 const CHAT = "00000000-0000-4000-8000-0000000000c1";
 const KEY = btoa(String.fromCharCode(...new Uint8Array(32).map((_, index) => index + 1)));
 const PUBLIC_BUNDLE = {
+  deviceId: 55,
+  registrationId: 123,
   identity: { publicKey: KEY },
   ecSignedPreKey: { keyId: 7, publicKey: KEY, signature: KEY },
   kemLastResortPreKey: { keyId: 8, publicKey: KEY },
@@ -30,6 +32,7 @@ describe("E2EERelayService device key registration", () => {
     const result = await service.registerDeviceKeys(USER, DEVICE, {
       protocolVersion: 1,
       registrationId: 123,
+      protocolDeviceId: 55,
       publicBundle: PUBLIC_BUNDLE,
       oneTimePreKeys: [{ keyId: 1, publicKey: KEY }, { keyId: 2, publicKey: KEY }],
     });
@@ -56,7 +59,7 @@ describe("E2EERelayService device key registration", () => {
       })),
     } as never);
     await expect(service.registerDeviceKeys(USER, DEVICE, {
-      protocolVersion: 1, registrationId: 123, publicBundle: PUBLIC_BUNDLE,
+      protocolVersion: 1, registrationId: 123, protocolDeviceId: 55, publicBundle: PUBLIC_BUNDLE,
       oneTimePreKeys: [{ keyId: 1, publicKey: KEY }],
     })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
   });
@@ -66,12 +69,14 @@ describe("E2EERelayService device key registration", () => {
     await expect(service.registerDeviceKeys(USER, DEVICE, {
       protocolVersion: 1,
       registrationId: 123,
+      protocolDeviceId: 55,
       publicBundle: { ...PUBLIC_BUNDLE, privateKey: KEY },
     })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
 
     await expect(service.registerDeviceKeys(USER, DEVICE, {
       protocolVersion: 1,
       registrationId: 123,
+      protocolDeviceId: 55,
       publicBundle: PUBLIC_BUNDLE,
       oneTimePreKeys: [{ keyId: 1, publicKey: KEY }, { keyId: 1, publicKey: KEY }],
     })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
