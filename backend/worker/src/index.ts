@@ -539,7 +539,11 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
   let disconnectDeferred = false;
   try {
     const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
-    const session = await auth.authenticate(request.headers.get("authorization"));
+    const fastEnvelopeSend = request.method === "POST" &&
+      /^\\/api\\/v1\\/e2ee\\/conversations\\/[0-9a-f-]{36}\\/envelopes$/i.test(path);
+    const session = fastEnvelopeSend
+      ? { ...(await auth.authenticateToken(request.headers.get("authorization"))), deviceId: "" }
+      : await auth.authenticate(request.headers.get("authorization"));
     const service = new E2EERelayService(prisma);
 
     if (path === "/api/v1/e2ee/devices/slot" && request.method === "POST") {
@@ -622,7 +626,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
       const input = typeof body === "object" && body !== null && !Array.isArray(body)
         ? { ...(body as Record<string, unknown>), conversationId: envelopesMatch[1] }
         : body;
-      const result = await service.sendEnvelopesRelayFirst(session.userId, session.deviceId, input, {
+      const result = await service.sendEnvelopesRelayFirst(session.userId, session.sessionId, input, {
         deliver: async (envelopes) => {
           const deliveries = await Promise.allSettled(envelopes.map((envelope) => callGatewayRequired(env, envelope.recipientUserId, "/broadcast", {
             event: "e2ee_envelope", id: envelope.id, envelopeId: envelope.id,
