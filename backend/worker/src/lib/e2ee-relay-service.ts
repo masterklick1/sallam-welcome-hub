@@ -142,7 +142,6 @@ export class E2EERelayService {
           userId,
           protocolVersion: PROTOCOL_VERSION,
           registrationId: value.registrationId as number,
-          protocolDeviceId: value.protocolDeviceId as number,
           publicBundle: publicBundle as never,
         },
       });
@@ -160,7 +159,7 @@ export class E2EERelayService {
       });
     } catch (error) {
       if (isRecord(error) && error.code === "P2002") {
-        throw new ApiError(409, "PROTOCOL_DEVICE_ID_CONFLICT", "This protocol device ID is already used by another device on the account.");
+        throw new ApiError(409, "DEVICE_KEY_BUNDLE_CONFLICT", "This device already has a conflicting public key bundle.");
       }
       throw error;
     }
