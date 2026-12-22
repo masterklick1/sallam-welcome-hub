@@ -82,6 +82,23 @@ The SDK's browser storage adapter and self-hosted relay contract must be reviewe
 - Legacy plaintext conversations remain on their current path until a conversation is explicitly upgraded. A conversation must never mix plaintext and E2EE messages silently.
 - A newly linked device must publish its own public identity/prekeys before it can receive E2EE messages. If no valid bundle exists for any active recipient device, sending must fail with a clear recoverable error; never downgrade automatically.
 
+
+## Pinned SDK relay-contract review (15.2.x)
+
+The current published adapter contract is substantially larger than a simple prekey-and-envelope API. `SignalProtocolRelayServer` extends `KeyRotationService` and includes envelope send/subscribe/acknowledgement, connection-state events, device registration/removal, account-level composite identity provisioning and compare-and-swap rotation, EC and KEM prekey inventory/publication/atomic consumption, active-device lookup, and required group-state methods. Optional sealed-sender and ZK methods gate additional features.
+
+Integration consequences for SALLAM:
+
+- The SDK relay uses numeric device slots (primary plus linked slots) and server-owned allocation. SALLAM currently uses UUID `Device.id` values. The adapter must maintain a server-owned, transactional mapping between SALLAM device UUIDs and SDK device slots; clients must never choose the slot.
+- The SDK expects an account-level canonical composite identity with per-device protocol registrations and both EC and KEM prekey lifecycle. The proposed simple `DeviceCryptoIdentity`/generic-prekey sketch above is not yet a sufficient schema specification.
+- Prekey bundle fetch must atomically claim one-time EC and KEM prekeys. A read-then-delete sequence is explicitly unsafe under concurrency.
+- Envelope subscriptions must acknowledge only after client processing succeeds; durable envelopes must remain available for retry after a decryption/storage failure. The SDK also defines stable envelope IDs and retry-request envelopes.
+- A complete custom adapter includes group-state transport methods even if SALLAM initially enables only direct chats. Do not use unsafe type casts or fake successful implementations for unused required methods. Either implement the full required contract correctly or select a narrower protocol implementation with a smaller, reviewed interface.
+- The SDK's local store is itself a security-critical persistence boundary: it includes ratchet/session state, device state, trust decisions, message records, send logs, receive-work compare-and-set, and atomic trust commits. The browser store must be persistent and conformant; `inMemoryStore()` is test-only.
+- The documented browser stores are IndexedDB and OPFS/SQLite. OPFS requires a CSP allowance for `wasm-unsafe-eval`; IndexedDB is the fallback where OPFS is unavailable. Neither protects decrypted page data from malicious same-origin scripts.
+
+Decision: keep this SDK as a candidate, not an approved dependency. Before implementation, compare the full required adapter surface and browser storage constraints against SALLAM's existing Worker, PostgreSQL schema, and current deployment CSP. The SDK's current 15.2.x contract must be pinned to an exact release and checked against that release's source, not assumed from the moving `main` branch.
+
 ## Non-negotiable invariants
 
 - Fail closed: no silent plaintext fallback for an E2EE conversation.
