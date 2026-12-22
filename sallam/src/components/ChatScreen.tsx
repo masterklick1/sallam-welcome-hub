@@ -96,10 +96,8 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   // When realtime later changes the conversation to E2EE, clear that stale
   // action result so it cannot contradict the authoritative chat status.
   useEffect(() => {
-    if (chat?.encryptionMode === 'E2EE') {
-      setE2eeFeedback('')
-    }
-  }, [chat?.encryptionMode])
+    setE2eeFeedback('')
+  }, [chat?.encryptionMode, activeChatId])
   const appLanguage = useUserSettingsStore((state) => state.language) as string
   const supportedTranslationLanguages: TranslationLanguage[] = ['ru', 'en', 'uz', 'kk', 'ar', 'tr', 'zh', 'de', 'fr', 'es']
   const defaultSourceLanguage: TranslationLanguage = supportedTranslationLanguages.includes(appLanguage as TranslationLanguage) ? appLanguage as TranslationLanguage : 'ru'
@@ -454,7 +452,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
                   {e2eeBusy ? t('common.loading') : t('chat.e2ee.enable')}
                 </button>
               )}
-              {e2eeFeedback && <p className="mt-2 text-xs text-gray-500">{e2eeFeedback}</p>}
+              {chat?.encryptionMode !== 'E2EE' && e2eeFeedback && <p className="mt-2 text-xs text-gray-500">{e2eeFeedback}</p>}
             </div>
             <div className="my-1 border-t border-black/10 dark:border-white/10" />
           </>}
