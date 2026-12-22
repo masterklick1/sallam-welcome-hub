@@ -7,8 +7,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const ID_PATTERN = /^[a-zA-Z0-9._:-]{8,128}$/;
 
 type JsonRecord = Record<string, unknown>;
-type OneTimePreKeyInput = { keyId: number; publicKey: Uint8Array };
-type EnvelopeInput = { recipientDeviceId: string; ciphertext: Uint8Array };
+type OneTimePreKeyInput = { keyId: number; publicKey: Uint8Array<ArrayBuffer> };
+type EnvelopeInput = { recipientDeviceId: string; ciphertext: Uint8Array<ArrayBuffer> };
 
 const isRecord = (value: unknown): value is JsonRecord =>
   typeof value === "object" && value !== null && !Array.isArray(value);
