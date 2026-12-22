@@ -608,28 +608,29 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
       const input = typeof body === "object" && body !== null && !Array.isArray(body)
         ? { ...(body as Record<string, unknown>), conversationId: envelopesMatch[1] }
         : body;
-      const result = await service.sendEnvelopes(session.userId, session.deviceId, input);
-      // Keep generic message/receipt synchronization, but move its extra DB read
-      // off the request path so the encrypted envelope relay is not held up by it.
+      const result = await service.sendEnvelopes(session.userId, session.deviceId, input, {
+        deliver: async (envelopes) => {
+          await Promise.all(envelopes.map((envelope) => callGateway(env, envelope.recipientUserId, "/broadcast", {
+            event: "e2ee_envelope", id: envelope.id, envelopeId: envelope.id,
+            conversationId: envelope.conversationId, senderUserId: envelope.senderUserId,
+            senderDeviceId: envelope.senderDeviceId, senderProtocolDeviceId: envelope.senderProtocolDeviceId,
+            targetDeviceId: envelope.recipientDeviceId, messageId: envelope.messageId,
+            protocolVersion: envelope.protocolVersion, ciphertext: envelope.ciphertext,
+            createdAt: envelope.createdAt.toISOString(),
+          })));
+        },
+        retract: async (messageId, userIds) => {
+          await Promise.all([...new Set(userIds)].map((userId) => callGateway(env, userId, "/broadcast", {
+            event: "message_failed", conversationId: envelopesMatch[1]!, messageId,
+          })));
+        },
+      });
+      // Generic metadata and receipt sync stays asynchronous and outside the
+      // encrypted envelope delivery/persistence critical path.
       if (result.inserted > 0) {
         const publish = publishE2EEMessageCreated(env, session.userId, envelopesMatch[1]!, result.messageId);
         if (ctx) ctx.waitUntil(publish); else await publish;
       }
-      const notify = Promise.all(result.envelopes.map((envelope) => callGateway(env, envelope.recipientUserId, "/broadcast", {
-        event: "e2ee_envelope",
-        id: envelope.id,
-        envelopeId: envelope.id,
-        conversationId: envelope.conversationId,
-        senderUserId: envelope.senderUserId,
-        senderDeviceId: envelope.senderDeviceId,
-        senderProtocolDeviceId: envelope.senderProtocolDeviceId,
-        targetDeviceId: envelope.recipientDeviceId,
-        messageId: envelope.messageId!,
-        protocolVersion: envelope.protocolVersion,
-        ciphertext: envelope.ciphertext,
-        createdAt: envelope.createdAt.toISOString(),
-      })));
-      if (ctx) ctx.waitUntil(notify); else await notify;
       return json({
         success: true,
         data: { messageId: result.messageId, accepted: result.accepted, inserted: result.inserted, envelopeIds: result.envelopes.map((item) => item.id) },
