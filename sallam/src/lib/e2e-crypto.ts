@@ -83,9 +83,12 @@ async function deriveAesKey(
   );
 }
 
-function aad(conversationId: string, senderId: string, messageId: string): Uint8Array {
+function aad(conversationId: string, senderId: string, messageId: string): Uint8Array<ArrayBuffer> {
   if (!conversationId || !senderId || !messageId) throw new Error("E2E message context is incomplete.");
-  return encoder.encode(`SALLAM-E2E-v1:${conversationId}:${senderId}:${messageId}`);
+  const encoded = encoder.encode(`SALLAM-E2E-v1:${conversationId}:${senderId}:${messageId}`);
+  const bytes = new Uint8Array(new ArrayBuffer(encoded.byteLength));
+  bytes.set(encoded);
+  return bytes;
 }
 
 export async function encryptE2EMessage(input: {
