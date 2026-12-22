@@ -7,6 +7,8 @@ const DEVICE = "00000000-0000-4000-8000-0000000000a2";
 const PEER_DEVICE = "00000000-0000-4000-8000-0000000000b2";
 const CHAT = "00000000-0000-4000-8000-0000000000c1";
 const KEY = btoa(String.fromCharCode(...new Uint8Array(32).map((_, index) => index + 1)));
+const KEM_KEY = btoa(String.fromCharCode(...new Uint8Array(1569).fill(6)));
+const KEM_SIGNATURE = btoa(String.fromCharCode(...new Uint8Array(64).fill(7)));
 const PUBLIC_BUNDLE = {
   deviceId: 55,
   registrationId: 123,
@@ -54,11 +56,12 @@ describe("E2EERelayService device key registration", () => {
   it("stores only a validated public bundle and uploads one-time prekeys", async () => {
     const upsert = vi.fn().mockResolvedValue({});
     const createMany = vi.fn().mockResolvedValue({ count: 2 });
-    const count = vi.fn().mockResolvedValue(2);
+    const count = vi.fn().mockResolvedValueOnce(2).mockResolvedValueOnce(1);
+    const txCount = vi.fn().mockResolvedValueOnce(2).mockResolvedValueOnce(1);
     const db = {
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
         deviceKeyBundle: { upsert },
-        deviceOneTimePreKey: { createMany, count: vi.fn().mockResolvedValue(2) },
+        deviceOneTimePreKey: { createMany, count: txCount },
       })),
       device: { findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: 55 }) },
       deviceOneTimePreKey: { count },
@@ -69,16 +72,23 @@ describe("E2EERelayService device key registration", () => {
       protocolVersion: 1,
       registrationId: 123,
       publicBundle: PUBLIC_BUNDLE,
-      oneTimePreKeys: [{ type: "EC", keyId: 1, publicKey: KEY }, { type: "EC", keyId: 2, publicKey: KEY }],
+      oneTimePreKeys: [
+        { type: "EC", keyId: 1, publicKey: KEY },
+        { type: "EC", keyId: 2, publicKey: KEY },
+        { type: "KEM", keyId: 3, publicKey: KEM_KEY, signature: KEM_SIGNATURE },
+      ],
     });
 
-    expect(result).toMatchObject({ registered: true, protocolVersion: 1, uploadedPrekeys: 2, availablePrekeys: { ec: 2, kem: 2 } });
+    expect(result).toMatchObject({ registered: true, protocolVersion: 1, uploadedPrekeys: 3, availablePrekeys: { ec: 2, kem: 1 } });
     expect(upsert).toHaveBeenCalledWith(expect.objectContaining({
       where: { deviceId: DEVICE },
       create: expect.objectContaining({ userId: USER, deviceId: DEVICE, publicBundle: PUBLIC_BUNDLE }),
     }));
     expect(createMany).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.arrayContaining([expect.objectContaining({ deviceId: DEVICE, keyId: 1 })]),
+      data: expect.arrayContaining([
+        expect.objectContaining({ deviceId: DEVICE, type: "EC", keyId: 1 }),
+        expect.objectContaining({ deviceId: DEVICE, type: "KEM", keyId: 3, signature: expect.any(Uint8Array) }),
+      ]),
       skipDuplicates: true,
     }));
   });
