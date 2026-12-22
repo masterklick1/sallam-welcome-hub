@@ -522,7 +522,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
     if (acceptConversationMatch && request.method === "POST") {
       const conversationId = acceptConversationMatch[1]!;
       const result = await service.acceptConversationE2EE(session.userId, session.deviceId, conversationId);
-      if (result.enabled && ctx) {
+      if (ctx && result.enabled) {
         const members = await prisma.conversationMember.findMany({
           where: { conversationId, leftAt: null },
           select: { userId: true },
@@ -532,7 +532,45 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
           conversationId,
           encryptionMode: "E2EE",
         }))));
+      } else if (ctx && !result.enabled && result.acceptedCount === 1) {
+        const peer = await prisma.conversationMember.findFirst({
+          where: { conversationId, userId: { not: session.userId }, leftAt: null },
+          select: { userId: true },
+        });
+        if (peer) ctx.waitUntil(callGateway(env, peer.userId, "/broadcast", {
+          event: "e2ee_consent_requested",
+          conversationId,
+          requesterUserId: session.userId,
+        }));
       }
+      return json({ success: true, data: result, error: null });
+    }
+
+    const disableConversationMatch = path.match(/^\\/api\\/v1\\/e2ee\\/conversations\\/([0-9a-f-]{36})\\/disable$/i);
+    if (disableConversationMatch && request.method === "POST") {
+      const conversationId = disableConversationMatch[1]!;
+      const result = await service.disableConversationE2EE(session.userId, conversationId);
+      if (ctx) ctx.waitUntil(Promise.all(result.memberIds.map((userId) => callGateway(env, userId, "/broadcast", {
+        event: "conversation_updated",
+        conversationId,
+        encryptionMode: "PLAINTEXT",
+      }))));
+      return json({ success: true, data: { success: true }, error: null });
+    }
+
+    const declineConversationMatch = path.match(/^\\/api\\/v1\\/e2ee\\/conversations\\/([0-9a-f-]{36})\\/decline$/i);
+    if (declineConversationMatch && request.method === "POST") {
+      const conversationId = declineConversationMatch[1]!;
+      const result = await service.declineConversationE2EE(session.userId, conversationId);
+      const peer = await prisma.conversationMember.findFirst({
+        where: { conversationId, userId: { not: session.userId }, leftAt: null },
+        select: { userId: true },
+      });
+      if (ctx && peer) ctx.waitUntil(callGateway(env, peer.userId, "/broadcast", {
+        event: "e2ee_consent_declined",
+        conversationId,
+        userId: session.userId,
+      }));
       return json({ success: true, data: result, error: null });
     }
 
