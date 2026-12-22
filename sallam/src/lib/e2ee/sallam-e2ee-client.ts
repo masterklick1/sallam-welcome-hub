@@ -24,6 +24,7 @@ export type RelayDeviceBundle = {
 
 export type RelayEnvelope = {
   id: string;
+  messageId: string;
   conversationId: string;
   senderUserId: string;
   senderDeviceId: string;
@@ -59,6 +60,7 @@ export interface SallamE2EERelayApi {
     envelopes: Array<{ recipientDeviceId: string; ciphertext: string }>,
   ): Promise<{ accepted: number; envelopeIds: string[] }>;
   listPendingEnvelopes(): Promise<RelayEnvelope[]>;
+  listConversationEnvelopes(conversationId: string): Promise<RelayEnvelope[]>;
   acknowledgeEnvelopes(envelopeIds: string[]): Promise<{ acknowledged: number }>;
 }
 
