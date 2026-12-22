@@ -102,9 +102,12 @@ export class MediaService {
     }
     const message = await this.db.message.findFirst({
       where: { id: messageId, senderId: this.userId, deletedAt: null },
-      select: { id: true, conversationId: true },
+      select: { id: true, conversationId: true, encryptionVersion: true },
     });
     if (!message) throw new ApiError(404, "NOT_FOUND", "Message not found.");
+    if (message.encryptionVersion !== null) {
+      throw new ApiError(409, "E2EE_REQUIRED", "Attachments in encrypted conversations must use encrypted media transport.");
+    }
     const member = await this.db.conversationMember.findFirst({
       where: { conversationId: message.conversationId, userId: this.userId, leftAt: null },
       select: { id: true },
