@@ -22,10 +22,16 @@ CREATE TABLE IF NOT EXISTS "DeviceKeyBundle" (
 CREATE UNIQUE INDEX IF NOT EXISTS "DeviceKeyBundle_deviceId_key" ON "DeviceKeyBundle"("deviceId");
 CREATE UNIQUE INDEX IF NOT EXISTS "DeviceKeyBundle_userId_deviceId_key" ON "DeviceKeyBundle"("userId", "deviceId");
 
+DO $ BEGIN
+  CREATE TYPE "DevicePreKeyType" AS ENUM ('EC', 'KEM');
+EXCEPTION
+  WHEN duplicate_object THEN NULL;
+END $;
+
 CREATE TABLE IF NOT EXISTS "DeviceOneTimePreKey" (
   "id" UUID NOT NULL,
   "deviceId" UUID NOT NULL,
-  "type" VARCHAR(8) NOT NULL,
+  "type" "DevicePreKeyType" NOT NULL,
   "keyId" INTEGER NOT NULL,
   "publicKey" BYTEA NOT NULL,
   "signature" BYTEA,
