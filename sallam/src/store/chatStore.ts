@@ -1601,7 +1601,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
           translation = { translateFrom: preference.sourceLanguage, translateTo: preference.targetLanguage }
         }
       } catch { /* Translation preferences are optional; send normally if unavailable. */ }
-      if (sendSession?.userId) writeSallamMessagesCache(sendSession.userId, activeChatId, get().messages[activeChatId] || [])
+      const isEncryptedConversation = get().chats.find((chat) => chat.id === activeChatId)?.encryptionMode === 'E2EE'
+      if (sendSession?.userId && !isEncryptedConversation) {
+        writeSallamMessagesCache(sendSession.userId, activeChatId, get().messages[activeChatId] || [])
+      }
       let stagedUploadId: string | null = null
       let sentMessageId: string | null = null
       try {
@@ -1641,7 +1644,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
               ? { ...chat, lastMessage: messageToPreview(confirmedMessage), lastMessageTs: confirmedMessage.ts }
               : chat),
           }))
-          if (sendSession?.userId) writeSallamMessagesCache(sendSession.userId, activeChatId, get().messages[activeChatId] || [])
+          const isEncryptedConversation = get().chats.find((chat) => chat.id === activeChatId)?.encryptionMode === 'E2EE'
+      if (sendSession?.userId && !isEncryptedConversation) {
+        writeSallamMessagesCache(sendSession.userId, activeChatId, get().messages[activeChatId] || [])
+      }
           return
         }
         if (imageFile) {
@@ -1711,7 +1717,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
               .sort((a, b) => a.ts.getTime() - b.ts.getTime()),
           },
         }))
-        if (sendSession?.userId) writeSallamMessagesCache(sendSession.userId, activeChatId, get().messages[activeChatId] || [])
+        const isEncryptedConversation = get().chats.find((chat) => chat.id === activeChatId)?.encryptionMode === 'E2EE'
+      if (sendSession?.userId && !isEncryptedConversation) {
+        writeSallamMessagesCache(sendSession.userId, activeChatId, get().messages[activeChatId] || [])
+      }
         // The committed message and receipts are returned by POST; realtime events
         // update peer devices without a follow-up history/sync request.
       } catch (error) {
