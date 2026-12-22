@@ -520,11 +520,20 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
 
     const acceptConversationMatch = path.match(/^\/api\/v1\/e2ee\/conversations\/([0-9a-f-]{36})\/accept$/i);
     if (acceptConversationMatch && request.method === "POST") {
-      return json({
-        success: true,
-        data: await service.acceptConversationE2EE(session.userId, session.deviceId, acceptConversationMatch[1]!),
-        error: null,
-      });
+      const conversationId = acceptConversationMatch[1]!;
+      const result = await service.acceptConversationE2EE(session.userId, session.deviceId, conversationId);
+      if (result.enabled && ctx) {
+        const members = await prisma.conversationMember.findMany({
+          where: { conversationId, leftAt: null },
+          select: { userId: true },
+        });
+        ctx.waitUntil(Promise.all(members.map((member) => callGateway(env, member.userId, "/broadcast", {
+          event: "conversation_updated",
+          conversationId,
+          encryptionMode: "E2EE",
+        }))));
+      }
+      return json({ success: true, data: result, error: null });
     }
 
     const historyMatch = path.match(/^\/api\/v1\/e2ee\/conversations\/([0-9a-f-]{36})\/envelopes$/i);
