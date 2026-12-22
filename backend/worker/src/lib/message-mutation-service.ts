@@ -40,7 +40,7 @@ export class MessageMutationService {
       throw new ApiError(422, "VALIDATION_FAILED", "Message text must contain 1–10000 characters.");
     }
     const message = await this.requireOwnedMessage(messageIdValue);
-    if (message.encryptionVersion !== null) {
+    if (message.encryptionVersion != null) {
       throw new ApiError(409, "E2EE_REQUIRED", "Encrypted messages must be edited through the encrypted client.");
     }
     if (message.kind !== "TEXT") {
@@ -65,7 +65,7 @@ export class MessageMutationService {
       data: { deletedAt, text: null },
     });
     if (deleted.count !== 1) throw new ApiError(409, "CONFLICT", "Message changed. Refresh and try again.");
-    if (message.encryptionVersion !== null) {
+    if (message.encryptionVersion != null) {
       await this.db.e2EEEnvelope.deleteMany({ where: { messageId: message.id } });
     }
     return {
