@@ -85,9 +85,6 @@ model User {
   typingStates      TypingState[]
   reactions         MessageReaction[]     @relation("ReactionUser")
   hiddenMessages    MessageHidden[]       @relation("HiddenMessageUser")
-  sentE2EEEnvelopes E2EEEnvelope[]        @relation("E2EEEnvelopeSender")
-  receivedE2EEEnvelopes E2EEEnvelope[]    @relation("E2EEEnvelopeRecipient")
-  deviceKeyBundles DeviceKeyBundle[]
 
   @@index([createdAt])
 }
@@ -371,8 +368,7 @@ model DeviceKeyBundle {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  device          Device   @relation(fields: [userId, deviceId], references: [userId, id], onDelete: Cascade)
+  device          Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 
   @@index([userId, revokedAt])
 }
@@ -407,10 +403,8 @@ model E2EEEnvelope {
   acknowledgedAt    DateTime?
 
   conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  senderUser        User @relation("E2EEEnvelopeSender", fields: [senderUserId], references: [id], onDelete: Cascade)
-  recipientUser     User @relation("E2EEEnvelopeRecipient", fields: [recipientUserId], references: [id], onDelete: Cascade)
-  senderDevice      Device @relation("E2EEEnvelopeSenderDevice", fields: [senderDeviceId], references: [id], onDelete: Cascade)
-  recipientDevice   Device @relation("E2EEEnvelopeRecipientDevice", fields: [recipientDeviceId], references: [id], onDelete: Cascade)
+  senderDevice      Device @relation("E2EEEnvelopeSenderDevice", fields: [senderUserId, senderDeviceId], references: [userId, id], onDelete: Cascade)
+  recipientDevice   Device @relation("E2EEEnvelopeRecipientDevice", fields: [recipientUserId, recipientDeviceId], references: [userId, id], onDelete: Cascade)
 
   @@unique([senderDeviceId, clientEnvelopeId, recipientDeviceId])
   @@index([recipientDeviceId, acknowledgedAt, createdAt])
