@@ -15,8 +15,8 @@ CREATE TABLE IF NOT EXISTS "DeviceKeyBundle" (
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" TIMESTAMP(3) NOT NULL,
   CONSTRAINT "DeviceKeyBundle_pkey" PRIMARY KEY ("id"),
-  CONSTRAINT "DeviceKeyBundle_deviceId_fkey"
-    FOREIGN KEY ("deviceId") REFERENCES "Device"("id") ON DELETE CASCADE ON UPDATE CASCADE
+  CONSTRAINT "DeviceKeyBundle_userId_deviceId_fkey"
+    FOREIGN KEY ("userId", "deviceId") REFERENCES "Device"("userId", "id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS "DeviceKeyBundle_deviceId_key" ON "DeviceKeyBundle"("deviceId");
