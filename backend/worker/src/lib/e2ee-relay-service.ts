@@ -13,7 +13,7 @@ type EnvelopeInput = { recipientDeviceId: string; ciphertext: Uint8Array };
 const isRecord = (value: unknown): value is JsonRecord =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-function decodeBase64(value: unknown, minBytes: number, maxBytes: number, label: string): Uint8Array {
+function decodeBase64(value: unknown, minBytes: number, maxBytes: number, label: string): Uint8Array<ArrayBuffer> {
   if (typeof value !== "string" || value.length > Math.ceil(maxBytes * 4 / 3) + 8 ||
       !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
     throw new ApiError(422, "VALIDATION_FAILED", `${label} is invalid.`);
@@ -21,7 +21,8 @@ function decodeBase64(value: unknown, minBytes: number, maxBytes: number, label:
   let binary: string;
   try { binary = atob(value); }
   catch { throw new ApiError(422, "VALIDATION_FAILED", `${label} is invalid.`); }
-  const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
   if (bytes.length < minBytes || bytes.length > maxBytes) {
     throw new ApiError(422, "VALIDATION_FAILED", `${label} has an invalid size.`);
   }
