@@ -91,8 +91,9 @@ export class E2EERelayService {
     const now = this.now();
 
     let insertedPrekeys = 0;
-    await this.db.$transaction(async (tx) => {
-      await tx.deviceKeyBundle.upsert({
+    try {
+      await this.db.$transaction(async (tx) => {
+        await tx.deviceKeyBundle.upsert({
         where: { deviceId },
         create: {
           userId,
@@ -121,7 +122,13 @@ export class E2EERelayService {
           throw new ApiError(422, "VALIDATION_FAILED", "This device has too many unused one-time prekeys.");
         }
       }
-    });
+      });
+    } catch (error) {
+      if (isRecord(error) && error.code === "P2002") {
+        throw new ApiError(409, "PROTOCOL_DEVICE_ID_CONFLICT", "This protocol device ID is already used by another device on the account.");
+      }
+      throw error;
+    }
 
     const availablePrekeys = await this.db.deviceOneTimePreKey.count({ where: { deviceId, consumedAt: null } });
     return { registered: true, protocolVersion: PROTOCOL_VERSION, uploadedPrekeys: insertedPrekeys, availablePrekeys };
