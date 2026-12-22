@@ -12,6 +12,16 @@ type JsonRecord = Record<string, unknown>;
 type OneTimePreKeyInput = { type: "EC" | "KEM"; keyId: number; publicKey: Uint8Array<ArrayBuffer>; signature?: Uint8Array<ArrayBuffer> };
 type EnvelopeInput = { recipientDeviceId: string; ciphertext: Uint8Array<ArrayBuffer> };
 
+export type E2EEPreparedEnvelope = {
+  id: string; messageId: string; conversationId: string; senderUserId: string; senderDeviceId: string;
+  senderProtocolDeviceId: number; recipientUserId: string; recipientDeviceId: string; protocolVersion: number;
+  ciphertext: string; createdAt: Date;
+};
+export type E2EEEarlyDeliveryHooks = {
+  deliver: (envelopes: E2EEPreparedEnvelope[]) => Promise<void>;
+  retract: (messageId: string, userIds: string[]) => Promise<void>;
+};
+
 const isRecord = (value: unknown): value is JsonRecord =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -445,7 +455,7 @@ export class E2EERelayService {
     });
   }
 
-  async sendEnvelopes(userId: string, senderDeviceId: string, value: unknown) {
+  async sendEnvelopes(userId: string, senderDeviceId: string, value: unknown, hooks?: E2EEEarlyDeliveryHooks) {
     if (!isRecord(value) || Object.keys(value).some((key) => !["conversationId", "clientEnvelopeId", "protocolVersion", "envelopes"].includes(key)) ||
         !UUID.test(String(value.conversationId ?? "")) ||
         !ID_PATTERN.test(String(value.clientEnvelopeId ?? "")) || value.protocolVersion !== PROTOCOL_VERSION ||
@@ -531,77 +541,95 @@ export class E2EERelayService {
       throw new ApiError(409, "E2EE_DEVICE_SET_CHANGED", "The active device list changed. Refresh device keys and retry.");
     }
 
-    const expiresAt = new Date(this.now().getTime() + ENVELOPE_TTL_MS);
-    const message = await this.db.$transaction(async (tx) => {
-      const existing = await tx.message.findUnique({
-        where: { senderId_clientMessageId: { senderId: userId, clientMessageId } },
-        select: { id: true, conversationId: true, encryptionVersion: true, text: true },
-      });
-      if (existing && (existing.conversationId !== conversationId || existing.encryptionVersion !== PROTOCOL_VERSION || existing.text !== null)) {
-        throw new ApiError(409, "CONFLICT", "This message identifier is already used by another message.");
-      }
-      const messageId = existing?.id ?? (await tx.message.create({
-        data: {
-          conversationId,
-          senderId: userId,
-          clientMessageId,
-          kind: "TEXT",
-          text: null,
-          encryptionVersion: PROTOCOL_VERSION,
-          ...(conversation.disappearAfterSeconds ? { expiresAt: new Date(this.now().getTime() + conversation.disappearAfterSeconds * 1000) } : {}),
-          receipts: {
-            create: [...new Set(recipients.map((device) => device.userId).filter((recipientId) => recipientId !== userId))]
-              .map((recipientId) => ({ userId: recipientId, status: "SENT" as const })),
+    const now = this.now();
+    const expiresAt = new Date(now.getTime() + ENVELOPE_TTL_MS);
+    const messageId = crypto.randomUUID();
+    const prepared: E2EEPreparedEnvelope[] = parsed.map((item) => {
+      const recipient = recipients.find((device) => device.id === item.recipientDeviceId)!;
+      return {
+        id: crypto.randomUUID(), messageId, conversationId, senderUserId: userId, senderDeviceId,
+        senderProtocolDeviceId, recipientUserId: recipient.userId, recipientDeviceId: recipient.id,
+        protocolVersion: PROTOCOL_VERSION, ciphertext: encodeBase64(item.ciphertext), createdAt: now,
+      };
+    });
+    let earlyDeliveryStarted = false;
+
+    try {
+      const result = await this.db.$transaction(async (tx) => {
+        await tx.$queryRawUnsafe(
+          "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+          userId + ":" + clientMessageId,
+        );
+        const existing = await tx.message.findUnique({
+          where: { senderId_clientMessageId: { senderId: userId, clientMessageId } },
+          select: { id: true, conversationId: true, encryptionVersion: true, text: true },
+        });
+        if (existing) {
+          if (existing.conversationId !== conversationId || existing.encryptionVersion !== PROTOCOL_VERSION || existing.text !== null) {
+            throw new ApiError(409, "CONFLICT", "This message identifier is already used by another message.");
+          }
+          const stored = await tx.e2EEEnvelope.findMany({
+            where: {
+              messageId: existing.id, senderDeviceId, conversationId, clientEnvelopeId,
+              recipientDeviceId: { in: parsed.map((item) => item.recipientDeviceId) },
+              expiresAt: { gt: now },
+            },
+            orderBy: { createdAt: "asc" },
+            select: {
+              id: true, messageId: true, conversationId: true, senderUserId: true, senderDeviceId: true,
+              senderProtocolDeviceId: true, recipientUserId: true, recipientDeviceId: true, protocolVersion: true,
+              ciphertext: true, createdAt: true,
+            },
+          });
+          const byDevice = new Map(stored.map((item) => [item.recipientDeviceId, item]));
+          if (stored.length !== parsed.length || parsed.some((item) => {
+            const prior = byDevice.get(item.recipientDeviceId);
+            return !prior || encodeBase64(prior.ciphertext) !== encodeBase64(item.ciphertext);
+          })) {
+            throw new ApiError(409, "CONFLICT", "This message identifier was already used with a different encrypted payload.");
+          }
+          return { id: existing.id, inserted: 0, envelopes: stored.map((item) => ({ ...item, ciphertext: encodeBase64(item.ciphertext) })) };
+        }
+
+        await tx.message.create({
+          data: {
+            id: messageId, conversationId, senderId: userId, clientMessageId, kind: "TEXT", text: null,
+            encryptionVersion: PROTOCOL_VERSION, createdAt: now,
+            ...(conversation.disappearAfterSeconds ? { expiresAt: new Date(now.getTime() + conversation.disappearAfterSeconds * 1000) } : {}),
+            receipts: {
+              create: [...new Set(recipients.map((device) => device.userId).filter((recipientId) => recipientId !== userId))]
+                .map((recipientId) => ({ userId: recipientId, status: "SENT" as const })),
+            },
           },
-        },
-        select: { id: true },
-      })).id;
-      const inserted = await tx.e2EEEnvelope.createMany({
-        data: parsed.map((item) => {
-          const recipient = recipients.find((device) => device.id === item.recipientDeviceId)!;
-          return {
-            messageId,
-            clientEnvelopeId,
-            conversationId,
-            senderUserId: userId,
-            senderDeviceId,
-            senderProtocolDeviceId,
-            recipientUserId: recipient.userId,
-            recipientDeviceId: recipient.id,
-            protocolVersion: PROTOCOL_VERSION,
-            ciphertext: item.ciphertext,
-            expiresAt,
-          };
-        }),
-        skipDuplicates: true,
+          select: { id: true },
+        });
+
+        if (hooks) {
+          earlyDeliveryStarted = true;
+          await hooks.deliver(prepared);
+        }
+        const inserted = await tx.e2EEEnvelope.createMany({
+          data: prepared.map((item, index) => ({
+            id: item.id, messageId, clientEnvelopeId, conversationId, senderUserId: userId, senderDeviceId,
+            senderProtocolDeviceId, recipientUserId: item.recipientUserId, recipientDeviceId: item.recipientDeviceId,
+            protocolVersion: PROTOCOL_VERSION, ciphertext: parsed[index]!.ciphertext, createdAt: now, expiresAt,
+          })),
+        });
+        if (inserted.count !== prepared.length) throw new Error("Not every encrypted envelope was persisted.");
+        return { id: messageId, inserted: inserted.count, envelopes: prepared };
       });
-      return { id: messageId, inserted: inserted.count };
-    });
-    const stored = await this.db.e2EEEnvelope.findMany({
-      where: {
-        senderDeviceId,
-        conversationId,
-        clientEnvelopeId,
-        recipientDeviceId: { in: parsed.map((item) => item.recipientDeviceId) },
-        messageId: { not: null },
-        expiresAt: { gt: this.now() },
-      },
-      orderBy: { createdAt: "asc" },
-      select: {
-        id: true, messageId: true, conversationId: true, senderUserId: true, senderDeviceId: true, senderProtocolDeviceId: true,
-        recipientUserId: true, recipientDeviceId: true, protocolVersion: true,
-        ciphertext: true, createdAt: true,
-      },
-    });
-    return {
-      messageId: message.id,
-      accepted: stored.length,
-      inserted: message.inserted,
-      envelopes: stored.map((envelope) => ({
-        ...envelope,
-        ciphertext: encodeBase64(envelope.ciphertext),
-      })),
-    };
+      return { messageId: result.id, accepted: result.envelopes.length, inserted: result.inserted, envelopes: result.envelopes };
+    } catch (error) {
+      if (earlyDeliveryStarted) {
+        try {
+          await hooks?.retract(messageId, [...new Set([userId, ...prepared.map((item) => item.recipientUserId)])]);
+        } catch (retractError) {
+          console.error("[SALLAM_E2EE] failed to retract an envelope after persistence failure", String(retractError));
+        }
+        throw new ApiError(504, "PERSISTENCE_FAILED", "Encrypted message delivery was rolled back because persistence failed. Retry with the same client message identifier.");
+      }
+      throw error;
+    }
   }
 
   async listConversationEnvelopes(userId: string, deviceId: string, conversationId: string) {
