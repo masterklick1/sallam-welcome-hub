@@ -1,6 +1,13 @@
 name: SALLAM Frontend CI
 
 on:
+  push:
+    branches: [feature/phase-4-content-protection-and-e2e]
+    paths:
+      - "sallam/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/sallam-frontend-ci.yml"
   pull_request:
     paths:
       - "sallam/**"
