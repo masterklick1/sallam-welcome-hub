@@ -52,7 +52,13 @@ export async function generateE2EKeyPair(): Promise<E2EKeyPair> {
   };
 }
 
-async function importPrivateKey(encoded: string): Promise<CryptoKey> {
+async function importPrivateKey(encoded: string | CryptoKey): Promise<CryptoKey> {
+  if (typeof encoded !== "string") {
+    if (encoded.type !== "private" || encoded.algorithm.name !== "ECDH" || !encoded.usages.includes("deriveBits")) {
+      throw new Error("Invalid local E2E private key.");
+    }
+    return encoded;
+  }
   return crypto.subtle.importKey("pkcs8", fromBase64Url(encoded), { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
 }
 
@@ -61,7 +67,7 @@ async function importPublicKey(encoded: string): Promise<CryptoKey> {
 }
 
 async function deriveAesKey(
-  ownPrivateKey: string, peerPublicKey: string, conversationId: string, ownUserId: string, peerUserId: string,
+  ownPrivateKey: string | CryptoKey, peerPublicKey: string, conversationId: string, ownUserId: string, peerUserId: string,
 ): Promise<CryptoKey> {
   if (!conversationId || !ownUserId || !peerUserId || ownUserId === peerUserId) throw new Error("Invalid E2E conversation context.");
   const [privateKey, publicKey] = await Promise.all([importPrivateKey(ownPrivateKey), importPublicKey(peerPublicKey)]);
@@ -80,7 +86,7 @@ function aad(conversationId: string, senderId: string, messageId: string): Uint8
 }
 
 export async function encryptE2EMessage(input: {
-  plaintext: string; ownPrivateKey: string; peerPublicKey: string;
+  plaintext: string; ownPrivateKey: string | CryptoKey; peerPublicKey: string;
   conversationId: string; ownUserId: string; peerUserId: string; messageId: string;
 }): Promise<E2ECiphertext> {
   if (typeof input.plaintext !== "string" || input.plaintext.length > 100_000) throw new Error("E2E message is invalid or too large.");
@@ -94,7 +100,7 @@ export async function encryptE2EMessage(input: {
 }
 
 export async function decryptE2EMessage(input: {
-  ciphertext: E2ECiphertext; ownPrivateKey: string; peerPublicKey: string;
+  ciphertext: E2ECiphertext; ownPrivateKey: string | CryptoKey; peerPublicKey: string;
   conversationId: string; ownUserId: string; peerUserId: string; messageId: string;
 }): Promise<string> {
   if (input.ciphertext.version !== E2E_VERSION) throw new Error("Unsupported E2E encryption version.");
@@ -122,4 +128,65 @@ export function packE2ECiphertext(value: E2ECiphertext): string {
   const bytes = new Uint8Array(iv.length + data.length);
   bytes.set(iv); bytes.set(data, iv.length);
   return toBase64Url(bytes);
+}
+
+
+const DEVICE_KEY_DB = "sallam-e2e-device-keys";
+const DEVICE_KEY_STORE = "identity";
+const DEVICE_KEY_ID = "current";
+
+type StoredDeviceKey = { id: string; publicKey: string; privateKey: CryptoKey };
+
+function openDeviceKeyDb(): Promise<IDBDatabase> {
+  if (typeof indexedDB === "undefined") return Promise.reject(new Error("Secure local key storage is unavailable."));
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DEVICE_KEY_DB, 1);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains(DEVICE_KEY_STORE)) {
+        request.result.createObjectStore(DEVICE_KEY_STORE, { keyPath: "id" });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("Could not open secure local key storage."));
+    request.onblocked = () => reject(new Error("Local key storage is blocked by another SALLAM tab."));
+  });
+}
+
+function withDeviceKeyStore<T>(mode: IDBTransactionMode, operation: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return openDeviceKeyDb().then((db) => new Promise<T>((resolve, reject) => {
+    const transaction = db.transaction(DEVICE_KEY_STORE, mode);
+    const request = operation(transaction.objectStore(DEVICE_KEY_STORE));
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("Local E2E key storage failed."));
+    transaction.oncomplete = () => db.close();
+    transaction.onerror = () => { db.close(); reject(transaction.error ?? new Error("Local E2E key storage failed.")); };
+    transaction.onabort = () => { db.close(); reject(transaction.error ?? new Error("Local E2E key storage was interrupted.")); };
+  }));
+}
+
+/**
+ * Creates a device identity once and persists its non-extractable private
+ * CryptoKey in IndexedDB. Only the public key is returned for server publishing.
+ * Clearing browser/app storage loses this identity; it must then be re-verified.
+ */
+export async function getOrCreateDeviceE2EKeyPair(): Promise<{ publicKey: string; privateKey: CryptoKey }> {
+  const stored = await withDeviceKeyStore<StoredDeviceKey | undefined>("readonly", (store) => store.get(DEVICE_KEY_ID));
+  if (stored?.privateKey && stored.privateKey.type === "private" && stored.privateKey.algorithm.name === "ECDH") {
+    return { publicKey: stored.publicKey, privateKey: stored.privateKey };
+  }
+  const pair = await crypto.subtle.generateKey(
+    { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"],
+  ) as CryptoKeyPair;
+  const [publicBytes, privateBytes] = await Promise.all([
+    crypto.subtle.exportKey("raw", pair.publicKey),
+    crypto.subtle.exportKey("pkcs8", pair.privateKey),
+  ]);
+  const publicKey = toBase64Url(new Uint8Array(publicBytes));
+  const privateKey = await crypto.subtle.importKey(
+    "pkcs8", privateBytes, { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"],
+  );
+  await withDeviceKeyStore<IDBValidKey>("readwrite", (store) => store.put({
+    id: DEVICE_KEY_ID, publicKey, privateKey,
+  } satisfies StoredDeviceKey));
+  return { publicKey, privateKey };
 }
