@@ -375,15 +375,19 @@ export class SallamE2EEClient {
     const decrypted: Array<{ envelopeId: string; messageId: string; conversationId: string; senderUserId: string; createdAt: string; plaintext: string }> = [];
     for (const envelope of envelopes) {
       if (knownMessageIds.has(envelope.messageId)) continue;
-      const plaintext = await this.decryptEnvelope(envelope);
-      decrypted.push({
-        envelopeId: envelope.id,
-        messageId: envelope.messageId,
-        conversationId: envelope.conversationId,
-        senderUserId: envelope.senderUserId,
-        createdAt: envelope.createdAt,
-        plaintext,
-      });
+      try {
+        const plaintext = await this.decryptEnvelope(envelope);
+        decrypted.push({
+          envelopeId: envelope.id,
+          messageId: envelope.messageId,
+          conversationId: envelope.conversationId,
+          senderUserId: envelope.senderUserId,
+          createdAt: envelope.createdAt,
+          plaintext,
+        });
+      } catch (error) {
+        console.warn('SALLAM skipped an encrypted history envelope that could not be decrypted:', error);
+      }
     }
     return decrypted;
   }
