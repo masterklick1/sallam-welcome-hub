@@ -1643,8 +1643,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
           try {
             encrypted = await client.submitPreparedMessage(activeChatId, prepared)
           } catch (error) {
-            const reason = error instanceof Error ? error.message : String(error)
-            if (!reason.includes('E2EE_DEVICE_SET_CHANGED')) throw error
+            const errorCode = error && typeof error === 'object' && 'code' in error
+              ? String((error as { code?: unknown }).code)
+              : ''
+            if (errorCode !== 'E2EE_DEVICE_SET_CHANGED') throw error
             // The recipient device set changed while the cached session was in use.
             // Refresh once, establish any new sessions, then retry this same message ID.
             client.invalidateConversationDevices(activeChatId)
