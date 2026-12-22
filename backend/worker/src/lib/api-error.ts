@@ -17,6 +17,9 @@ export type ApiErrorCode =
   | "WRONG_PASSWORD"
   | "PRIVACY_RESTRICTED"
   | "TRANSLATION_UNAVAILABLE"
+  | "E2EE_REQUIRED"
+  | "E2EE_DEVICE_NOT_READY"
+  | "E2EE_DEVICE_SET_CHANGED"
   | "INTERNAL_ERROR";
 
 export class ApiError extends Error {
