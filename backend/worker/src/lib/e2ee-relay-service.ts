@@ -604,17 +604,33 @@ export class E2EERelayService {
           select: { id: true },
         });
 
+        let inserted: { count: number };
         if (hooks) {
           earlyDeliveryStarted = true;
-          await hooks.deliver(prepared);
+          // Start the network fan-out and Postgres insert together. The transaction
+          // commits only after both complete, so a failed write can still retract
+          // the already-started realtime delivery before the HTTP request returns.
+          const [deliveryResult, insertResult] = await Promise.all([
+            hooks.deliver(prepared),
+            tx.e2EEEnvelope.createMany({
+              data: prepared.map((item, index) => ({
+                id: item.id, messageId, clientEnvelopeId, conversationId, senderUserId: userId, senderDeviceId,
+                senderProtocolDeviceId, recipientUserId: item.recipientUserId, recipientDeviceId: item.recipientDeviceId,
+                protocolVersion: PROTOCOL_VERSION, ciphertext: parsed[index]!.ciphertext, createdAt: now, expiresAt,
+              })),
+            }),
+          ]);
+          void deliveryResult;
+          inserted = insertResult;
+        } else {
+          inserted = await tx.e2EEEnvelope.createMany({
+            data: prepared.map((item, index) => ({
+              id: item.id, messageId, clientEnvelopeId, conversationId, senderUserId: userId, senderDeviceId,
+              senderProtocolDeviceId, recipientUserId: item.recipientUserId, recipientDeviceId: item.recipientDeviceId,
+              protocolVersion: PROTOCOL_VERSION, ciphertext: parsed[index]!.ciphertext, createdAt: now, expiresAt,
+            })),
+          });
         }
-        const inserted = await tx.e2EEEnvelope.createMany({
-          data: prepared.map((item, index) => ({
-            id: item.id, messageId, clientEnvelopeId, conversationId, senderUserId: userId, senderDeviceId,
-            senderProtocolDeviceId, recipientUserId: item.recipientUserId, recipientDeviceId: item.recipientDeviceId,
-            protocolVersion: PROTOCOL_VERSION, ciphertext: parsed[index]!.ciphertext, createdAt: now, expiresAt,
-          })),
-        });
         if (inserted.count !== prepared.length) throw new Error("Not every encrypted envelope was persisted.");
         return { id: messageId, inserted: inserted.count, envelopes: prepared };
       });
