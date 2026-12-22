@@ -155,6 +155,17 @@ describe("realtime messaging", () => {
     expect(await ctx.rows(`SELECT status::text FROM "MessageReceipt"`)).toEqual([{ status: "SENT" }]);
   });
 
+  it("fails closed when a realtime plaintext send targets an E2EE conversation", async () => {
+    await ctx.pg.query(`UPDATE "Conversation" SET "encryptionMode" = 'E2EE' WHERE id = $1`, [CHAT]);
+    await ctx.send(ALICE, alice, "must not be stored as plaintext");
+    expect(alice.frames.at(-1)).toMatchObject({
+      type: "command_error",
+      error: { code: "E2EE_REQUIRED" },
+    });
+    expect(bob.frames).toHaveLength(0);
+    expect(await ctx.rows(`SELECT 1 FROM "Message"`)).toHaveLength(0);
+  });
+
   it("rejects a sender who is not a member of the conversation", async () => {
     const carol = ctx.connect(CAROL, CAROL_SESSION, "carol");
     await ctx.send(CAROL, carol, "intruder");
