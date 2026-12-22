@@ -209,7 +209,7 @@ describe("E2EERelayService conversation bundles", () => {
       userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
     } as never);
 
-    const result = await service.getConversationBundles(USER, DEVICE, CHAT);
+    const result = await service.getConversationBundles(USER, DEVICE, CHAT, { claimPrekeys: true });
 
     expect(prekeyFindFirst).toHaveBeenCalledTimes(3);
     expect(result.bundles[0]?.ecOneTimePreKey?.keyId).toBe(45);
