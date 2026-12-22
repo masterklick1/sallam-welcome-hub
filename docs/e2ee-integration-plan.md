@@ -51,6 +51,37 @@ Before production adoption:
 5. Add end-to-end tests for first contact, reply, replay rejection, duplicate delivery, offline device catch-up, two devices per account, device revocation, key rotation, and corrupted envelopes.
 6. Enable only for test accounts after all checks pass; production enablement requires a separate explicit release decision.
 
+
+## Repository-specific integration findings
+
+The active SALLAM client is the Vite/React application under `sallam/`; the similarly named standalone prototype has its own package manifest. The active SALLAM API base is the deployed Worker at `sallam-api.masterklick1.workers.dev`. The current SALLAM client still contains the existing Tinode integration, so the E2EE work must not replace or remove Tinode paths as part of this change.
+
+The current SALLAM message flow has these concrete plaintext boundaries:
+
+- `sendSallamMessageRealtime()` sends `{ type: "send_message", text }` over the authenticated WebSocket.
+- `SallamUserGateway.handleSend()` reads `command.text`, may call server-side `translateText()`, relays a message object with `text` and `ciphertext: null`, then persists `text` using `persistRealtimeMessage()`.
+- The HTTP API also exposes `sendSallamMessage({ text })`; the HTTP and realtime paths must be treated together or one becomes a plaintext bypass.
+- `SallamMessage`, sync/history responses, chat previews, reply previews, and realtime message events currently expose `text`. E2EE payloads must be represented explicitly and decrypted before they enter the existing UI message model.
+- `Device` already has a stable per-user installation record and `Session` is tied to a device. This is the authoritative join for device-key ownership; a separate crypto identity must not invent a second device identity.
+- Current realtime fanout is account-level (recipient user IDs), while E2EE delivery needs recipient device IDs and per-device envelope state. The existing gateway's account-level receipt model cannot be treated as a device delivery ledger.
+- Message translation, server-generated previews, and quoted reply text are incompatible with E2EE unless performed on the client after local decryption. Translation requests must never receive E2EE plaintext from the Worker.
+
+## Protocol adapter decision gate
+
+Do not yet add the SDK to the production client dependencies. First create an isolated protocol spike with a pinned SDK version and a mock/self-hosted relay adapter. Verify that two independently created browser identities can establish a session, encrypt/decrypt, persist and reload ratchet state, and reject replay/corruption. The spike must not use the vendor-hosted relay, production user accounts, or production message APIs.
+
+The SDK's browser storage adapter and self-hosted relay contract must be reviewed from the exact pinned release source before implementation. If the required adapter cannot be implemented and tested against the current Worker runtime, stop and reassess the protocol rather than introducing an unverified crypto abstraction.
+
+## API migration constraints
+
+- Add versioned E2EE endpoints alongside existing endpoints; do not silently reinterpret the existing `text` field.
+- The new send command must contain ciphertext envelope metadata only; reject any E2EE command containing plaintext fields.
+- The server must resolve and validate recipient devices from active conversation membership and active device registrations; clients must not be allowed to submit arbitrary recipient-device IDs.
+- Persist message metadata separately from per-device ciphertext envelopes. Keep the existing user-level receipt API compatible while adding an independent device-envelope delivery state.
+- For E2EE messages, server responses and realtime events must omit `text`, `originalText`, and translated plaintext fields. Chat previews should use a neutral encrypted-message label until the receiving client decrypts locally.
+- Legacy plaintext conversations remain on their current path until a conversation is explicitly upgraded. A conversation must never mix plaintext and E2EE messages silently.
+- A newly linked device must publish its own public identity/prekeys before it can receive E2EE messages. If no valid bundle exists for any active recipient device, sending must fail with a clear recoverable error; never downgrade automatically.
+
 ## Non-negotiable invariants
 
 - Fail closed: no silent plaintext fallback for an E2EE conversation.
