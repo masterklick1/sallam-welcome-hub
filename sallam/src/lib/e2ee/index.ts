@@ -4,6 +4,17 @@ import { SallamE2EERelayHttpApi } from './sallam-e2ee-http-api'
 
 let active: { userId: string; promise: Promise<SallamE2EEClient> } | null = null
 
+const INDEXED_DB_OWNER_KEY = 'sallam-e2ee-indexeddb-owner'
+
+function assertProtocolStoreAccount(userId: string): void {
+  if (typeof localStorage === 'undefined') throw new Error('SALLAM encrypted storage is unavailable in this browser.')
+  const owner = localStorage.getItem(INDEXED_DB_OWNER_KEY)
+  if (owner && owner !== userId) {
+    throw new Error('This browser profile already holds SALLAM encryption keys for another account. Use a separate browser profile for each SALLAM account; do not clear the existing keys if you need access to its encrypted history.')
+  }
+  if (!owner) localStorage.setItem(INDEXED_DB_OWNER_KEY, userId)
+}
+
 async function authenticatedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers)
   const first = await fetch(input, { ...init, headers })
@@ -28,6 +39,7 @@ async function authenticatedFetch(input: RequestInfo | URL, init?: RequestInit):
 export async function getSallamE2EEClient(): Promise<SallamE2EEClient> {
   const session = readSallamSession()
   if (!session?.userId || !session.accessToken) throw new Error('Sign in to SALLAM before enabling encrypted messaging.')
+  assertProtocolStoreAccount(session.userId)
 
   if (active?.userId === session.userId) return active.promise
 
