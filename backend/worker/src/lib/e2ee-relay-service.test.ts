@@ -25,6 +25,7 @@ describe("E2EERelayService device key registration", () => {
         deviceKeyBundle: { upsert },
         deviceOneTimePreKey: { createMany, count: vi.fn().mockResolvedValue(2) },
       })),
+      device: { findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: 55 }) },
       deviceOneTimePreKey: { count },
     };
     const service = new E2EERelayService(db as never);
@@ -32,7 +33,6 @@ describe("E2EERelayService device key registration", () => {
     const result = await service.registerDeviceKeys(USER, DEVICE, {
       protocolVersion: 1,
       registrationId: 123,
-      protocolDeviceId: 55,
       publicBundle: PUBLIC_BUNDLE,
       oneTimePreKeys: [{ keyId: 1, publicKey: KEY }, { keyId: 2, publicKey: KEY }],
     });
@@ -57,23 +57,24 @@ describe("E2EERelayService device key registration", () => {
           count: vi.fn().mockResolvedValue(2_001),
         },
       })),
+      device: { findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: 55 }) },
     } as never);
     await expect(service.registerDeviceKeys(USER, DEVICE, {
-      protocolVersion: 1, registrationId: 123, protocolDeviceId: 55, publicBundle: PUBLIC_BUNDLE,
+      protocolVersion: 1, registrationId: 123, publicBundle: PUBLIC_BUNDLE,
       oneTimePreKeys: [{ keyId: 1, publicKey: KEY }],
     })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
   });
 
   it("returns a conflict when another device already owns the protocol device ID", async () => {
     const service = new E2EERelayService({
+      device: { findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: 55 }) },
       $transaction: vi.fn().mockRejectedValue({ code: "P2002" }),
     } as never);
     await expect(service.registerDeviceKeys(USER, DEVICE, {
       protocolVersion: 1,
       registrationId: 123,
-      protocolDeviceId: 55,
       publicBundle: PUBLIC_BUNDLE,
-    })).rejects.toMatchObject({ status: 409, code: "PROTOCOL_DEVICE_ID_CONFLICT" });
+    })).rejects.toMatchObject({ status: 409, code: "DEVICE_KEY_BUNDLE_CONFLICT" });
   });
 
   it("rejects private key material and duplicate prekey identifiers", async () => {
@@ -101,7 +102,7 @@ describe("E2EERelayService conversation bundles", () => {
       type: "DIRECT",
       members: [{ userId: USER }, { userId: PEER }],
     });
-    const deviceFindMany = vi.fn().mockResolvedValue([{ id: PEER_DEVICE, userId: PEER }]);
+    const deviceFindMany = vi.fn().mockResolvedValue([{ id: PEER_DEVICE, userId: PEER, protocolDeviceId: 77 }]);
     const bundleFindMany = vi.fn().mockResolvedValue([{
       deviceId: PEER_DEVICE, userId: PEER, registrationId: 321, publicBundle: PUBLIC_BUNDLE,
     }]);
@@ -137,7 +138,7 @@ describe("E2EERelayService conversation bundles", () => {
       .mockResolvedValueOnce({ count: 1 });
     const service = new E2EERelayService({
       conversation: { findFirst: vi.fn().mockResolvedValue({ type: "DIRECT", members: [{ userId: USER }, { userId: PEER }] }) },
-      device: { findMany: vi.fn().mockResolvedValue([{ id: PEER_DEVICE, userId: PEER }]) },
+      device: { findMany: vi.fn().mockResolvedValue([{ id: PEER_DEVICE, userId: PEER, protocolDeviceId: 77 }]) },
       deviceKeyBundle: { findMany: vi.fn().mockResolvedValue([{ deviceId: PEER_DEVICE, userId: PEER, registrationId: 321, protocolDeviceId: 77, publicBundle: { ...PUBLIC_BUNDLE, deviceId: 77, registrationId: 321 } }]) },
       deviceOneTimePreKey: { findFirst: prekeyFindFirst, updateMany: prekeyUpdateMany },
       userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
