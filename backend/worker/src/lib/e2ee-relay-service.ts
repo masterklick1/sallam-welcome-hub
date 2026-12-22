@@ -229,13 +229,15 @@ export class E2EERelayService {
     const byDevice = new Map(devices.map((device) => [device.id, device]));
     const result = [];
     for (const bundle of bundles) {
+      const device = byDevice.get(bundle.deviceId);
+      if (!device || device.protocolDeviceId === null) continue;
       const oneTimePreKey = await this.consumeOneTimePreKey(bundle.deviceId);
       result.push({
-        userId: byDevice.get(bundle.deviceId)?.userId ?? bundle.userId,
+        userId: device.userId,
         deviceId: bundle.deviceId,
         protocolVersion: PROTOCOL_VERSION,
         registrationId: bundle.registrationId,
-        protocolDeviceId: byDevice.get(bundle.deviceId)!.protocolDeviceId,
+        protocolDeviceId: device.protocolDeviceId,
         publicBundle: bundle.publicBundle,
         oneTimePreKey,
       });
