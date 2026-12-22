@@ -18,53 +18,88 @@ const PUBLIC_BUNDLE = {
 };
 
 describe("E2EERelayService server-owned device slots", () => {
-  it("returns an existing protocol slot without reallocating it", async () => {
-    const aggregate = vi.fn();
-    const service = new E2EERelayService({
-      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
-        $queryRawUnsafe: vi.fn(),
-        device: { findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: 3 }), aggregate },
-      })),
-    } as never);
-    await expect(service.getOrAssignProtocolDeviceId(USER, DEVICE)).resolves.toEqual({ protocolDeviceId: 3 });
-    expect(aggregate).not.toHaveBeenCalled();
-  });
-
-  it("refuses to allocate a sixth protocol device slot", async () => {
-    const updateMany = vi.fn();
-    const service = new E2EERelayService({
-      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
-        $queryRawUnsafe: vi.fn(),
-        device: {
-          findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: null }),
-          aggregate: vi.fn().mockResolvedValue({ _max: { protocolDeviceId: 5 } }),
-          updateMany,
-        },
-      })),
-    } as never);
-    await expect(service.getOrAssignProtocolDeviceId(USER, DEVICE)).rejects.toMatchObject({ status: 409 });
-    expect(updateMany).not.toHaveBeenCalled();
-  });
-
-  it("allocates the next account-scoped slot while holding the account row lock", async () => {
+  function createSlotService(args: {
+    currentSlot: number | null;
+    inactiveDevices?: Array<{ id: string }>;
+    activeDevices?: Array<{ protocolDeviceId: number | null }>;
+    updateCounts?: number[];
+  }) {
     const lock = vi.fn().mockResolvedValue([]);
-    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const findFirst = vi.fn().mockResolvedValue({ protocolDeviceId: args.currentSlot });
+    const findMany = vi.fn()
+      .mockResolvedValueOnce(args.inactiveDevices ?? [])
+      .mockResolvedValueOnce(args.activeDevices ?? []);
+    const updateMany = vi.fn()
+      .mockResolvedValue({ count: 1 });
+    for (const count of args.updateCounts ?? []) updateMany.mockResolvedValueOnce({ count });
+    const deleteBundles = vi.fn().mockResolvedValue({ count: 0 });
+    const deletePrekeys = vi.fn().mockResolvedValue({ count: 0 });
     const service = new E2EERelayService({
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
         $queryRawUnsafe: lock,
-        device: {
-          findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: null }),
-          aggregate: vi.fn().mockResolvedValue({ _max: { protocolDeviceId: 3 } }),
-          updateMany,
-        },
+        device: { findFirst, findMany, updateMany },
+        deviceKeyBundle: { deleteMany: deleteBundles },
+        deviceOneTimePreKey: { deleteMany: deletePrekeys },
       })),
     } as never);
-    await expect(service.getOrAssignProtocolDeviceId(USER, DEVICE)).resolves.toEqual({ protocolDeviceId: 4 });
-    expect(lock).toHaveBeenCalledOnce();
-    expect(updateMany).toHaveBeenCalledWith(expect.objectContaining({
+    return { service, lock, findFirst, findMany, updateMany, deleteBundles, deletePrekeys };
+  }
+
+  it("assigns primary slot 1 when it is free", async () => {
+    const mocks = createSlotService({ currentSlot: null });
+    await expect(mocks.service.getOrAssignProtocolDeviceId(USER, DEVICE)).resolves.toEqual({ protocolDeviceId: 1 });
+    expect(mocks.lock).toHaveBeenCalledOnce();
+    expect(mocks.updateMany).toHaveBeenCalledWith({
       where: { id: DEVICE, userId: USER, protocolDeviceId: null },
-      data: { protocolDeviceId: 4 },
-    }));
+      data: { protocolDeviceId: 1 },
+    });
+  });
+
+  it("clears inactive device slots and invalidates their stale key bundles before reusing slot 1", async () => {
+    const inactiveId = "00000000-0000-4000-8000-0000000000a3";
+    const mocks = createSlotService({ currentSlot: null, inactiveDevices: [{ id: inactiveId }] });
+    await expect(mocks.service.getOrAssignProtocolDeviceId(USER, DEVICE)).resolves.toEqual({ protocolDeviceId: 1 });
+    expect(mocks.updateMany).toHaveBeenNthCalledWith(1, {
+      where: { userId: USER, id: { in: [inactiveId] } },
+      data: { protocolDeviceId: null },
+    });
+    expect(mocks.deleteBundles).toHaveBeenCalledWith({ where: { deviceId: { in: [inactiveId] } } });
+    expect(mocks.deletePrekeys).toHaveBeenCalledWith({ where: { deviceId: { in: [inactiveId] } } });
+  });
+
+  it("promotes an existing slot 2 device to slot 1 when no active device owns slot 1", async () => {
+    const mocks = createSlotService({ currentSlot: 2, activeDevices: [{ protocolDeviceId: 3 }, { protocolDeviceId: null }] });
+    await expect(mocks.service.getOrAssignProtocolDeviceId(USER, DEVICE)).resolves.toEqual({ protocolDeviceId: 1 });
+    expect(mocks.updateMany).toHaveBeenCalledWith({
+      where: { id: DEVICE, userId: USER, protocolDeviceId: 2 },
+      data: { protocolDeviceId: 1 },
+    });
+    expect(mocks.deleteBundles).toHaveBeenCalledWith({ where: { deviceId: DEVICE } });
+    expect(mocks.deletePrekeys).toHaveBeenCalledWith({ where: { deviceId: DEVICE } });
+  });
+
+  it("keeps the existing slot when another active device owns slot 1", async () => {
+    const mocks = createSlotService({ currentSlot: 2, activeDevices: [{ protocolDeviceId: 1 }] });
+    await expect(mocks.service.getOrAssignProtocolDeviceId(USER, DEVICE)).resolves.toEqual({ protocolDeviceId: 2 });
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("assigns the lowest free positive slot rather than max plus one", async () => {
+    const mocks = createSlotService({ currentSlot: null, activeDevices: [{ protocolDeviceId: 1 }, { protocolDeviceId: 3 }] });
+    await expect(mocks.service.getOrAssignProtocolDeviceId(USER, DEVICE)).resolves.toEqual({ protocolDeviceId: 2 });
+    expect(mocks.updateMany).toHaveBeenCalledWith({
+      where: { id: DEVICE, userId: USER, protocolDeviceId: null },
+      data: { protocolDeviceId: 2 },
+    });
+  });
+
+  it("refuses to allocate a sixth protocol device when all five slots are occupied", async () => {
+    const mocks = createSlotService({
+      currentSlot: null,
+      activeDevices: [1, 2, 3, 4, 5].map((protocolDeviceId) => ({ protocolDeviceId })),
+    });
+    await expect(mocks.service.getOrAssignProtocolDeviceId(USER, DEVICE)).rejects.toMatchObject({ status: 409 });
+    expect(mocks.updateMany).not.toHaveBeenCalled();
   });
 });
 
