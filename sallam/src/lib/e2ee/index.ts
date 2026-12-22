@@ -39,7 +39,7 @@ async function createAccountStorage(userId: string) {
   if (supportsOpfs) {
     try {
       const storage = await webSqliteStore({ name: await accountDatabaseName(userId) })
-      localStorage?.setItem(modeKey, 'web-sqlite')
+      if (typeof localStorage !== 'undefined') localStorage.setItem(modeKey, 'web-sqlite')
       return storage
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error)
