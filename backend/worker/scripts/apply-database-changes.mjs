@@ -25,6 +25,14 @@ export function normalizeUrl(raw) {
   return value;
 }
 
+export function findRecoverableFailedMigrations(rows, knownNames) {
+  const known = new Set(knownNames);
+  return rows
+    .filter((row) => row.started_at && !row.finished_at && !row.rolled_back_at)
+    .map((row) => row.migration_name)
+    .filter((name) => known.has(name));
+}
+
 export function describeUrlProblem(value) {
   if (!value) return "the secret SALLAM_DATABASE_URL is empty.";
   if (/^postgres(ql)?:\/\//i.test(value)) return null;
@@ -66,6 +74,15 @@ async function appliedMigrations(client) {
     'SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL',
   );
   return rows.rows.map((row) => row.migration_name);
+}
+
+async function failedMigrations(client) {
+  const exists = await client.query("SELECT to_regclass('public._prisma_migrations') AS t");
+  if (!exists.rows[0].t) return [];
+  const result = await client.query(
+    'SELECT migration_name, started_at, finished_at, rolled_back_at FROM "_prisma_migrations" WHERE started_at IS NOT NULL AND finished_at IS NULL AND rolled_back_at IS NULL',
+  );
+  return result.rows;
 }
 
 async function markerExists(client, marker) {
@@ -126,6 +143,22 @@ async function main() {
   for (const name of toBaseline) {
     console.log(`\nAlready in the database, recording as applied: ${name}`);
     if (prisma(["migrate", "resolve", "--applied", name], url) !== 0) process.exit(1);
+  }
+
+  // Prisma blocks all later migrations after a failed attempt. The E2EE migration
+  // uses idempotent DDL (IF NOT EXISTS / duplicate_object handling), so mark only
+  // known, locally present incomplete attempts as rolled back before retrying.
+  const knownMigrationNames = readdirSync(MIGRATIONS_DIR, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  const failed = await withClient(url, failedMigrations);
+  const recoverable = findRecoverableFailedMigrations(failed, knownMigrationNames);
+  if (recoverable.length !== failed.length) {
+    console.log("::error::A failed database migration is not present in this checkout. Refusing automatic recovery.");
+    process.exit(1);
+  }
+  for (const name of recoverable) {
+    console.log(`Recovering incomplete migration attempt (will retry): ${name}`);
+    if (prisma(["migrate", "resolve", "--rolled-back", name], url) !== 0) process.exit(1);
   }
 
   const status = prisma(["migrate", "deploy"], url);
