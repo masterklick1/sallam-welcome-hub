@@ -310,6 +310,14 @@ export class E2EERelayService {
       });
     }
     if (seen.has(senderDeviceId)) throw new ApiError(422, "VALIDATION_FAILED", "A device cannot send an envelope to itself.");
+    const senderDevice = await this.db.device.findFirst({
+      where: { id: senderDeviceId, userId, protocolDeviceId: { not: null } },
+      select: { protocolDeviceId: true },
+    });
+    if (!senderDevice || senderDevice.protocolDeviceId === null) {
+      throw new ApiError(409, "CONFLICT", "The sender device has no server-assigned protocol slot.");
+    }
+    const senderProtocolDeviceId = senderDevice.protocolDeviceId;
 
     const conversation = await this.db.conversation.findFirst({
       where: { id: conversationId, members: { some: { userId, leftAt: null } } },
@@ -352,6 +360,7 @@ export class E2EERelayService {
           conversationId,
           senderUserId: userId,
           senderDeviceId,
+          senderProtocolDeviceId,
           recipientUserId: recipient.userId,
           recipientDeviceId: recipient.id,
           protocolVersion: PROTOCOL_VERSION,
@@ -372,7 +381,7 @@ export class E2EERelayService {
       },
       orderBy: { createdAt: "asc" },
       select: {
-        id: true, conversationId: true, senderUserId: true, senderDeviceId: true,
+        id: true, conversationId: true, senderUserId: true, senderDeviceId: true, senderProtocolDeviceId: true,
         recipientUserId: true, recipientDeviceId: true, protocolVersion: true,
         ciphertext: true, createdAt: true,
       },
@@ -394,7 +403,7 @@ export class E2EERelayService {
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       take: 100,
       select: {
-        id: true, conversationId: true, senderUserId: true, senderDeviceId: true,
+        id: true, conversationId: true, senderUserId: true, senderDeviceId: true, senderProtocolDeviceId: true,
         protocolVersion: true, ciphertext: true, createdAt: true,
       },
     });
