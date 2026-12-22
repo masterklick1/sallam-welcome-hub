@@ -47,7 +47,9 @@ export class SallamE2EERelayHttpApi implements SallamE2EERelayApi {
       throw new Error(`SALLAM E2EE relay returned invalid JSON (HTTP ${response.status}).`);
     }
     if (!response.ok || !payload.success || payload.data === undefined) {
-      throw new Error(payload.error?.message ?? `SALLAM E2EE relay request failed (HTTP ${response.status}).`);
+      const error = new Error(payload.error?.message ?? `SALLAM E2EE relay request failed (HTTP ${response.status}).`);
+      if (payload.error?.code) Object.assign(error, { code: payload.error.code });
+      throw error;
     }
     return payload.data;
   }

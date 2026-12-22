@@ -470,56 +470,57 @@ export class E2EERelayService {
       });
     }
     if (seen.has(senderDeviceId)) throw new ApiError(422, "VALIDATION_FAILED", "A device cannot send an envelope to itself.");
-    const senderDevice = await this.db.device.findFirst({
-      where: { id: senderDeviceId, userId, protocolDeviceId: { not: null } },
-      select: { protocolDeviceId: true },
-    });
+    const [senderDevice, conversation] = await Promise.all([
+      this.db.device.findFirst({
+        where: { id: senderDeviceId, userId, protocolDeviceId: { not: null } },
+        select: { protocolDeviceId: true },
+      }),
+      this.db.conversation.findFirst({
+        where: { id: conversationId, members: { some: { userId, leftAt: null } } },
+        select: { type: true, encryptionMode: true, disappearAfterSeconds: true, members: { where: { leftAt: null }, select: { userId: true } } },
+      }),
+    ]);
     if (!senderDevice || senderDevice.protocolDeviceId === null) {
       throw new ApiError(409, "CONFLICT", "The sender device has no server-assigned protocol slot.");
     }
     const senderProtocolDeviceId = senderDevice.protocolDeviceId;
-
-    const conversation = await this.db.conversation.findFirst({
-      where: { id: conversationId, members: { some: { userId, leftAt: null } } },
-      select: { type: true, encryptionMode: true, disappearAfterSeconds: true, members: { where: { leftAt: null }, select: { userId: true } } },
-    });
     if (!conversation) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
     if (conversation.encryptionMode !== "E2EE") throw new ApiError(409, "CONFLICT", "This conversation has not enabled end-to-end encryption.");
     if (conversation.type !== "DIRECT") throw new ApiError(409, "CONFLICT", "Encrypted group conversations are not enabled yet.");
     const memberIds = conversation.members.map((member) => member.userId);
-    const recipients = await this.db.device.findMany({
-      where: {
-        id: { in: parsed.map((item) => item.recipientDeviceId) },
-        userId: { in: memberIds },
-        sessions: { some: { revokedAt: null, expiresAt: { gt: this.now() } } },
-      },
-      select: { id: true, userId: true },
-    });
+    const peerIds = memberIds.filter((id) => id !== userId);
+    const [recipients, activeDevices, blocked] = await Promise.all([
+      this.db.device.findMany({
+        where: {
+          id: { in: parsed.map((item) => item.recipientDeviceId) },
+          userId: { in: memberIds },
+          sessions: { some: { revokedAt: null, expiresAt: { gt: this.now() } } },
+        },
+        select: { id: true, userId: true },
+      }),
+      this.db.device.findMany({
+        where: {
+          userId: { in: memberIds },
+          sessions: { some: { revokedAt: null, expiresAt: { gt: this.now() } } },
+        },
+        select: { id: true, userId: true, e2eeKeyBundle: { select: { id: true } } },
+      }),
+      conversation.type === "DIRECT" && peerIds.length
+        ? this.db.userBlock.findFirst({
+            where: {
+              OR: [
+                { actorId: userId, targetUserId: { in: peerIds } },
+                { actorId: { in: peerIds }, targetUserId: userId },
+              ],
+            },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
+    ]);
     if (recipients.length !== parsed.length) {
       throw new ApiError(403, "FORBIDDEN", "One or more recipient devices are not active members of this conversation.");
     }
-
-    const peerIds = [...new Set(recipients.map((device) => device.userId).filter((id) => id !== userId))];
-    if (conversation.type === "DIRECT" && peerIds.length) {
-      const blocked = await this.db.userBlock.findFirst({
-        where: {
-          OR: [
-            { actorId: userId, targetUserId: { in: peerIds } },
-            { actorId: { in: peerIds }, targetUserId: userId },
-          ],
-        },
-        select: { id: true },
-      });
-      if (blocked) throw new ApiError(403, "FORBIDDEN", "Encrypted delivery is unavailable for this conversation.");
-    }
-
-    const activeDevices = await this.db.device.findMany({
-      where: {
-        userId: { in: memberIds },
-        sessions: { some: { revokedAt: null, expiresAt: { gt: this.now() } } },
-      },
-      select: { id: true, userId: true, e2eeKeyBundle: { select: { id: true } } },
-    });
+    if (blocked) throw new ApiError(403, "FORBIDDEN", "Encrypted delivery is unavailable for this conversation.");
     if (activeDevices.some((device) => !device.e2eeKeyBundle)) {
       throw new ApiError(409, "E2EE_DEVICE_NOT_READY", "Every active device in this conversation must register its encryption keys first.");
     }

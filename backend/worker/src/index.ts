@@ -211,6 +211,24 @@ async function publishCreatedMessage(env: Env, senderId: string, conversationId:
   });
 }
 
+async function publishE2EEMessageCreated(env: Env, senderId: string, conversationId: string, messageId: string): Promise<void> {
+  const prisma = createDatabase(env);
+  try {
+    const message = await prisma.message.findUnique({
+      where: { id: messageId },
+      include: {
+        sender: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } },
+        replyTo: { select: { id: true, conversationId: true, senderId: true, kind: true, text: true, deletedAt: true, sender: { select: { id: true, username: true, displayName: true } } } },
+        attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
+        receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
+      },
+    });
+    if (message) await publishCreatedMessage(env, senderId, conversationId, message);
+  } finally {
+    await prisma.$disconnect().catch(() => undefined);
+  }
+}
+
 async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   if (!env.DATABASE_URL || !env.SALLAM_ACCESS_TOKEN_SECRET || env.SALLAM_ACCESS_TOKEN_SECRET.length < 32) {
     throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Chat service is not configured.");
@@ -591,17 +609,11 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
         ? { ...(body as Record<string, unknown>), conversationId: envelopesMatch[1] }
         : body;
       const result = await service.sendEnvelopes(session.userId, session.deviceId, input);
+      // Keep generic message/receipt synchronization, but move its extra DB read
+      // off the request path so the encrypted envelope relay is not held up by it.
       if (result.inserted > 0) {
-        const message = await prisma.message.findUnique({
-          where: { id: result.messageId },
-          include: {
-            sender: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } },
-            replyTo: { select: { id: true, conversationId: true, senderId: true, kind: true, text: true, deletedAt: true, sender: { select: { id: true, username: true, displayName: true } } } },
-            attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
-            receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
-          },
-        });
-        if (message) ctx?.waitUntil(publishCreatedMessage(env, session.userId, envelopesMatch[1]!, message));
+        const publish = publishE2EEMessageCreated(env, session.userId, envelopesMatch[1]!, result.messageId);
+        if (ctx) ctx.waitUntil(publish); else await publish;
       }
       const notify = Promise.all(result.envelopes.map((envelope) => callGateway(env, envelope.recipientUserId, "/broadcast", {
         event: "e2ee_envelope",

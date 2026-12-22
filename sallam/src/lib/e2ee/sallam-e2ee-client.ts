@@ -155,6 +155,8 @@ export class SallamE2EEClient {
   private readonly api: SallamE2EERelayApi;
   private readonly decryptedMessages = new Map<string, string>();
   private readonly decryptingMessages = new Map<string, Promise<string>>();
+  private readonly conversationDevicesCache = new Map<string, { devices: RelayDeviceBundle[]; cachedAt: number }>();
+  private static readonly CONVERSATION_DEVICES_TTL_MS = 5 * 60 * 1000;
 
   private constructor(args: {
     userId: string;
@@ -286,12 +288,27 @@ export class SallamE2EEClient {
     }
   }
 
+  invalidateConversationDevices(conversationId: string): void {
+    this.conversationDevicesCache.delete(conversationId);
+  }
+
   async prepareEncryptedMessage(
     conversationId: string,
     plaintext: string,
     clientEnvelopeId = crypto.randomUUID(),
   ): Promise<{ clientEnvelopeId: string; envelopes: Array<{ recipientDeviceId: string; ciphertext: string }> }> {
-    const devices = await this.api.getConversationBundles(conversationId, {});
+    const cached = this.conversationDevicesCache.get(conversationId);
+    let devices: RelayDeviceBundle[] | null = null;
+    if (cached && cached.devices.length > 0 && Date.now() - cached.cachedAt < SallamE2EEClient.CONVERSATION_DEVICES_TTL_MS) {
+      const sessions = await Promise.all(cached.devices.map((device) =>
+        this.protocol.hasSession(ProtocolAddress.create(device.userId, device.protocolDeviceId)),
+      ));
+      if (sessions.every(Boolean)) devices = cached.devices;
+    }
+    if (!devices) {
+      devices = await this.api.getConversationBundles(conversationId, {});
+      this.conversationDevicesCache.set(conversationId, { devices, cachedAt: Date.now() });
+    }
     const missing: RelayDeviceBundle[] = [];
     for (const device of devices) {
       const address = ProtocolAddress.create(device.userId, device.protocolDeviceId);
@@ -360,13 +377,13 @@ export class SallamE2EEClient {
   async decryptEnvelope(envelope: RelayEnvelope): Promise<string> {
     const cached = this.decryptedMessages.get(envelope.messageId);
     if (cached !== undefined) {
-      await this.api.acknowledgeEnvelopes([envelope.id]);
+      void this.api.acknowledgeEnvelopes([envelope.id]).catch(() => undefined);
       return cached;
     }
     const inFlight = this.decryptingMessages.get(envelope.messageId);
     if (inFlight) {
       const plaintext = await inFlight;
-      await this.api.acknowledgeEnvelopes([envelope.id]);
+      void this.api.acknowledgeEnvelopes([envelope.id]).catch(() => undefined);
       return plaintext;
     }
     const decrypting = (async () => {
@@ -382,7 +399,7 @@ export class SallamE2EEClient {
     try {
       const plaintext = await decrypting;
       this.decryptedMessages.set(envelope.messageId, plaintext);
-      await this.api.acknowledgeEnvelopes([envelope.id]);
+      void this.api.acknowledgeEnvelopes([envelope.id]).catch(() => undefined);
       return plaintext;
     } finally {
       this.decryptingMessages.delete(envelope.messageId);
