@@ -105,7 +105,7 @@ export class MediaService {
       select: { id: true, conversationId: true, encryptionVersion: true },
     });
     if (!message) throw new ApiError(404, "NOT_FOUND", "Message not found.");
-    if (message.encryptionVersion !== null) {
+    if (message.encryptionVersion != null) {
       throw new ApiError(409, "E2EE_REQUIRED", "Attachments in encrypted conversations must use encrypted media transport.");
     }
     const member = await this.db.conversationMember.findFirst({
