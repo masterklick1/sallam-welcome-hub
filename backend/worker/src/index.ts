@@ -768,7 +768,8 @@ export default {
     const prisma = createDatabase(env);
     try {
       const result = await purgeExpiredMessages(prisma, env.SALLAM_MEDIA);
-      if (result.deleted) console.log("[SALLAM_PURGE]", JSON.stringify(result));
+      const encrypted = await new E2EERelayService(prisma).purgeExpiredEnvelopes();
+      if (result.deleted || encrypted.deleted) console.log("[SALLAM_PURGE]", JSON.stringify({ messages: result.deleted, encryptedEnvelopes: encrypted.deleted }));
     } catch (error) {
       console.error("[SALLAM_PURGE] failed", error instanceof Error ? error.message : String(error));
     } finally { await prisma.$disconnect().catch(() => undefined); }
