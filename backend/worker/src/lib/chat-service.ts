@@ -211,9 +211,10 @@ export class ChatService {
       orderBy: { conversation: { lastMessageAt: "desc" } },
       take: 100,
       select: {
+        e2eeAcceptedAt: true,
         conversation: {
           select: {
-            id: true, type: true, title: true, avatarKey: true, createdAt: true, lastMessageAt: true, disappearAfterSeconds: true,
+            id: true, type: true, title: true, avatarKey: true, createdAt: true, lastMessageAt: true, disappearAfterSeconds: true, encryptionMode: true,
             members: { where: { leftAt: null }, select: { user: { select: {
               id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, showOnlineTo: true,
               devices: { select: { lastActiveAt: true } },
@@ -233,8 +234,9 @@ export class ChatService {
     });
     const myShowOnlineTo = toAudience(rows.flatMap(({ conversation }) => conversation.members)
       .find((member) => member.user.id === this.userId)?.user.showOnlineTo);
-    return rows.map(({ conversation }) => ({
+    return rows.map(({ conversation, e2eeAcceptedAt }) => ({
       ...conversation,
+      e2eeAcceptedByMe: e2eeAcceptedAt !== null,
       members: conversation.members.map((m) => {
         const devices = m.user.devices ?? [];
         const dates = devices.map((device) => device.lastActiveAt).filter((value): value is Date => value !== null);
@@ -473,6 +475,7 @@ export class ChatService {
       },
       select: {
         type: true,
+        encryptionMode: true,
         disappearAfterSeconds: true,
         members: {
           where: { leftAt: null, userId: { not: this.userId } },
@@ -482,6 +485,9 @@ export class ChatService {
     });
     timing.conversationLookupMs = Math.round((performance.now() - conversationStartedAt) * 10) / 10;
     if (!conversation) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
+    if (conversation.encryptionMode === "E2EE") {
+      throw new ApiError(409, "E2EE_REQUIRED", "This conversation requires the encrypted message transport.");
+    }
     const recipientIds = conversation.members.map((member) => member.userId);
     if (conversation.type === "DIRECT" && recipientIds.length) {
       const blockStartedAt = performance.now();
