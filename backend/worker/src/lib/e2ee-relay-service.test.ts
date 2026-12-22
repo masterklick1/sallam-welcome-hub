@@ -23,11 +23,27 @@ describe("E2EERelayService server-owned device slots", () => {
     const service = new E2EERelayService({
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
         $queryRawUnsafe: vi.fn(),
-        device: { findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: 9 }), aggregate },
+        device: { findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: 3 }), aggregate },
       })),
     } as never);
-    await expect(service.getOrAssignProtocolDeviceId(USER, DEVICE)).resolves.toEqual({ protocolDeviceId: 9 });
+    await expect(service.getOrAssignProtocolDeviceId(USER, DEVICE)).resolves.toEqual({ protocolDeviceId: 3 });
     expect(aggregate).not.toHaveBeenCalled();
+  });
+
+  it("refuses to allocate a sixth protocol device slot", async () => {
+    const updateMany = vi.fn();
+    const service = new E2EERelayService({
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        $queryRawUnsafe: vi.fn(),
+        device: {
+          findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: null }),
+          aggregate: vi.fn().mockResolvedValue({ _max: { protocolDeviceId: 5 } }),
+          updateMany,
+        },
+      })),
+    } as never);
+    await expect(service.getOrAssignProtocolDeviceId(USER, DEVICE)).rejects.toMatchObject({ status: 409 });
+    expect(updateMany).not.toHaveBeenCalled();
   });
 
   it("allocates the next account-scoped slot while holding the account row lock", async () => {
