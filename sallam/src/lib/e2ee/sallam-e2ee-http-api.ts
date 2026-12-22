@@ -78,7 +78,7 @@ export class SallamE2EERelayHttpApi implements SallamE2EERelayApi {
     conversationId: string,
     clientEnvelopeId: string,
     envelopes: Array<{ recipientDeviceId: string; ciphertext: string }>,
-  ): Promise<{ accepted: number; envelopeIds: string[] }> {
+  ): Promise<{ messageId: string; accepted: number; envelopeIds: string[] }> {
     return this.request(
       `/api/v1/e2ee/conversations/${encodeURIComponent(conversationId)}/envelopes`,
       "POST",
