@@ -378,7 +378,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
                           : t('chat.e2ee.waiting'))
                     }).catch((error) => {
                       console.warn('Could not enable SALLAM end-to-end encryption:', error)
-                      setE2eeFeedback(t('chat.e2ee.failed'))
+                      setE2eeFeedback(error instanceof Error ? error.message : t('chat.e2ee.failed'))
                     }).finally(() => setE2eeBusy(false))
                   }}
                   className="mt-2 block w-full rounded-xl bg-black/5 px-3 py-2 text-left text-sm font-medium hover:bg-black/10 disabled:opacity-50 dark:bg-white/10 dark:hover:bg-white/15"
