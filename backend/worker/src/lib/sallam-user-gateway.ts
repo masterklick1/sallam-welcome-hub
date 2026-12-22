@@ -10,7 +10,7 @@ type GatewayEnv = {
   AI?: TranslationAI;
 };
 
-type SocketIdentity = { userId: string; sessionId: string };
+type SocketIdentity = { userId: string; sessionId: string; deviceId?: string };
 type ReceiptUpdate = { messageId: string; senderId: string; receipts: Array<{ userId: string; status: string; deliveredAt: string | null; readAt: string | null }> };
 type RealtimeEvent =
   | { event: "message_created" | "message_updated"; conversationId: string; message: Record<string, unknown> }
@@ -24,7 +24,8 @@ type RealtimeEvent =
   // Sent to accounts that are watching this account's online state.
   | { event: "presence"; userId: string; online: boolean; lastSeenAt: string | null; hidden?: boolean }
   // A chat setting changed (how long new messages live).
-  | { event: "conversation_updated"; conversationId: string; disappearAfterSeconds: number | null };
+  | { event: "conversation_updated"; conversationId: string; disappearAfterSeconds: number | null }
+  | { event: "e2ee_envelope"; envelopeId: string; conversationId: string; senderUserId: string; senderDeviceId: string; targetDeviceId: string; protocolVersion: number; ciphertext: string; createdAt: string };
 
 type ClientCommand =
   | { type: "send_message"; requestId: string; conversationId: string; clientMessageId: string; text: string; replyToId?: string; translateFrom?: string; translateTo?: string }
@@ -48,7 +49,7 @@ const PRIVACY_CONTACTS_KEY = "privacy-contacts";
 const HIDDEN_PRESENCE = { online: false, lastSeenAt: null, hidden: true } as const;
 const ACCESS_TTL_MS = 10 * 60_000;
 const ID_PATTERN = /^[a-zA-Z0-9._:-]{8,128}$/;
-const EVENTS = ["message_created", "message_updated", "receipts_updated", "conversation_read", "message_failed", "typing", "presence", "conversation_updated"];
+const EVENTS = ["message_created", "message_updated", "receipts_updated", "conversation_read", "message_failed", "typing", "presence", "conversation_updated", "e2ee_envelope"];
 // A watcher asks again every minute while the chat is open; after this it is forgotten.
 const WATCH_TTL_MS = 150_000;
 const WATCHER_PREFIX = "watcher:";
@@ -84,6 +85,16 @@ export class SallamUserGateway {
       const payload = await request.json().catch(() => null) as RealtimeEvent | null;
       if (!payload || !EVENTS.includes(payload.event)) {
         return new Response("Invalid realtime event", { status: 400 });
+      }
+      if (payload.event === "e2ee_envelope") {
+        if (!isUuid(payload.envelopeId) || !isUuid(payload.conversationId) ||
+            !isUuid(payload.senderUserId) || !isUuid(payload.senderDeviceId) ||
+            !isUuid(payload.targetDeviceId) || payload.protocolVersion !== 1 ||
+            typeof payload.ciphertext !== "string" || payload.ciphertext.length < 24 || payload.ciphertext.length > 90_000 ||
+            typeof payload.createdAt !== "string") {
+          return new Response("Invalid encrypted envelope event", { status: 400 });
+        }
+        return Response.json({ delivered: this.sendLocal(payload, undefined, payload.targetDeviceId) });
       }
       if (payload.event === "presence") {
         if (typeof payload.userId !== "string" || typeof payload.online !== "boolean") {
@@ -171,7 +182,8 @@ export class SallamUserGateway {
       const nonce = request.headers.get("x-sallam-ticket-nonce");
       const userId = request.headers.get("x-sallam-user-id");
       const sessionId = request.headers.get("x-sallam-session-id");
-      if (!nonce || nonce.length > 128 || !userId || userId.length > 64 || !sessionId || sessionId.length > 64) {
+      const deviceId = request.headers.get("x-sallam-device-id");
+      if (!nonce || nonce.length > 128 || !userId || userId.length > 64 || !sessionId || sessionId.length > 64 || !deviceId || !isUuid(deviceId)) {
         return new Response("Invalid realtime identity", { status: 401 });
       }
       const key = "used-ticket:" + nonce;
@@ -190,7 +202,7 @@ export class SallamUserGateway {
       const client = pair[0];
       const server = pair[1];
       this.state.acceptWebSocket(server);
-      server.serializeAttachment({ userId, sessionId } satisfies SocketIdentity);
+      server.serializeAttachment({ userId, sessionId, deviceId } satisfies SocketIdentity);
       if (!wasOnline) this.state.waitUntil(this.notifyPresence(userId, true));
       return new Response(null, { status: 101, webSocket: client });
     }
@@ -555,11 +567,15 @@ export class SallamUserGateway {
   }
 
   /** Sends a frame to this account's open sockets; returns how many accepted it. */
-  private sendLocal(payload: RealtimeEvent, except?: WebSocket): number {
+  private sendLocal(payload: RealtimeEvent, except?: WebSocket, targetDeviceId?: string): number {
     const frame = JSON.stringify(payload);
     let delivered = 0;
     for (const socket of this.state.getWebSockets()) {
       if (socket === except) continue;
+      if (targetDeviceId) {
+        const identity = socket.deserializeAttachment() as SocketIdentity | null;
+        if (identity?.deviceId !== targetDeviceId) continue;
+      }
       try { socket.send(frame); delivered += 1; }
       catch { try { socket.close(1011, "Delivery failed"); } catch { /* already closed */ } }
     }
