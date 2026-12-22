@@ -327,7 +327,7 @@ describe("E2EERelayService encrypted envelopes", () => {
     const findStored = vi.fn().mockResolvedValue([{
       id: storedId, messageId: existingId, conversationId: CHAT, senderUserId: USER, senderDeviceId: DEVICE,
       senderProtocolDeviceId: 3, recipientUserId: PEER, recipientDeviceId: PEER_DEVICE, protocolVersion: 1,
-      ciphertext: new Uint8Array(32).fill(4), createdAt: new Date("2026-12-22T08:00:00.000Z"),
+      ciphertext: Uint8Array.from({ length: 32 }, (_, index) => index + 1), createdAt: new Date("2026-12-22T08:00:00.000Z"),
     }]);
     const deliver = vi.fn();
     const service = new E2EERelayService({
