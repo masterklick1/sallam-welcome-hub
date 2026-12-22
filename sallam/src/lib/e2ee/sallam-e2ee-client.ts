@@ -299,7 +299,7 @@ export class SallamE2EEClient {
   ): Promise<{ clientEnvelopeId: string; envelopes: Array<{ recipientDeviceId: string; ciphertext: string }> }> {
     const cached = this.conversationDevicesCache.get(conversationId);
     let devices: RelayDeviceBundle[] | null = null;
-    if (cached && Date.now() - cached.cachedAt < SallamE2EEClient.CONVERSATION_DEVICES_TTL_MS) {
+    if (cached && cached.devices.length > 0 && Date.now() - cached.cachedAt < SallamE2EEClient.CONVERSATION_DEVICES_TTL_MS) {
       const sessions = await Promise.all(cached.devices.map((device) =>
         this.protocol.hasSession(ProtocolAddress.create(device.userId, device.protocolDeviceId)),
       ));
