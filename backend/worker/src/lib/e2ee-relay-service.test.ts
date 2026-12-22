@@ -12,7 +12,7 @@ const PUBLIC_BUNDLE = {
   registrationId: 123,
   identity: { publicKey: KEY },
   ecSignedPreKey: { keyId: 7, publicKey: KEY, signature: KEY },
-  kemLastResortPreKey: { keyId: 8, publicKey: KEY },
+  kemLastResortPreKey: { keyId: 8, publicKey: KEY, signature: KEY },
 };
 
 describe("E2EERelayService server-owned device slots", () => {
