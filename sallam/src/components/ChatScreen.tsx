@@ -92,6 +92,14 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   const [disappearBusy, setDisappearBusy] = useState(false)
   const [e2eeBusy, setE2eeBusy] = useState(false)
   const [e2eeFeedback, setE2eeFeedback] = useState('')
+  // The first participant initially sees "waiting for the other person".
+  // When realtime later changes the conversation to E2EE, clear that stale
+  // action result so it cannot contradict the authoritative chat status.
+  useEffect(() => {
+    if (chat?.encryptionMode === 'E2EE') {
+      setE2eeFeedback('')
+    }
+  }, [chat?.encryptionMode])
   const appLanguage = useUserSettingsStore((state) => state.language) as string
   const supportedTranslationLanguages: TranslationLanguage[] = ['ru', 'en', 'uz', 'kk', 'ar', 'tr', 'zh', 'de', 'fr', 'es']
   const defaultSourceLanguage: TranslationLanguage = supportedTranslationLanguages.includes(appLanguage as TranslationLanguage) ? appLanguage as TranslationLanguage : 'ru'
