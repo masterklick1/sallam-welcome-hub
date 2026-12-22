@@ -226,7 +226,7 @@ export class ChatService {
             typingStates: { where: { expiresAt: { gt: now } }, select: { userId: true } },
             messages: {
               where: { hiddenFor: { none: { userId: this.userId } }, ...notExpired(now) },
-              orderBy: { createdAt: "desc" }, take: 1, select: { id: true, senderId: true, kind: true, text: true, createdAt: true },
+              orderBy: { createdAt: "desc" }, take: 1, select: { id: true, senderId: true, kind: true, text: true, encryptionVersion: true, createdAt: true },
             },
           },
         },
