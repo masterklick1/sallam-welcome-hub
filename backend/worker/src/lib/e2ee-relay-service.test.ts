@@ -302,10 +302,11 @@ describe("E2EERelayService encrypted envelopes", () => {
     }]);
     const messageCreate = vi.fn().mockResolvedValue({ id: "00000000-0000-4000-8000-0000000000e2" });
     const envelopeCreateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const transactionLockQuery = vi.fn().mockImplementation(() => lock);
     const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
       events.push("persistence-started");
       return callback({
-        $queryRawUnsafe: vi.fn().mockImplementation(() => lock),
+        $queryRawUnsafe: transactionLockQuery,
         message: { findUnique: vi.fn().mockResolvedValue(null), create: messageCreate },
         e2EEEnvelope: { findMany: vi.fn(), createMany: envelopeCreateMany },
       });
@@ -331,6 +332,10 @@ describe("E2EERelayService encrypted envelopes", () => {
 
     expect(result.accepted).toBe(1);
     expect(query).toHaveBeenCalledOnce();
+    expect(transactionLockQuery).toHaveBeenCalledWith(
+      "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))::text AS locked",
+      USER + ":" + "message-client-fast-123",
+    );
     expect(events.indexOf("realtime-relay")).toBeLessThan(events.indexOf("persistence-started"));
     expect(events).toContain("persistence-scheduled");
     expect(messageCreate).not.toHaveBeenCalled();

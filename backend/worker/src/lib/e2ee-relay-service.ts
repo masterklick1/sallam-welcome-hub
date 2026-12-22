@@ -664,8 +664,10 @@ export class E2EERelayService {
     const persist = async (): Promise<{ inserted: number }> => {
       try {
         return await this.db.$transaction(async (tx) => {
+          // Prisma cannot deserialize PostgreSQL's void return type. Cast the
+          // advisory-lock result to text so the transaction can continue.
           await tx.$queryRawUnsafe(
-            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))::text AS locked",
             userId + ":" + clientEnvelopeId,
           );
           const existing = await tx.message.findUnique({
