@@ -536,6 +536,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
   }
   const path = new URL(request.url).pathname;
   const prisma = createDatabase(env);
+  let disconnectDeferred = false;
   try {
     const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
     const session = await auth.authenticate(request.headers.get("authorization"));
@@ -615,13 +616,14 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
       return json({ success: true, data: await service.getConversationBundles(session.userId, session.deviceId, bundlesMatch[1]!, await readJsonBody(request)), error: null });
     }
 
-    const envelopesMatch = path.match(/^\/api\/v1\/e2ee\/conversations\/([0-9a-f-]{36})\/envelopes$/i);
+    const envelopesMatch = path.match(/^\\/api\\/v1\\/e2ee\\/conversations\\/([0-9a-f-]{36})\\/envelopes$/i);
     if (envelopesMatch && request.method === "POST") {
       const body = await readJsonBody(request, 1_500_000);
       const input = typeof body === "object" && body !== null && !Array.isArray(body)
         ? { ...(body as Record<string, unknown>), conversationId: envelopesMatch[1] }
         : body;
-      const result = await service.sendEnvelopes(session.userId, session.deviceId, input, {
+      let resultMessageId = "";
+      const result = await service.sendEnvelopesRelayFirst(session.userId, session.deviceId, input, {
         deliver: async (envelopes) => {
           const deliveries = await Promise.allSettled(envelopes.map((envelope) => callGatewayRequired(env, envelope.recipientUserId, "/broadcast", {
             event: "e2ee_envelope", id: envelope.id, envelopeId: envelope.id,
@@ -639,12 +641,25 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
             event: "message_failed", conversationId: envelopesMatch[1]!, messageId,
           })));
         },
+        ...(ctx ? {
+          schedulePersistence: (task: Promise<{ inserted: number }>) => {
+            disconnectDeferred = true;
+            ctx.waitUntil(task
+              .then(async (persisted) => {
+                if (persisted.inserted > 0) {
+                  await publishE2EEMessageCreated(env, session.userId, envelopesMatch[1]!, resultMessageId);
+                }
+              })
+              .catch((error) => {
+                console.error("[SALLAM_E2EE] background persistence task failed", String(error));
+              })
+              .finally(() => prisma.$disconnect()));
+          },
+        } : {}),
       });
-      // Generic metadata and receipt sync stays asynchronous and outside the
-      // encrypted envelope delivery/persistence critical path.
-      if (result.inserted > 0) {
-        const publish = publishE2EEMessageCreated(env, session.userId, envelopesMatch[1]!, result.messageId);
-        if (ctx) ctx.waitUntil(publish); else await publish;
+      resultMessageId = result.messageId;
+      if (!ctx && result.inserted > 0) {
+        await publishE2EEMessageCreated(env, session.userId, envelopesMatch[1]!, result.messageId);
       }
       return json({
         success: true,
@@ -661,7 +676,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
     }
     throw new ApiError(404, "NOT_FOUND", "Route not found.");
   } finally {
-    await prisma.$disconnect();
+    if (!disconnectDeferred) await prisma.$disconnect();
   }
 }
 
