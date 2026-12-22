@@ -121,7 +121,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
     : undefined
   const menuOwn = menuMessage?.senderId === CURRENT_USER_ID
   // In SALLAM chats only your own messages can be changed, and only text can be edited.
-  const menuCanEdit = !isSallamChat || (menuOwn && !menuMessage?.attachments?.length)
+  const menuCanEdit = !isSallamChat || (menuOwn && !menuMessage?.attachments?.length && !menuMessage?.isEncrypted && chat?.encryptionMode !== 'E2EE')
   const menuCanDelete = !isSallamChat || menuOwn
 
   const shareMessage = async (message: typeof menuMessage) => {
@@ -634,7 +634,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
                 })}
               </div>
             )}
-            {isSallamChat && menuMessage && !menuMessage.deleted && (
+            {isSallamChat && menuMessage && !menuMessage.deleted && chat?.encryptionMode !== 'E2EE' && (
               <>
                 <button type="button" onClick={() => { setForwardMessageId(menuMessage.id); setContextMenu(null) }} className="w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark flex items-center gap-3">
                   <Forward size={17} /> Переслать
@@ -644,7 +644,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
                 </button>
               </>
             )}
-            <button
+            {chat?.encryptionMode !== 'E2EE' && <button
               onClick={() => {
                 startReply(contextMenu.messageId)
                 setContextMenu(null)
@@ -653,7 +653,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
             >
               <span className="text-lg">↩️</span>
               {t('chat.reply')}
-            </button>
+            </button>}
             {menuCanEdit && <button
               onClick={() => {
                 const msg = messages[activeChatId!]?.find((m) => m.id === contextMenu.messageId)
