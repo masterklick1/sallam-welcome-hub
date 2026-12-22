@@ -302,6 +302,7 @@ export class E2EERelayService {
   async acceptConversationE2EE(userId: string, deviceId: string, conversationId: string) {
     const now = this.now();
     return this.db.$transaction(async (tx) => {
+      await tx.$queryRawUnsafe('SELECT "id" FROM "Conversation" WHERE "id" = $1::uuid FOR UPDATE', conversationId);
       const conversation = await tx.conversation.findFirst({
         where: { id: conversationId, members: { some: { userId, leftAt: null } } },
         select: {
