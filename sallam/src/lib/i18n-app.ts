@@ -190,6 +190,12 @@ const rows = {
   'chat.e2ee.enabled': ['Сквозное шифрование включено', 'End-to-end encryption is enabled', 'Uchdan-uch shifrlash yoqilgan', 'Шеттен-шетке шифрлау қосылды', 'Рамзгузории сар то сар фаъол аст'],
   'chat.e2ee.devices': ['Откройте SALLAM на остальных активных устройствах и повторите', 'Open SALLAM on your other active devices and try again', 'Boshqa faol qurilmalarda SALLAMni ochib, qayta urinib ko‘ring', 'Басқа белсенді құрылғыларда SALLAM ашып, қайталап көріңіз', 'SALLAM-ро дар дастгоҳҳои фаъоли дигар кушоед ва такрор кунед'],
   'chat.e2ee.failed': ['Не удалось включить шифрование', 'Could not enable encryption', 'Shifrlashni yoqib bo‘lmadi', 'Шифрлауды қосу мүмкін болмады', 'Рамзгузорӣ фаъол нашуд'],
+  'chat.e2ee.disable': ['Отключить сквозное шифрование', 'Turn off end-to-end encryption', 'Uchdan-uch shifrlashni oʻchirish', 'Шеттен-шетке шифрлауды өшіру', 'Хомӯш кардани рамзгузории сар то сар'],
+  'chat.e2ee.disableFailed': ['Не удалось отключить шифрование', 'Could not turn off encryption', 'Shifrlashni oʻchirib boʻlmadi', 'Шифрлауды өшіру мүмкін болмады', 'Рамзгузориро хомӯш карда нашуд'],
+  'chat.e2ee.consentRequested': ['Собеседник предложил включить сквозное шифрование', 'The other person invited you to enable end-to-end encryption', 'Suhbatdoshingiz uchdan-uch shifrlashni yoqishni taklif qildi', 'Әңгімелесушіңіз шеттен-шетке шифрлауды қосуды ұсынды', 'Ҳамсуҳбататон рамзгузории сар то сарро пешниҳод кард'],
+  'chat.e2ee.accept': ['Принять', 'Accept', 'Qabul qilish', 'Қабылдау', 'Қабул кардан'],
+  'chat.e2ee.decline': ['Отклонить', 'Decline', 'Rad etish', 'Қабылдамау', 'Рад кардан'],
+  'chat.e2ee.declined': ['Запрос на шифрование отклонён', 'Encryption request declined', 'Shifrlash soʻrovi rad etildi', 'Шифрлау сұрауы қабылданбады', 'Дархости рамзгузорӣ рад карда шуд'],
 
   'chat.lastSeenToday': ['был(а) в сети в {time}', 'last seen at {time}', 'oxirgi faollik: {time}', 'соңғы рет желіде: {time}', 'охирин бор дар шабака: {time}'],
   'chat.lastSeen': ['был(а) в сети {time}', 'last seen {time}', 'oxirgi faollik: {time}', 'соңғы рет желіде: {time}', 'охирин бор дар шабака: {time}'],
