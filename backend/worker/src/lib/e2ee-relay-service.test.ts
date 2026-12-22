@@ -331,6 +331,7 @@ describe("E2EERelayService conversation encryption consent", () => {
     const deviceFindMany = vi.fn();
     const service = new E2EERelayService({
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        $queryRawUnsafe: vi.fn().mockResolvedValue([]),
         conversation: { findFirst: vi.fn().mockResolvedValue({
           type: "DIRECT", encryptionMode: "PLAINTEXT",
           members: [{ userId: USER, e2eeAcceptedAt: null }, { userId: PEER, e2eeAcceptedAt: null }],
@@ -356,6 +357,7 @@ describe("E2EERelayService conversation encryption consent", () => {
     const conversationUpdate = vi.fn().mockResolvedValue({ count: 1 });
     const service = new E2EERelayService({
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        $queryRawUnsafe: vi.fn().mockResolvedValue([]),
         conversation: {
           findFirst: vi.fn().mockResolvedValue({
             type: "DIRECT", encryptionMode: "PLAINTEXT",
