@@ -62,7 +62,8 @@ function parseOneTimePreKeys(value: unknown): OneTimePreKeyInput[] {
   }
   const ids = new Set<number>();
   return value.map((item) => {
-    if (!isRecord(item) || !Number.isSafeInteger(item.keyId) || (item.keyId as number) < 0 || (item.keyId as number) > 2_147_483_647) {
+    if (!isRecord(item) || Object.keys(item).some((key) => !["keyId", "publicKey"].includes(key)) ||
+        !Number.isSafeInteger(item.keyId) || (item.keyId as number) < 0 || (item.keyId as number) > 2_147_483_647) {
       throw new ApiError(422, "VALIDATION_FAILED", "One-time prekey identifier is invalid.");
     }
     const keyId = item.keyId as number;
@@ -76,7 +77,8 @@ export class E2EERelayService {
   constructor(private readonly db: PrismaClient, private readonly now: () => Date = () => new Date()) {}
 
   async registerDeviceKeys(userId: string, deviceId: string, value: unknown) {
-    if (!isRecord(value) || value.protocolVersion !== PROTOCOL_VERSION ||
+    if (!isRecord(value) || Object.keys(value).some((key) => !["protocolVersion", "registrationId", "publicBundle", "oneTimePreKeys"].includes(key)) ||
+        value.protocolVersion !== PROTOCOL_VERSION ||
         !Number.isSafeInteger(value.registrationId) || (value.registrationId as number) < 1 || (value.registrationId as number) > 16_383) {
       throw new ApiError(422, "VALIDATION_FAILED", "E2EE device registration is invalid.");
     }
@@ -190,7 +192,8 @@ export class E2EERelayService {
   }
 
   async sendEnvelopes(userId: string, senderDeviceId: string, value: unknown) {
-    if (!isRecord(value) || !UUID.test(String(value.conversationId ?? "")) ||
+    if (!isRecord(value) || Object.keys(value).some((key) => !["conversationId", "clientEnvelopeId", "protocolVersion", "envelopes"].includes(key)) ||
+        !UUID.test(String(value.conversationId ?? "")) ||
         !ID_PATTERN.test(String(value.clientEnvelopeId ?? "")) || value.protocolVersion !== PROTOCOL_VERSION ||
         !Array.isArray(value.envelopes) || value.envelopes.length < 1 || value.envelopes.length > 64) {
       throw new ApiError(422, "VALIDATION_FAILED", "Encrypted envelope request is invalid.");
@@ -200,7 +203,8 @@ export class E2EERelayService {
     const parsed: EnvelopeInput[] = [];
     const seen = new Set<string>();
     for (const item of value.envelopes) {
-      if (!isRecord(item) || typeof item.recipientDeviceId !== "string" || !UUID.test(item.recipientDeviceId) ||
+      if (!isRecord(item) || Object.keys(item).some((key) => !["recipientDeviceId", "ciphertext"].includes(key)) ||
+          typeof item.recipientDeviceId !== "string" || !UUID.test(item.recipientDeviceId) ||
           seen.has(item.recipientDeviceId)) {
         throw new ApiError(422, "VALIDATION_FAILED", "Recipient device list is invalid.");
       }
@@ -309,7 +313,7 @@ export class E2EERelayService {
   }
 
   async acknowledgeEnvelopes(deviceId: string, value: unknown) {
-    if (!isRecord(value) || !Array.isArray(value.envelopeIds) || value.envelopeIds.length < 1 || value.envelopeIds.length > 100 ||
+    if (!isRecord(value) || Object.keys(value).some((key) => key !== "envelopeIds") || !Array.isArray(value.envelopeIds) || value.envelopeIds.length < 1 || value.envelopeIds.length > 100 ||
         value.envelopeIds.some((id) => typeof id !== "string" || !UUID.test(id))) {
       throw new ApiError(422, "VALIDATION_FAILED", "Envelope acknowledgement is invalid.");
     }
