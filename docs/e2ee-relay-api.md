@@ -8,7 +8,7 @@ All routes below require the current SALLAM bearer access token. The server deri
 
 POST /api/v1/e2ee/devices/slot
 
-The server allocates and persists the numeric Signal-protocol device slot for the authenticated SALLAM device. It is stable for that device and unique within the account. Clients must never choose or guess this ID; the SDK needs it before creating the local protocol client.
+The server allocates and persists the numeric Signal-protocol device slot for the authenticated SALLAM device. It is stable for that device and unique within the account. Slots are allocated from 1 through 5, matching the SDK's primary-plus-four-linked-device limit. Clients must never choose or guess this ID; the SDK needs it before creating the local protocol client.
 
 ## 2. Register this device's public keys
 
