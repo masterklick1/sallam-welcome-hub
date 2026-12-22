@@ -1,0 +1,39 @@
+name: SALLAM E2EE Protocol Spike
+
+on:
+  pull_request:
+    paths:
+      - "e2ee-spike/**"
+      - ".github/workflows/e2ee-spike.yml"
+  push:
+    branches:
+      - "feat/e2ee-device-envelope-foundation"
+    paths:
+      - "e2ee-spike/**"
+      - ".github/workflows/e2ee-spike.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  local-protocol-roundtrip:
+    name: Local PQXDH round-trip (no hosted relay)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: e2ee-spike
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: e2ee-spike/package.json
+      - name: Install
+        run: npm install --no-audit --no-fund
+      - name: Type-check
+        run: npm run typecheck
+      - name: Run protocol round-trip
+        run: npm test
