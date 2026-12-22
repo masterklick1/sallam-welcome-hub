@@ -36,11 +36,9 @@ The server checks that the SDK's deviceId inside the public bundle matches the s
 
 ## 3. Get active conversation device bundles
 
-POST /api/v1/e2ee/conversations/{conversationId}/bundles
+POST /api/v1/e2ee/conversations/{conversationId}/bundles with an empty JSON object returns active device bundles without consuming one-time prekeys. The response includes the server-assigned protocolDeviceId needed to construct each SDK ProtocolAddress.
 
-Returns key bundles only for active devices whose users are current members of the conversation, excluding the requesting device. Direct conversations are denied if either user has blocked the other.
-
-An EC and a KEM one-time prekey are each claimed with conditional database updates. A successful claim is never returned to another requester. The response exposes ecOneTimePreKey and kemOneTimePreKey separately; either may be null when that key inventory is exhausted, allowing the protocol's signed/last-resort fallback.
+To claim keys only for devices that do not already have a local session, send {"claimPrekeys":true,"deviceIds":["device-uuid", "..."]}. The server rechecks membership and active sessions. An EC and a KEM one-time prekey are each claimed with conditional database updates. A successful claim is never returned to another requester. The response exposes ecOneTimePreKey and kemOneTimePreKey separately; either may be null when that key inventory is exhausted, allowing the protocol's signed/last-resort fallback.
 
 ## 4. Submit encrypted envelopes
 
