@@ -532,7 +532,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
                 isOwn={isOwn}
                 showTail={showTail}
                 onLongPress={() => {
-                  if (isSallamChat && (msg.deleted || msg.id.startsWith('pending:'))) return
+                  if (isSallamChat && (chat.protectedContent || msg.deleted || msg.id.startsWith('pending:'))) return
                   // Show context menu at message position
                   setContextMenu({ messageId: msg.id, x: 0, y: 0 })
                 }}
@@ -615,7 +615,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
                 })}
               </div>
             )}
-            {isSallamChat && menuMessage && !menuMessage.deleted && (
+            {isSallamChat && menuMessage && !menuMessage.deleted && !chat?.protectedContent && (
               <>
                 <button type="button" onClick={() => { setForwardMessageId(menuMessage.id); setContextMenu(null) }} className="w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark flex items-center gap-3">
                   <Forward size={17} /> Переслать
