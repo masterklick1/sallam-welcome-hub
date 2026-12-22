@@ -109,7 +109,7 @@ export class LinkedDeviceService {
         data: { revokedAt: now },
       });
       // A revoked device must not keep advertising keys or receiving queued ciphertext.
-      await tx.deviceKeyBundle.updateMany({ where: { deviceId }, data: { revokedAt: now } });
+      await tx.deviceKeyBundle.deleteMany({ where: { deviceId } });
       await tx.deviceOneTimePreKey.deleteMany({ where: { deviceId } });
       await tx.e2EEEnvelope.deleteMany({
         where: { OR: [{ senderDeviceId: deviceId }, { recipientDeviceId: deviceId }] },
