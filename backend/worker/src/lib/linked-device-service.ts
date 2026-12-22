@@ -55,7 +55,11 @@ export class LinkedDeviceService {
     }
     await this.db.device.update({
       where: { id: session.deviceId },
-      data: { e2ePublicKey: value.publicKey, e2eKeyVersion: 1, e2eKeyPublishedAt: existing.e2ePublicKey ? undefined : this.now() },
+      data: {
+        e2ePublicKey: value.publicKey,
+        e2eKeyVersion: 1,
+        ...(existing.e2ePublicKey ? {} : { e2eKeyPublishedAt: this.now() }),
+      },
     });
     return { published: true, version: 1 };
   }
