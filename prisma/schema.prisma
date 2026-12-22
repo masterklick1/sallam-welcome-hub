@@ -401,6 +401,7 @@ model E2EEEnvelope {
   conversationId    String   @db.Uuid
   senderUserId      String   @db.Uuid
   senderDeviceId    String   @db.Uuid
+  senderProtocolDeviceId Int
   recipientUserId   String   @db.Uuid
   recipientDeviceId String   @db.Uuid
   protocolVersion   Int
