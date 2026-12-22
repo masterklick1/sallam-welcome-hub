@@ -517,6 +517,15 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
       return json({ success: true, data: await service.registerDeviceKeys(session.userId, session.deviceId, await readJsonBody(request, 600_000)), error: null }, 201);
     }
 
+    const acceptConversationMatch = path.match(/^\/api\/v1\/e2ee\/conversations\/([0-9a-f-]{36})\/accept$/i);
+    if (acceptConversationMatch && request.method === "POST") {
+      return json({
+        success: true,
+        data: await service.acceptConversationE2EE(session.userId, session.deviceId, acceptConversationMatch[1]!),
+        error: null,
+      });
+    }
+
     const bundlesMatch = path.match(/^\/api\/v1\/e2ee\/conversations\/([0-9a-f-]{36})\/bundles$/i);
     if (bundlesMatch && request.method === "POST") {
       return json({ success: true, data: await service.getConversationBundles(session.userId, session.deviceId, bundlesMatch[1]!, await readJsonBody(request)), error: null });
@@ -529,6 +538,18 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
         ? { ...(body as Record<string, unknown>), conversationId: envelopesMatch[1] }
         : body;
       const result = await service.sendEnvelopes(session.userId, session.deviceId, input);
+      if (result.inserted > 0) {
+        const message = await prisma.message.findUnique({
+          where: { id: result.messageId },
+          include: {
+            sender: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } },
+            replyTo: { select: { id: true, conversationId: true, senderId: true, kind: true, text: true, deletedAt: true, sender: { select: { id: true, username: true, displayName: true } } } },
+            attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
+            receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
+          },
+        });
+        if (message) ctx?.waitUntil(publishCreatedMessage(env, session.userId, envelopesMatch[1]!, message));
+      }
       const notify = Promise.all(result.envelopes.map((envelope) => callGateway(env, envelope.recipientUserId, "/broadcast", {
         event: "e2ee_envelope",
         envelopeId: envelope.id,
@@ -537,6 +558,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
         senderDeviceId: envelope.senderDeviceId,
         senderProtocolDeviceId: envelope.senderProtocolDeviceId,
         targetDeviceId: envelope.recipientDeviceId,
+        messageId: envelope.messageId,
         protocolVersion: envelope.protocolVersion,
         ciphertext: envelope.ciphertext,
         createdAt: envelope.createdAt.toISOString(),
