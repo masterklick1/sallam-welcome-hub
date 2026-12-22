@@ -7,8 +7,8 @@ CREATE TABLE IF NOT EXISTS "DeviceKeyBundle" (
   "deviceId" UUID NOT NULL,
   "protocolVersion" INTEGER NOT NULL,
   "registrationId" INTEGER NOT NULL,
+  "protocolDeviceId" INTEGER NOT NULL,
   "publicBundle" JSONB NOT NULL,
-  "revokedAt" TIMESTAMP(3),
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" TIMESTAMP(3) NOT NULL,
   CONSTRAINT "DeviceKeyBundle_pkey" PRIMARY KEY ("id"),
@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS "DeviceKeyBundle" (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS "DeviceKeyBundle_deviceId_key" ON "DeviceKeyBundle"("deviceId");
-CREATE INDEX IF NOT EXISTS "DeviceKeyBundle_userId_revokedAt_idx" ON "DeviceKeyBundle"("userId", "revokedAt");
+CREATE UNIQUE INDEX IF NOT EXISTS "DeviceKeyBundle_userId_protocolDeviceId_key" ON "DeviceKeyBundle"("userId", "protocolDeviceId");
 
 CREATE TABLE IF NOT EXISTS "DeviceOneTimePreKey" (
   "id" UUID NOT NULL,
