@@ -7,11 +7,7 @@ test("two isolated browser devices exchange encrypted messages and restore ratch
   const bobPage = await bobContext.newPage();
 
   try {
-    await Promise.all([
-      alicePage.goto("/"),
-      bobPage.goto("/"),
-    ]);
-
+    await Promise.all([alicePage.goto("/"), bobPage.goto("/")]);
     await alicePage.waitForFunction(() => !!(window as any).sallamE2eeHarness);
     await bobPage.waitForFunction(() => !!(window as any).sallamE2eeHarness);
 
@@ -32,10 +28,11 @@ test("two isolated browser devices exchange encrypted messages and restore ratch
       { peerId: bobId, text: "message before both browser restarts" },
     );
     expect(firstCiphertext).not.toContain("message before both browser restarts");
-    await expect.poll(() => bobPage.evaluate(
+    const firstPlaintext = await bobPage.evaluate(
       ({ senderId, ciphertext }) => (window as any).sallamE2eeHarness.decrypt(senderId, 1, ciphertext),
       { senderId: aliceId, ciphertext: firstCiphertext },
-    )).toBe("message before both browser restarts");
+    );
+    expect(firstPlaintext).toBe("message before both browser restarts");
 
     // Reload Alice in the same browser context: her IndexedDB-backed sender ratchet must resume.
     await alicePage.evaluate(() => (window as any).sallamE2eeHarness.stop());
@@ -47,10 +44,11 @@ test("two isolated browser devices exchange encrypted messages and restore ratch
       { peerId: bobId, text: "message after sender browser restart" },
     );
     expect(secondCiphertext).not.toContain("message after sender browser restart");
-    await expect.poll(() => bobPage.evaluate(
+    const secondPlaintext = await bobPage.evaluate(
       ({ senderId, ciphertext }) => (window as any).sallamE2eeHarness.decrypt(senderId, 1, ciphertext),
       { senderId: aliceId, ciphertext: secondCiphertext },
-    )).toBe("message after sender browser restart");
+    );
+    expect(secondPlaintext).toBe("message after sender browser restart");
 
     // Reload Bob as well: his persisted receiver ratchet must decrypt the next envelope.
     await bobPage.evaluate(() => (window as any).sallamE2eeHarness.stop());
@@ -62,10 +60,11 @@ test("two isolated browser devices exchange encrypted messages and restore ratch
       { peerId: bobId, text: "message after recipient browser restart" },
     );
     expect(thirdCiphertext).not.toContain("message after recipient browser restart");
-    await expect.poll(() => bobPage.evaluate(
+    const thirdPlaintext = await bobPage.evaluate(
       ({ senderId, ciphertext }) => (window as any).sallamE2eeHarness.decrypt(senderId, 1, ciphertext),
       { senderId: aliceId, ciphertext: thirdCiphertext },
-    )).toBe("message after recipient browser restart");
+    );
+    expect(thirdPlaintext).toBe("message after recipient browser restart");
   } finally {
     await aliceContext.close();
     await bobContext.close();
