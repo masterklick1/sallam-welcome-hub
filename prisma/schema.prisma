@@ -139,11 +139,16 @@ model Device {
   pushProvider      String?        @db.VarChar(20)
   pushToken         String?
   lastActiveAt      DateTime?
+  // Public E2E identity key for this installation; private key never leaves the device.
+  e2ePublicKey      String?        @db.VarChar(256)
+  e2eKeyVersion     Int?
+  e2eKeyPublishedAt DateTime?
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt
 
   user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   sessions          Session[]
+  messageEnvelopes  MessageEnvelope[]
 
   @@unique([userId, installationId])
   @@unique([userId, id])
@@ -260,6 +265,7 @@ model Message {
   receipts          MessageReceipt[]
   reactions         MessageReaction[]
   hiddenFor         MessageHidden[]
+  envelopes         MessageEnvelope[]
 
   @@unique([senderId, clientMessageId])
   @@index([conversationId, createdAt, id])
@@ -282,6 +288,23 @@ model Attachment {
   message           Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
 
   @@index([messageId])
+}
+
+// One independently encrypted copy per participating device. The server stores
+// opaque bytes and never receives a device's private E2E key.
+model MessageEnvelope {
+  id                String   @id @default(uuid()) @db.Uuid
+  messageId         String   @db.Uuid
+  deviceId          String   @db.Uuid
+  encryptionVersion Int
+  ciphertext        Bytes
+  createdAt         DateTime @default(now())
+
+  message           Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  device            Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, deviceId])
+  @@index([deviceId, createdAt])
 }
 
 model MessageReceipt {
