@@ -52,7 +52,9 @@ function parsePublicBundle(value: unknown, protocolDeviceId: number, registratio
   const serialized = JSON.stringify(value);
   if (serialized.length > 32_768 || containsPrivateMaterial(value) ||
       value.deviceId !== protocolDeviceId || value.registrationId !== registrationId ||
-      !isRecord(value.identity) || !isRecord(value.ecSignedPreKey) || !isRecord(value.kemLastResortPreKey)) {
+      !isRecord(value.identity) || !isRecord(value.ecSignedPreKey) || !isRecord(value.kemLastResortPreKey) ||
+      !Number.isSafeInteger(value.ecSignedPreKey.keyId) || value.ecSignedPreKey.publicKey == null || value.ecSignedPreKey.signature == null ||
+      !Number.isSafeInteger(value.kemLastResortPreKey.keyId) || value.kemLastResortPreKey.publicKey == null || value.kemLastResortPreKey.signature == null) {
     throw new ApiError(422, "VALIDATION_FAILED", "Public key bundle is invalid or contains private material.");
   }
   return value;
