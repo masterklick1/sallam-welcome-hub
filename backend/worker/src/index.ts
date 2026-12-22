@@ -622,7 +622,6 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
       const input = typeof body === "object" && body !== null && !Array.isArray(body)
         ? { ...(body as Record<string, unknown>), conversationId: envelopesMatch[1] }
         : body;
-      let resultMessageId = "";
       const result = await service.sendEnvelopesRelayFirst(session.userId, session.deviceId, input, {
         deliver: async (envelopes) => {
           const deliveries = await Promise.allSettled(envelopes.map((envelope) => callGatewayRequired(env, envelope.recipientUserId, "/broadcast", {
@@ -642,12 +641,12 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
           })));
         },
         ...(ctx ? {
-          schedulePersistence: (task: Promise<{ inserted: number }>) => {
+          schedulePersistence: (task: Promise<{ inserted: number }>, messageId: string) => {
             disconnectDeferred = true;
             ctx.waitUntil(task
               .then(async (persisted) => {
                 if (persisted.inserted > 0) {
-                  await publishE2EEMessageCreated(env, session.userId, envelopesMatch[1]!, resultMessageId);
+                  await publishE2EEMessageCreated(env, session.userId, envelopesMatch[1]!, messageId);
                 }
               })
               .catch((error) => {
@@ -657,7 +656,6 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
           },
         } : {}),
       });
-      resultMessageId = result.messageId;
       if (!ctx && result.inserted > 0) {
         await publishE2EEMessageCreated(env, session.userId, envelopesMatch[1]!, result.messageId);
       }
