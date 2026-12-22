@@ -12,7 +12,10 @@ POST /api/v1/e2ee/devices/keys
 {
   "protocolVersion": 1,
   "registrationId": 1234,
+  "protocolDeviceId": 2,
   "publicBundle": {
+    "deviceId": 2,
+    "registrationId": 1234,
     "identity": {},
     "ecSignedPreKey": {},
     "kemLastResortPreKey": {}
@@ -23,7 +26,7 @@ POST /api/v1/e2ee/devices/keys
 }
 ```
 
-Only public material is accepted. Fields containing private keys, secrets, seeds, or refresh tokens are rejected. Up to 100 one-time prekeys can be uploaded per request, with at most 2,000 unused keys retained per device. Duplicate device/key IDs are ignored, so clients should use monotonically increasing key IDs.
+The numeric protocol device ID must be stable for this installation and unique within the SALLAM account; the server checks that it matches the ID inside the public bundle. Only public material is accepted. Fields containing private keys, secrets, seeds, or refresh tokens are rejected. Up to 100 one-time prekeys can be uploaded per request, with at most 2,000 unused keys retained per device. Duplicate device/key IDs are ignored, so clients should use monotonically increasing key IDs.
 
 ## 2. Get active conversation device bundles
 
