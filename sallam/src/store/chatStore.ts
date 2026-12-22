@@ -1197,7 +1197,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (nextCursor) writeSallamSyncCursor(session.userId, conversationId, nextCursor)
 
       let decryptedE2EEMessages = new Map<string, string>()
-      if (get().chats.find((chat) => chat.id === conversationId)?.encryptionMode === 'E2EE') {
+      // A chat may return to PLAINTEXT while its earlier messages remain encrypted.
+      // Keep decrypting those historical envelopes after the mode switch.
+      if (get().chats.find((chat) => chat.id === conversationId)?.encryptionMode === 'E2EE' || incoming.some((message) => message.isEncrypted)) {
         try {
           decryptedE2EEMessages = await readSallamE2EEMessageCache(session.userId, conversationId)
           const client = await getSallamE2EEClient()
