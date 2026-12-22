@@ -210,7 +210,7 @@ describe("E2EERelayService encrypted envelopes", () => {
     }]);
     const db = {
       conversation: { findFirst: vi.fn().mockResolvedValue({ type: "DIRECT", members: [{ userId: USER }, { userId: PEER }] }) },
-      device: { findMany },
+      device: { findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: 3 }), findMany },
       userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
       e2EEEnvelope: { createMany, findMany: envelopeFindMany },
     };
@@ -248,7 +248,10 @@ describe("E2EERelayService encrypted envelopes", () => {
   it("rejects a recipient device that is not an active conversation member", async () => {
     const service = new E2EERelayService({
       conversation: { findFirst: vi.fn().mockResolvedValue({ type: "DIRECT", members: [{ userId: USER }, { userId: PEER }] }) },
-      device: { findMany: vi.fn().mockResolvedValue([]) },
+      device: {
+        findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: 3 }),
+        findMany: vi.fn().mockResolvedValue([]),
+      },
     } as never);
     await expect(service.sendEnvelopes(USER, DEVICE, {
       conversationId: CHAT,
@@ -263,7 +266,7 @@ describe("E2EERelayService encrypted envelopes", () => {
     const findMany = vi.fn().mockResolvedValue([{
       id: "00000000-0000-4000-8000-0000000000e1",
       conversationId: CHAT, senderUserId: USER, senderDeviceId: DEVICE,
-      protocolVersion: 1, ciphertext: new Uint8Array(32).fill(4), createdAt: new Date(),
+      protocolVersion: 1, senderProtocolDeviceId: 3, ciphertext: new Uint8Array(32).fill(4), createdAt: new Date(),
     }]);
     const db = { e2EEEnvelope: { findMany, updateMany } };
     const service = new E2EERelayService(db as never);
