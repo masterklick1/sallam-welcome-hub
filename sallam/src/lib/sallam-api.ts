@@ -283,6 +283,24 @@ export function addSallamContact(userId: string, alias?: string): Promise<Sallam
   return request('/api/v1/contacts', { userId, alias }, requireAccessToken());
 }
 
+export type SallamE2EDevice = {
+  userId: string;
+  deviceId: string;
+  publicKey: string;
+  version: number;
+  publishedAt: string | null;
+  platform: 'WEB' | 'ANDROID' | 'WINDOWS' | 'IOS';
+  name: string;
+};
+
+export function publishSallamE2EPublicKey(publicKey: string): Promise<{ published: boolean; version: 1 }> {
+  return request('/api/v1/devices/e2e-key', { publicKey, version: 1 }, requireAccessToken());
+}
+
+export function listSallamConversationE2EDevices(conversationId: string): Promise<SallamE2EDevice[]> {
+  return get(`/api/v1/conversations/${encodeURIComponent(conversationId)}/e2e-devices`, requireAccessToken());
+}
+
 export function requestSallamRealtimeTicket(): Promise<{ ticket: string; expiresIn: number }> {
   return request('/api/v1/realtime/ticket', {}, requireAccessToken());
 }
