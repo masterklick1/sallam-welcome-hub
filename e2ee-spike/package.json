@@ -7,7 +7,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@open-e2ee/signal-protocol-sdk": "15.2.0"
+    "@open-e2ee/signal-protocol-sdk": "15.2.0",
+    "idb": "8.0.3"
   },
   "devDependencies": {
     "@types/node": "22.16.5",
