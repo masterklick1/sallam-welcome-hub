@@ -403,16 +403,22 @@ export class E2EERelayService {
 
   async declineConversationE2EE(userId: string, conversationId: string) {
     if (!UUID.test(conversationId)) throw new ApiError(422, "VALIDATION_FAILED", "Conversation identifier is invalid.");
-    const member = await this.db.conversationMember.findFirst({
-      where: { conversationId, userId, leftAt: null },
-      select: { id: true },
+    return this.db.$transaction(async (tx) => {
+      await tx.$queryRawUnsafe('SELECT "id" FROM "Conversation" WHERE "id" = $1::uuid FOR UPDATE', conversationId);
+      const conversation = await tx.conversation.findFirst({
+        where: { id: conversationId, members: { some: { userId, leftAt: null } } },
+        select: { encryptionMode: true },
+      });
+      if (!conversation) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
+      if (conversation.encryptionMode === "E2EE") {
+        throw new ApiError(409, "CONFLICT", "This conversation already has end-to-end encryption enabled.");
+      }
+      await tx.conversationMember.updateMany({
+        where: { conversationId, userId, leftAt: null },
+        data: { e2eeAcceptedAt: null },
+      });
+      return { success: true, conversationId };
     });
-    if (!member) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
-    await this.db.conversationMember.updateMany({
-      where: { conversationId, userId, leftAt: null },
-      data: { e2eeAcceptedAt: null },
-    });
-    return { success: true, conversationId };
   }
 
   async disableConversationE2EE(userId: string, conversationId: string) {
