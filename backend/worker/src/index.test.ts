@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import worker, { type Env } from "./index";
+import { describe, expect, it, vi } from "vitest";
+import worker, { callGatewayRequired, type Env } from "./index";
 
 const env: Env = {
   APP_ENV: "test",
@@ -89,5 +89,40 @@ describe("SALLAM Worker foundation", () => {
       );
       expect(response.headers.get("access-control-allow-origin")).toBeNull();
     }
+  });
+});
+
+describe("SALLAM required realtime gateway delivery", () => {
+  const userId = "00000000-0000-4000-8000-0000000000a1";
+  const payload = { event: "e2ee_envelope", envelopeId: "00000000-0000-4000-8000-0000000000e1" };
+
+  function gateway(fetch: ReturnType<typeof vi.fn>) {
+    return {
+      idFromName: vi.fn((name: string) => ({ name })),
+      get: vi.fn(() => ({ fetch })),
+    } as unknown as DurableObjectNamespace;
+  }
+
+  it("accepts a successful gateway response even when the recipient has no open socket", async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({ delivered: 0 }));
+    await expect(callGatewayRequired({ ...env, SALLAM_REALTIME: gateway(fetch) }, userId, "/broadcast", payload)).resolves.toBeUndefined();
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("propagates non-success HTTP responses instead of reporting delivery success", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response("unavailable", { status: 503 }));
+    await expect(callGatewayRequired({ ...env, SALLAM_REALTIME: gateway(fetch) }, userId, "/broadcast", payload))
+      .rejects.toThrow("HTTP 503");
+  });
+
+  it("propagates network failures from the gateway", async () => {
+    const fetch = vi.fn().mockRejectedValue(new Error("network unavailable"));
+    await expect(callGatewayRequired({ ...env, SALLAM_REALTIME: gateway(fetch) }, userId, "/broadcast", payload))
+      .rejects.toThrow("network unavailable");
+  });
+
+  it("fails closed when the realtime gateway binding is missing", async () => {
+    await expect(callGatewayRequired(env, userId, "/broadcast", payload))
+      .rejects.toThrow("gateway is not configured");
   });
 });
