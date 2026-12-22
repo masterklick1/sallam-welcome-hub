@@ -97,13 +97,13 @@ export class E2EERelayService {
       });
       const protocolDeviceId = (maximum._max.protocolDeviceId ?? 0) + 1;
       if (protocolDeviceId > 2_147_483_647) {
-        throw new ApiError(409, "DEVICE_SLOTS_EXHAUSTED", "No protocol device slots remain for this account.");
+        throw new ApiError(409, "CONFLICT", "No protocol device slots remain for this account.");
       }
       const updated = await tx.device.updateMany({
         where: { id: deviceId, userId, protocolDeviceId: null },
         data: { protocolDeviceId },
       });
-      if (updated.count !== 1) throw new ApiError(409, "DEVICE_SLOT_ASSIGNMENT_FAILED", "Could not assign a protocol device slot.");
+      if (updated.count !== 1) throw new ApiError(409, "CONFLICT", "Could not assign a protocol device slot.");
       return { protocolDeviceId };
     });
   }
@@ -119,7 +119,7 @@ export class E2EERelayService {
       select: { protocolDeviceId: true },
     });
     if (!device || device.protocolDeviceId === null) {
-      throw new ApiError(409, "DEVICE_SLOT_NOT_ASSIGNED", "Request a server-assigned protocol device slot before registering keys.");
+      throw new ApiError(409, "CONFLICT", "Request a server-assigned protocol device slot before registering keys.");
     }
     const protocolDeviceId = device.protocolDeviceId;
     const publicBundle = parsePublicBundle(value.publicBundle, protocolDeviceId, value.registrationId as number);
@@ -159,7 +159,7 @@ export class E2EERelayService {
       });
     } catch (error) {
       if (isRecord(error) && error.code === "P2002") {
-        throw new ApiError(409, "DEVICE_KEY_BUNDLE_CONFLICT", "This device already has a conflicting public key bundle.");
+        throw new ApiError(409, "CONFLICT", "This device already has a conflicting public key bundle.");
       }
       throw error;
     }
