@@ -64,6 +64,18 @@ describe("E2EERelayService device key registration", () => {
     })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
   });
 
+  it("returns a conflict when another device already owns the protocol device ID", async () => {
+    const service = new E2EERelayService({
+      $transaction: vi.fn().mockRejectedValue({ code: "P2002" }),
+    } as never);
+    await expect(service.registerDeviceKeys(USER, DEVICE, {
+      protocolVersion: 1,
+      registrationId: 123,
+      protocolDeviceId: 55,
+      publicBundle: PUBLIC_BUNDLE,
+    })).rejects.toMatchObject({ status: 409, code: "PROTOCOL_DEVICE_ID_CONFLICT" });
+  });
+
   it("rejects private key material and duplicate prekey identifiers", async () => {
     const service = new E2EERelayService({} as never);
     await expect(service.registerDeviceKeys(USER, DEVICE, {
