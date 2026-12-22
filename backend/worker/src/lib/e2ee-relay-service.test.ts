@@ -95,6 +95,27 @@ describe("E2EERelayService conversation bundles", () => {
     }));
   });
 
+  it("retries another prekey when a concurrent request wins the first claim", async () => {
+    const prekeyFindFirst = vi.fn()
+      .mockResolvedValueOnce({ id: "prekey-first", keyId: 44, publicKey: new Uint8Array(32).fill(4) })
+      .mockResolvedValueOnce({ id: "prekey-second", keyId: 45, publicKey: new Uint8Array(32).fill(5) });
+    const prekeyUpdateMany = vi.fn()
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({ count: 1 });
+    const service = new E2EERelayService({
+      conversation: { findFirst: vi.fn().mockResolvedValue({ type: "DIRECT", members: [{ userId: USER }, { userId: PEER }] }) },
+      device: { findMany: vi.fn().mockResolvedValue([{ id: PEER_DEVICE, userId: PEER }]) },
+      deviceKeyBundle: { findMany: vi.fn().mockResolvedValue([{ deviceId: PEER_DEVICE, userId: PEER, registrationId: 321, publicBundle: PUBLIC_BUNDLE }]) },
+      deviceOneTimePreKey: { findFirst: prekeyFindFirst, updateMany: prekeyUpdateMany },
+      userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
+    } as never);
+
+    const result = await service.getConversationBundles(USER, DEVICE, CHAT);
+
+    expect(prekeyFindFirst).toHaveBeenCalledTimes(2);
+    expect(result.bundles[0]?.oneTimePreKey?.keyId).toBe(45);
+  });
+
   it("does not return bundles for a conversation the caller cannot access", async () => {
     const service = new E2EERelayService({
       conversation: { findFirst: vi.fn().mockResolvedValue(null) },
