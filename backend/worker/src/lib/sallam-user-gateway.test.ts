@@ -117,3 +117,65 @@ describe("SallamUserGateway duplex commands", () => {
     });
   });
 });
+
+
+describe("SallamUserGateway encrypted device delivery", () => {
+  it("delivers an encrypted envelope only to the matching authenticated device socket", async () => {
+    const targetSend = vi.fn();
+    const otherSend = vi.fn();
+    const target = {
+      send: targetSend,
+      close: vi.fn(),
+      deserializeAttachment: () => ({
+        userId: "00000000-0000-4000-8000-0000000000b1",
+        sessionId: "00000000-0000-4000-8000-0000000000b2",
+        deviceId: "00000000-0000-4000-8000-0000000000d1",
+      }),
+    } as unknown as WebSocket;
+    const other = {
+      send: otherSend,
+      close: vi.fn(),
+      deserializeAttachment: () => ({
+        userId: "00000000-0000-4000-8000-0000000000b1",
+        sessionId: "00000000-0000-4000-8000-0000000000b3",
+        deviceId: "00000000-0000-4000-8000-0000000000d2",
+      }),
+    } as unknown as WebSocket;
+    const state = { getWebSockets: () => [target, other] } as unknown as DurableObjectState;
+    const gateway = new SallamUserGateway(state);
+    const payload = {
+      event: "e2ee_envelope",
+      envelopeId: "00000000-0000-4000-8000-0000000000e1",
+      conversationId: "00000000-0000-4000-8000-0000000000c1",
+      senderUserId: "00000000-0000-4000-8000-0000000000a1",
+      senderDeviceId: "00000000-0000-4000-8000-0000000000a2",
+      senderProtocolDeviceId: 3,
+      targetDeviceId: "00000000-0000-4000-8000-0000000000d1",
+      protocolVersion: 1,
+      ciphertext: "A".repeat(32),
+      createdAt: "2026-12-22T08:00:00.000Z",
+    };
+
+    const response = await gateway.fetch(new Request("https://sallam-realtime/broadcast", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    }));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ delivered: 1 });
+    expect(targetSend).toHaveBeenCalledOnce();
+    expect(JSON.parse(targetSend.mock.calls[0]![0] as string)).toEqual(payload);
+    expect(otherSend).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed encrypted envelope broadcasts", async () => {
+    const gateway = new SallamUserGateway({ getWebSockets: () => [] } as unknown as DurableObjectState);
+    const response = await gateway.fetch(new Request("https://sallam-realtime/broadcast", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ event: "e2ee_envelope", targetDeviceId: "not-a-device" }),
+    }));
+    expect(response.status).toBe(400);
+  });
+});

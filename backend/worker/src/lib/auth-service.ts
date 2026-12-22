@@ -220,10 +220,10 @@ export class AuthService {
         expiresAt: { gt: this.now() },
         user: { is: { isActive: true } },
       },
-      select: { id: true, userId: true },
+      select: { id: true, userId: true, deviceId: true },
     });
     if (!session) throw new ApiError(401, "UNAUTHORIZED", "Session is no longer active.");
-    return { userId: session.userId, sessionId: session.id };
+    return { userId: session.userId, sessionId: session.id, deviceId: session.deviceId };
   }
 
   async logout(sessionId: string, userId: string) {

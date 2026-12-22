@@ -1,0 +1,449 @@
+import type { PrismaClient } from "../generated/prisma/client";
+import { ApiError } from "./api-error";
+
+const PROTOCOL_VERSION = 1;
+const ENVELOPE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_ONE_TIME_PREKEYS_PER_TYPE = 100;
+const MAX_PROTOCOL_DEVICES = 5;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const ID_PATTERN = /^[a-zA-Z0-9._:-]{8,128}$/;
+
+type JsonRecord = Record<string, unknown>;
+type OneTimePreKeyInput = { type: "EC" | "KEM"; keyId: number; publicKey: Uint8Array<ArrayBuffer>; signature?: Uint8Array<ArrayBuffer> };
+type EnvelopeInput = { recipientDeviceId: string; ciphertext: Uint8Array<ArrayBuffer> };
+
+const isRecord = (value: unknown): value is JsonRecord =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function decodeBase64(value: unknown, minBytes: number, maxBytes: number, label: string): Uint8Array<ArrayBuffer> {
+  if (typeof value !== "string" || value.length > Math.ceil(maxBytes * 4 / 3) + 8 ||
+      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
+    throw new ApiError(422, "VALIDATION_FAILED", `${label} is invalid.`);
+  }
+  let binary: string;
+  try { binary = atob(value); }
+  catch { throw new ApiError(422, "VALIDATION_FAILED", `${label} is invalid.`); }
+  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  if (bytes.length < minBytes || bytes.length > maxBytes) {
+    throw new ApiError(422, "VALIDATION_FAILED", `${label} has an invalid size.`);
+  }
+  return bytes;
+}
+
+function encodeBase64(value: Uint8Array): string {
+  let binary = "";
+  for (const byte of value) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+function containsPrivateMaterial(value: unknown, depth = 0): boolean {
+  if (depth > 6) return true;
+  if (Array.isArray(value)) return value.some((item) => containsPrivateMaterial(item, depth + 1));
+  if (!isRecord(value)) return false;
+  for (const [key, item] of Object.entries(value)) {
+    if (/(?:private|secret|seed|password|refresh.?token)/i.test(key)) return true;
+    if (containsPrivateMaterial(item, depth + 1)) return true;
+  }
+  return false;
+}
+
+function parsePublicBundle(value: unknown, protocolDeviceId: number, registrationId: number): JsonRecord {
+  if (!isRecord(value)) throw new ApiError(422, "VALIDATION_FAILED", "Public key bundle is invalid.");
+  const serialized = JSON.stringify(value);
+  if (serialized.length > 32_768 || containsPrivateMaterial(value) ||
+      value.deviceId !== protocolDeviceId || protocolDeviceId < 1 || protocolDeviceId > MAX_PROTOCOL_DEVICES || value.registrationId !== registrationId ||
+      !isRecord(value.identity) || !isRecord(value.ecSignedPreKey) || !isRecord(value.kemLastResortPreKey) ||
+      !Number.isSafeInteger(value.ecSignedPreKey.keyId) || value.ecSignedPreKey.publicKey == null || value.ecSignedPreKey.signature == null ||
+      !Number.isSafeInteger(value.kemLastResortPreKey.keyId) || value.kemLastResortPreKey.publicKey == null || value.kemLastResortPreKey.signature == null) {
+    throw new ApiError(422, "VALIDATION_FAILED", "Public key bundle is invalid or contains private material.");
+  }
+  return value;
+}
+
+function parseOneTimePreKeys(value: unknown): OneTimePreKeyInput[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 200) {
+    throw new ApiError(422, "VALIDATION_FAILED", "At most 100 EC and 100 KEM one-time prekeys can be uploaded at once.");
+  }
+  const ids = new Set<string>();
+  const counts = { EC: 0, KEM: 0 };
+  return value.map((item) => {
+    if (!isRecord(item) || Object.keys(item).some((key) => !["type", "keyId", "publicKey", "signature"].includes(key)) ||
+        (item.type !== "EC" && item.type !== "KEM") ||
+        !Number.isSafeInteger(item.keyId) || (item.keyId as number) < 0 || (item.keyId as number) > 2_147_483_647) {
+      throw new ApiError(422, "VALIDATION_FAILED", "One-time prekey metadata is invalid.");
+    }
+    const type = item.type;
+    const keyId = item.keyId as number;
+    const uniqueId = type + ":" + keyId;
+    if (ids.has(uniqueId)) throw new ApiError(422, "VALIDATION_FAILED", "One-time prekey identifiers must be unique per type.");
+    ids.add(uniqueId);
+    counts[type] += 1;
+    if (counts[type] > MAX_ONE_TIME_PREKEYS_PER_TYPE) {
+      throw new ApiError(422, "VALIDATION_FAILED", "At most 100 one-time prekeys of each type can be uploaded.");
+    }
+    const publicKey = decodeBase64(item.publicKey, type === "EC" ? 32 : 1569, type === "EC" ? 32 : 1569, "One-time prekey");
+    const signature = type === "KEM" ? decodeBase64(item.signature, 64, 64, "KEM one-time prekey signature") : undefined;
+    if (type === "EC" && item.signature !== undefined) {
+      throw new ApiError(422, "VALIDATION_FAILED", "EC one-time prekeys must not include a signature.");
+    }
+    return { type, keyId, publicKey, ...(signature ? { signature } : {}) };
+  });
+}
+
+export class E2EERelayService {
+  constructor(private readonly db: PrismaClient, private readonly now: () => Date = () => new Date()) {}
+
+  async getOrAssignProtocolDeviceId(userId: string, deviceId: string) {
+    return this.db.$transaction(async (tx) => {
+      // Serialize slot allocation for this account so concurrent first-time
+      // device registrations cannot receive the same numeric protocol ID.
+      await tx.$queryRawUnsafe('SELECT "id" FROM "User" WHERE "id" = $1::uuid FOR UPDATE', userId);
+      const device = await tx.device.findFirst({
+        where: { id: deviceId, userId },
+        select: { protocolDeviceId: true },
+      });
+      if (!device) throw new ApiError(404, "NOT_FOUND", "Device was not found.");
+      if (device.protocolDeviceId !== null) return { protocolDeviceId: device.protocolDeviceId };
+
+      const maximum = await tx.device.aggregate({
+        where: { userId },
+        _max: { protocolDeviceId: true },
+      });
+      const protocolDeviceId = (maximum._max.protocolDeviceId ?? 0) + 1;
+      if (protocolDeviceId > MAX_PROTOCOL_DEVICES) {
+        throw new ApiError(409, "CONFLICT", "This account already has the maximum of five E2EE devices.");
+      }
+      const updated = await tx.device.updateMany({
+        where: { id: deviceId, userId, protocolDeviceId: null },
+        data: { protocolDeviceId },
+      });
+      if (updated.count !== 1) throw new ApiError(409, "CONFLICT", "Could not assign a protocol device slot.");
+      return { protocolDeviceId };
+    });
+  }
+
+  async registerDeviceKeys(userId: string, deviceId: string, value: unknown) {
+    if (!isRecord(value) || Object.keys(value).some((key) => !["protocolVersion", "registrationId", "publicBundle", "oneTimePreKeys"].includes(key)) ||
+        value.protocolVersion !== PROTOCOL_VERSION ||
+        !Number.isSafeInteger(value.registrationId) || (value.registrationId as number) < 1 || (value.registrationId as number) > 16_383) {
+      throw new ApiError(422, "VALIDATION_FAILED", "E2EE device registration is invalid.");
+    }
+    if (!isRecord(value.publicBundle) || !Number.isSafeInteger(value.publicBundle.deviceId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Public key bundle device identifier is invalid.");
+    }
+    const publicBundle = parsePublicBundle(value.publicBundle, value.publicBundle.deviceId as number, value.registrationId as number);
+    const device = await this.db.device.findFirst({
+      where: { id: deviceId, userId },
+      select: { protocolDeviceId: true },
+    });
+    if (!device || device.protocolDeviceId === null) {
+      throw new ApiError(409, "CONFLICT", "Request a server-assigned protocol device slot before registering keys.");
+    }
+    const protocolDeviceId = device.protocolDeviceId;
+    if (publicBundle.deviceId !== protocolDeviceId) {
+      throw new ApiError(409, "CONFLICT", "The public bundle does not match this device's server-assigned protocol slot.");
+    }
+    const oneTimePreKeys = parseOneTimePreKeys(value.oneTimePreKeys);
+    const now = this.now();
+
+    let insertedPrekeys = 0;
+    try {
+      await this.db.$transaction(async (tx) => {
+        await tx.deviceKeyBundle.upsert({
+        where: { deviceId },
+        create: {
+          userId,
+          deviceId,
+          protocolVersion: PROTOCOL_VERSION,
+          registrationId: value.registrationId as number,
+          publicBundle: publicBundle as never,
+        },
+        update: {
+          userId,
+          protocolVersion: PROTOCOL_VERSION,
+          registrationId: value.registrationId as number,
+          publicBundle: publicBundle as never,
+        },
+      });
+      if (oneTimePreKeys.length) {
+        const inserted = await tx.deviceOneTimePreKey.createMany({
+          data: oneTimePreKeys.map((key) => ({
+            deviceId, type: key.type, keyId: key.keyId, publicKey: key.publicKey,
+            signature: key.signature ?? null, createdAt: now,
+          })),
+          skipDuplicates: true,
+        });
+        insertedPrekeys = inserted.count;
+        const [ecAvailable, kemAvailable] = await Promise.all([
+          tx.deviceOneTimePreKey.count({ where: { deviceId, type: "EC", consumedAt: null } }),
+          tx.deviceOneTimePreKey.count({ where: { deviceId, type: "KEM", consumedAt: null } }),
+        ]);
+        if (ecAvailable > MAX_ONE_TIME_PREKEYS_PER_TYPE || kemAvailable > MAX_ONE_TIME_PREKEYS_PER_TYPE) {
+          throw new ApiError(422, "VALIDATION_FAILED", "This device has too many unused one-time prekeys of one type.");
+        }
+      }
+      });
+    } catch (error) {
+      if (isRecord(error) && error.code === "P2002") {
+        throw new ApiError(409, "CONFLICT", "This device already has a conflicting public key bundle.");
+      }
+      throw error;
+    }
+
+    const [ecAvailable, kemAvailable] = await Promise.all([
+      this.db.deviceOneTimePreKey.count({ where: { deviceId, type: "EC", consumedAt: null } }),
+      this.db.deviceOneTimePreKey.count({ where: { deviceId, type: "KEM", consumedAt: null } }),
+    ]);
+    return {
+      registered: true, protocolVersion: PROTOCOL_VERSION, protocolDeviceId,
+      uploadedPrekeys: insertedPrekeys, availablePrekeys: { ec: ecAvailable, kem: kemAvailable },
+    };
+  }
+
+  private async consumeOneTimePreKey(deviceId: string, type: "EC" | "KEM"): Promise<{ keyId: number; publicKey: string; signature?: string } | null> {
+    // The conditional update is the atomic claim. If another request won the
+    // race for the first row, try the next available key instead of reusing it.
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const candidate = await this.db.deviceOneTimePreKey.findFirst({
+        where: { deviceId, type, consumedAt: null },
+        orderBy: { keyId: "asc" },
+        select: { id: true, keyId: true, publicKey: true, signature: true },
+      });
+      if (!candidate) return null;
+      const claimed = await this.db.deviceOneTimePreKey.updateMany({
+        where: { id: candidate.id, deviceId, type, consumedAt: null },
+        data: { consumedAt: this.now() },
+      });
+      if (claimed.count === 1) return {
+        keyId: candidate.keyId,
+        publicKey: encodeBase64(candidate.publicKey),
+        ...(candidate.signature ? { signature: encodeBase64(candidate.signature) } : {}),
+      };
+    }
+    return null;
+  }
+
+  async getConversationBundles(userId: string, deviceId: string, conversationId: string, options: unknown = {}) {
+    if (!isRecord(options) || Object.keys(options).some((key) => !["claimPrekeys", "deviceIds"].includes(key)) ||
+        (options.claimPrekeys !== undefined && typeof options.claimPrekeys !== "boolean")) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Conversation bundle request is invalid.");
+    }
+    const claimPrekeys = options.claimPrekeys === true;
+    let requestedDeviceIds: string[] | undefined;
+    if (options.deviceIds !== undefined) {
+      if (!Array.isArray(options.deviceIds) || options.deviceIds.length > 64 ||
+          options.deviceIds.some((id) => typeof id !== "string" || !UUID.test(id)) ||
+          new Set(options.deviceIds).size !== options.deviceIds.length) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Requested device identifiers are invalid.");
+      }
+      requestedDeviceIds = options.deviceIds as string[];
+    }
+    if (!UUID.test(conversationId)) throw new ApiError(422, "VALIDATION_FAILED", "Conversation identifier is invalid.");
+    const conversation = await this.db.conversation.findFirst({
+      where: { id: conversationId, members: { some: { userId, leftAt: null } } },
+      select: { type: true, members: { where: { leftAt: null }, select: { userId: true } } },
+    });
+    if (!conversation) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
+
+    const memberIds = conversation.members.map((member) => member.userId);
+    const peerIds = memberIds.filter((memberId) => memberId !== userId);
+    if (conversation.type === "DIRECT" && peerIds.length) {
+      const blocked = await this.db.userBlock.findFirst({
+        where: {
+          OR: [
+            { actorId: userId, targetUserId: { in: peerIds } },
+            { actorId: { in: peerIds }, targetUserId: userId },
+          ],
+        },
+        select: { id: true },
+      });
+      if (blocked) throw new ApiError(403, "FORBIDDEN", "Encrypted key bundles are unavailable for this conversation.");
+    }
+
+    const devices = await this.db.device.findMany({
+      where: {
+        userId: { in: memberIds },
+        id: requestedDeviceIds ? { in: requestedDeviceIds.filter((id) => id !== deviceId), not: deviceId } : { not: deviceId },
+        protocolDeviceId: { not: null },
+        sessions: { some: { revokedAt: null, expiresAt: { gt: this.now() } } },
+      },
+      select: { id: true, userId: true, protocolDeviceId: true },
+    });
+    if (!devices.length) return { protocolVersion: PROTOCOL_VERSION, bundles: [] };
+
+    const deviceIds = devices.map((device) => device.id);
+    const bundles = await this.db.deviceKeyBundle.findMany({
+      where: { deviceId: { in: deviceIds }, protocolVersion: PROTOCOL_VERSION },
+      select: { deviceId: true, userId: true, registrationId: true, publicBundle: true },
+    });
+    const byDevice = new Map(devices.map((device) => [device.id, device]));
+    const result = [];
+    for (const bundle of bundles) {
+      const device = byDevice.get(bundle.deviceId);
+      if (!device || device.protocolDeviceId === null) continue;
+      const ecOneTimePreKey = claimPrekeys ? await this.consumeOneTimePreKey(bundle.deviceId, "EC") : null;
+      const kemOneTimePreKey = claimPrekeys ? await this.consumeOneTimePreKey(bundle.deviceId, "KEM") : null;
+      result.push({
+        userId: device.userId,
+        deviceId: bundle.deviceId,
+        protocolVersion: PROTOCOL_VERSION,
+        registrationId: bundle.registrationId,
+        protocolDeviceId: device.protocolDeviceId,
+        publicBundle: bundle.publicBundle,
+        ecOneTimePreKey,
+        kemOneTimePreKey,
+      });
+    }
+    return { protocolVersion: PROTOCOL_VERSION, bundles: result };
+  }
+
+  async sendEnvelopes(userId: string, senderDeviceId: string, value: unknown) {
+    if (!isRecord(value) || Object.keys(value).some((key) => !["conversationId", "clientEnvelopeId", "protocolVersion", "envelopes"].includes(key)) ||
+        !UUID.test(String(value.conversationId ?? "")) ||
+        !ID_PATTERN.test(String(value.clientEnvelopeId ?? "")) || value.protocolVersion !== PROTOCOL_VERSION ||
+        !Array.isArray(value.envelopes) || value.envelopes.length < 1 || value.envelopes.length > 64) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Encrypted envelope request is invalid.");
+    }
+    const conversationId = value.conversationId as string;
+    const clientEnvelopeId = value.clientEnvelopeId as string;
+    const parsed: EnvelopeInput[] = [];
+    const seen = new Set<string>();
+    for (const item of value.envelopes) {
+      if (!isRecord(item) || Object.keys(item).some((key) => !["recipientDeviceId", "ciphertext"].includes(key)) ||
+          typeof item.recipientDeviceId !== "string" || !UUID.test(item.recipientDeviceId) ||
+          seen.has(item.recipientDeviceId)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Recipient device list is invalid.");
+      }
+      seen.add(item.recipientDeviceId);
+      parsed.push({
+        recipientDeviceId: item.recipientDeviceId,
+        ciphertext: decodeBase64(item.ciphertext, 16, 16_384, "Encrypted envelope"),
+      });
+    }
+    if (seen.has(senderDeviceId)) throw new ApiError(422, "VALIDATION_FAILED", "A device cannot send an envelope to itself.");
+    const senderDevice = await this.db.device.findFirst({
+      where: { id: senderDeviceId, userId, protocolDeviceId: { not: null } },
+      select: { protocolDeviceId: true },
+    });
+    if (!senderDevice || senderDevice.protocolDeviceId === null) {
+      throw new ApiError(409, "CONFLICT", "The sender device has no server-assigned protocol slot.");
+    }
+    const senderProtocolDeviceId = senderDevice.protocolDeviceId;
+
+    const conversation = await this.db.conversation.findFirst({
+      where: { id: conversationId, members: { some: { userId, leftAt: null } } },
+      select: { type: true, members: { where: { leftAt: null }, select: { userId: true } } },
+    });
+    if (!conversation) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
+    const memberIds = conversation.members.map((member) => member.userId);
+    const recipients = await this.db.device.findMany({
+      where: {
+        id: { in: parsed.map((item) => item.recipientDeviceId) },
+        userId: { in: memberIds },
+        sessions: { some: { revokedAt: null, expiresAt: { gt: this.now() } } },
+      },
+      select: { id: true, userId: true },
+    });
+    if (recipients.length !== parsed.length) {
+      throw new ApiError(403, "FORBIDDEN", "One or more recipient devices are not active members of this conversation.");
+    }
+
+    const peerIds = [...new Set(recipients.map((device) => device.userId).filter((id) => id !== userId))];
+    if (conversation.type === "DIRECT" && peerIds.length) {
+      const blocked = await this.db.userBlock.findFirst({
+        where: {
+          OR: [
+            { actorId: userId, targetUserId: { in: peerIds } },
+            { actorId: { in: peerIds }, targetUserId: userId },
+          ],
+        },
+        select: { id: true },
+      });
+      if (blocked) throw new ApiError(403, "FORBIDDEN", "Encrypted delivery is unavailable for this conversation.");
+    }
+
+    const expiresAt = new Date(this.now().getTime() + ENVELOPE_TTL_MS);
+    const created = await this.db.e2EEEnvelope.createMany({
+      data: parsed.map((item) => {
+        const recipient = recipients.find((device) => device.id === item.recipientDeviceId)!;
+        return {
+          clientEnvelopeId,
+          conversationId,
+          senderUserId: userId,
+          senderDeviceId,
+          senderProtocolDeviceId,
+          recipientUserId: recipient.userId,
+          recipientDeviceId: recipient.id,
+          protocolVersion: PROTOCOL_VERSION,
+          ciphertext: item.ciphertext,
+          expiresAt,
+        };
+      }),
+      skipDuplicates: true,
+    });
+    const stored = await this.db.e2EEEnvelope.findMany({
+      where: {
+        senderDeviceId,
+        conversationId,
+        clientEnvelopeId,
+        recipientDeviceId: { in: parsed.map((item) => item.recipientDeviceId) },
+        acknowledgedAt: null,
+        expiresAt: { gt: this.now() },
+      },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true, conversationId: true, senderUserId: true, senderDeviceId: true, senderProtocolDeviceId: true,
+        recipientUserId: true, recipientDeviceId: true, protocolVersion: true,
+        ciphertext: true, createdAt: true,
+      },
+    });
+    return {
+      accepted: stored.length,
+      inserted: created.count,
+      envelopes: stored.map((envelope) => ({
+        ...envelope,
+        ciphertext: encodeBase64(envelope.ciphertext),
+      })),
+    };
+  }
+
+  async listPendingEnvelopes(deviceId: string) {
+    const now = this.now();
+    const pending = await this.db.e2EEEnvelope.findMany({
+      where: { recipientDeviceId: deviceId, acknowledgedAt: null, expiresAt: { gt: now } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: 100,
+      select: {
+        id: true, conversationId: true, senderUserId: true, senderDeviceId: true, senderProtocolDeviceId: true,
+        protocolVersion: true, ciphertext: true, createdAt: true,
+      },
+    });
+    if (pending.length) {
+      await this.db.e2EEEnvelope.updateMany({
+        where: { id: { in: pending.map((item) => item.id) }, recipientDeviceId: deviceId, acknowledgedAt: null },
+        data: { deliveredAt: now },
+      });
+    }
+    return pending.map((envelope) => ({ ...envelope, ciphertext: encodeBase64(envelope.ciphertext) }));
+  }
+
+  async acknowledgeEnvelopes(deviceId: string, value: unknown) {
+    if (!isRecord(value) || Object.keys(value).some((key) => key !== "envelopeIds") || !Array.isArray(value.envelopeIds) || value.envelopeIds.length < 1 || value.envelopeIds.length > 100 ||
+        value.envelopeIds.some((id) => typeof id !== "string" || !UUID.test(id))) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Envelope acknowledgement is invalid.");
+    }
+    const envelopeIds = [...new Set(value.envelopeIds as string[])];
+    const result = await this.db.e2EEEnvelope.updateMany({
+      where: { id: { in: envelopeIds }, recipientDeviceId: deviceId, acknowledgedAt: null },
+      data: { acknowledgedAt: this.now() },
+    });
+    return { acknowledged: result.count };
+  }
+
+  async purgeExpiredEnvelopes() {
+    const result = await this.db.e2EEEnvelope.deleteMany({ where: { expiresAt: { lte: this.now() } } });
+    return { deleted: result.count };
+  }
+}

@@ -8,6 +8,11 @@ datasource db {
   provider = "postgresql"
 }
 
+enum DevicePreKeyType {
+  EC
+  KEM
+}
+
 enum DevicePlatform {
   WEB
   ANDROID
@@ -132,7 +137,8 @@ model VerificationChallenge {
 model Device {
   id                String         @id @default(uuid()) @db.Uuid
   userId            String         @db.Uuid
-  installationId   String         @db.VarChar(128)
+  installationId    String         @db.VarChar(128)
+  protocolDeviceId  Int?
   platform          DevicePlatform
   name              String?        @db.VarChar(120)
   appVersion        String?        @db.VarChar(40)
@@ -144,9 +150,14 @@ model Device {
 
   user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   sessions          Session[]
+  e2eeKeyBundle     DeviceKeyBundle?
+  e2eeOneTimePreKeys DeviceOneTimePreKey[]
+  sentE2EEEnvelopes E2EEEnvelope[] @relation("E2EEEnvelopeSenderDevice")
+  receivedE2EEEnvelopes E2EEEnvelope[] @relation("E2EEEnvelopeRecipientDevice")
 
   @@unique([userId, installationId])
   @@unique([userId, id])
+  @@unique([userId, protocolDeviceId])
   @@index([userId, lastActiveAt])
 }
 
@@ -210,6 +221,7 @@ model Conversation {
   members           ConversationMember[]
   messages          Message[]
   typingStates      TypingState[]
+  e2eeEnvelopes     E2EEEnvelope[]
 
   @@index([lastMessageAt])
 }
@@ -298,15 +310,15 @@ model MessageReceipt {
   @@index([userId, status, updatedAt])
 }
 
-
 model TypingState {
   id             String       @id @default(uuid()) @db.Uuid
   conversationId String       @db.Uuid
   userId         String       @db.Uuid
   expiresAt      DateTime
   updatedAt      DateTime     @updatedAt
-  conversation  Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   @@unique([conversationId, userId])
   @@index([conversationId, expiresAt])
   @@index([userId, expiresAt])
@@ -325,7 +337,6 @@ model DeviceLinkChallenge {
   @@index([approvedByUserId, consumedAt])
 }
 
-// One reaction per person per message, as in WhatsApp.
 model MessageReaction {
   id        String   @id @default(uuid()) @db.Uuid
   messageId String   @db.Uuid
@@ -340,7 +351,6 @@ model MessageReaction {
   @@index([userId])
 }
 
-// "Delete for me": the message stays for everyone else.
 model MessageHidden {
   id        String   @id @default(uuid()) @db.Uuid
   messageId String   @db.Uuid
@@ -352,4 +362,60 @@ model MessageHidden {
 
   @@unique([messageId, userId])
   @@index([userId])
+}
+
+model DeviceKeyBundle {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @db.Uuid
+  deviceId        String   @unique @db.Uuid
+  protocolVersion    Int
+  registrationId     Int
+  publicBundle       Json
+  createdAt          DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  device          Device   @relation(fields: [userId, deviceId], references: [userId, id], onDelete: Cascade)
+
+  @@unique([userId, deviceId])
+}
+
+model DeviceOneTimePreKey {
+  id          String   @id @default(uuid()) @db.Uuid
+  deviceId    String   @db.Uuid
+  type        DevicePreKeyType
+  keyId       Int
+  publicKey   Bytes
+  signature   Bytes?
+  createdAt   DateTime @default(now())
+  consumedAt  DateTime?
+
+  device      Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, type, keyId])
+  @@index([deviceId, type, consumedAt, keyId])
+}
+
+model E2EEEnvelope {
+  id                String   @id @default(uuid()) @db.Uuid
+  clientEnvelopeId  String   @db.VarChar(128)
+  conversationId    String   @db.Uuid
+  senderUserId      String   @db.Uuid
+  senderDeviceId    String   @db.Uuid
+  senderProtocolDeviceId Int
+  recipientUserId   String   @db.Uuid
+  recipientDeviceId String   @db.Uuid
+  protocolVersion   Int
+  ciphertext        Bytes
+  createdAt         DateTime @default(now())
+  expiresAt         DateTime
+  deliveredAt       DateTime?
+  acknowledgedAt    DateTime?
+
+  conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderDevice      Device @relation("E2EEEnvelopeSenderDevice", fields: [senderUserId, senderDeviceId], references: [userId, id], onDelete: Cascade)
+  recipientDevice   Device @relation("E2EEEnvelopeRecipientDevice", fields: [recipientUserId, recipientDeviceId], references: [userId, id], onDelete: Cascade)
+
+  @@unique([senderDeviceId, conversationId, clientEnvelopeId, recipientDeviceId])
+  @@index([recipientDeviceId, acknowledgedAt, createdAt])
+  @@index([conversationId, createdAt])
 }
