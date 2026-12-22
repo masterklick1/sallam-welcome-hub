@@ -274,7 +274,7 @@ describe("E2EERelayService encrypted envelopes", () => {
       messageId: "00000000-0000-4000-8000-0000000000e2",
       conversationId: CHAT, senderUserId: USER, senderDeviceId: DEVICE, senderProtocolDeviceId: 3,
       recipientUserId: PEER, recipientDeviceId: PEER_DEVICE, protocolVersion: 1,
-      ciphertext: new Uint8Array(32).fill(4), createdAt: new Date("2026-12-22T08:00:00.000Z"),
+      ciphertext: Uint8Array.from({ length: 32 }, (_, index) => index + 1), createdAt: new Date("2026-12-22T08:00:00.000Z"),
     }]);
     const db = {
       conversation: { findFirst: vi.fn().mockResolvedValue({ type: "DIRECT", encryptionMode: "E2EE", disappearAfterSeconds: null, members: [{ userId: USER }, { userId: PEER }] }) },
