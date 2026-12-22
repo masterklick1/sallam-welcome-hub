@@ -47,6 +47,18 @@ function encodeBase64(value: Uint8Array): string {
   return btoa(binary);
 }
 
+// UUIDv8 identifiers derived from the stable client message ID make a retry
+// after an early-but-rolled-back delivery reuse the same message/envelope IDs.
+// The receiver can therefore reuse its already-decrypted in-memory message.
+async function stableUuid(seed: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(seed)));
+  const bytes = digest.slice(0, 16);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x80;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 function containsPrivateMaterial(value: unknown, depth = 0): boolean {
   if (depth > 6) return true;
   if (Array.isArray(value)) return value.some((item) => containsPrivateMaterial(item, depth + 1));
@@ -543,15 +555,16 @@ export class E2EERelayService {
 
     const now = this.now();
     const expiresAt = new Date(now.getTime() + ENVELOPE_TTL_MS);
-    const messageId = crypto.randomUUID();
-    const prepared: E2EEPreparedEnvelope[] = parsed.map((item) => {
+    const messageId = await stableUuid("sallam:e2ee:message:" + userId + ":" + clientMessageId);
+    const prepared: E2EEPreparedEnvelope[] = await Promise.all(parsed.map(async (item) => {
       const recipient = recipients.find((device) => device.id === item.recipientDeviceId)!;
       return {
-        id: crypto.randomUUID(), messageId, conversationId, senderUserId: userId, senderDeviceId,
+        id: await stableUuid("sallam:e2ee:envelope:" + messageId + ":" + recipient.id),
+        messageId, conversationId, senderUserId: userId, senderDeviceId,
         senderProtocolDeviceId, recipientUserId: recipient.userId, recipientDeviceId: recipient.id,
         protocolVersion: PROTOCOL_VERSION, ciphertext: encodeBase64(item.ciphertext), createdAt: now,
       };
-    });
+    }));
     let earlyDeliveryStarted = false;
 
     try {
