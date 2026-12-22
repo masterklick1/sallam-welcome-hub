@@ -525,13 +525,15 @@ export class E2EERelayService {
         senderProtocolDeviceId: true, protocolVersion: true, ciphertext: true, createdAt: true,
       },
     });
-    return envelopes.map((envelope) => ({ ...envelope, ciphertext: encodeBase64(envelope.ciphertext) }));
+    return envelopes
+      .filter((envelope): envelope is typeof envelope & { messageId: string } => envelope.messageId !== null)
+      .map((envelope) => ({ ...envelope, ciphertext: encodeBase64(envelope.ciphertext) }));
   }
 
   async listPendingEnvelopes(deviceId: string) {
     const now = this.now();
     const pending = await this.db.e2EEEnvelope.findMany({
-      where: { recipientDeviceId: deviceId, acknowledgedAt: null, expiresAt: { gt: now } },
+      where: { recipientDeviceId: deviceId, acknowledgedAt: null, expiresAt: { gt: now }, messageId: { not: null } },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       take: 100,
       select: {
@@ -545,7 +547,9 @@ export class E2EERelayService {
         data: { deliveredAt: now },
       });
     }
-    return pending.map((envelope) => ({ ...envelope, ciphertext: encodeBase64(envelope.ciphertext) }));
+    return pending
+      .filter((envelope): envelope is typeof envelope & { messageId: string } => envelope.messageId !== null)
+      .map((envelope) => ({ ...envelope, ciphertext: encodeBase64(envelope.ciphertext) }));
   }
 
   async acknowledgeEnvelopes(deviceId: string, value: unknown) {
