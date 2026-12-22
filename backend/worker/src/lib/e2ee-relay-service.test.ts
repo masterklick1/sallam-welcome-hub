@@ -380,6 +380,52 @@ describe("E2EERelayService encrypted envelopes", () => {
     expect(retract.mock.calls[0]![1]).toEqual(expect.arrayContaining([USER, PEER]));
   });
 
+  it("reuses deterministic message and envelope IDs after an early delivery was rolled back", async () => {
+    const findMany = vi.fn()
+      .mockResolvedValueOnce([{ id: PEER_DEVICE, userId: PEER }])
+      .mockResolvedValueOnce([
+        { id: DEVICE, userId: USER, e2eeKeyBundle: { id: "sender-key" } },
+        { id: PEER_DEVICE, userId: PEER, e2eeKeyBundle: { id: "peer-key" } },
+      ])
+      .mockResolvedValueOnce([{ id: PEER_DEVICE, userId: PEER }])
+      .mockResolvedValueOnce([
+        { id: DEVICE, userId: USER, e2eeKeyBundle: { id: "sender-key" } },
+        { id: PEER_DEVICE, userId: PEER, e2eeKeyBundle: { id: "peer-key" } },
+      ]);
+    const createMany = vi.fn()
+      .mockRejectedValueOnce(new Error("temporary database failure"))
+      .mockResolvedValueOnce({ count: 1 });
+    const messageFindUnique = vi.fn().mockResolvedValue(null);
+    const deliver = vi.fn().mockResolvedValue(undefined);
+    const retract = vi.fn().mockResolvedValue(undefined);
+    const service = new E2EERelayService({
+      conversation: { findFirst: vi.fn().mockResolvedValue({ type: "DIRECT", encryptionMode: "E2EE", disappearAfterSeconds: null, members: [{ userId: USER }, { userId: PEER }] }) },
+      device: { findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: 3 }), findMany },
+      userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        $queryRawUnsafe: vi.fn().mockResolvedValue([]),
+        message: { findUnique: messageFindUnique, create: vi.fn().mockResolvedValue({}) },
+        e2EEEnvelope: { findMany: vi.fn().mockResolvedValue([]), createMany },
+      })),
+    } as never);
+    const input = {
+      conversationId: CHAT, clientEnvelopeId: "message-client-stable-123", protocolVersion: 1,
+      envelopes: [{ recipientDeviceId: PEER_DEVICE, ciphertext: KEY }],
+    };
+
+    await expect(service.sendEnvelopes(USER, DEVICE, input, { deliver, retract }))
+      .rejects.toMatchObject({ status: 504, code: "PERSISTENCE_FAILED" });
+    const recovered = await service.sendEnvelopes(USER, DEVICE, input, { deliver, retract });
+
+    expect(recovered.inserted).toBe(1);
+    expect(deliver).toHaveBeenCalledTimes(2);
+    expect(deliver.mock.calls[1]![0][0]).toMatchObject({
+      id: deliver.mock.calls[0]![0][0].id,
+      messageId: deliver.mock.calls[0]![0][0].messageId,
+    });
+    expect(retract).toHaveBeenCalledOnce();
+  });
+
   it("rejects plaintext fields instead of silently storing them beside ciphertext", async () => {
     const service = new E2EERelayService({} as never);
     await expect(service.sendEnvelopes(USER, DEVICE, {
