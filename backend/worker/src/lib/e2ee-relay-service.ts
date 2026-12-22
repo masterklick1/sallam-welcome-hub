@@ -114,6 +114,10 @@ export class E2EERelayService {
         !Number.isSafeInteger(value.registrationId) || (value.registrationId as number) < 1 || (value.registrationId as number) > 16_383) {
       throw new ApiError(422, "VALIDATION_FAILED", "E2EE device registration is invalid.");
     }
+    if (!isRecord(value.publicBundle) || !Number.isSafeInteger(value.publicBundle.deviceId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Public key bundle device identifier is invalid.");
+    }
+    const publicBundle = parsePublicBundle(value.publicBundle, value.publicBundle.deviceId as number, value.registrationId as number);
     const device = await this.db.device.findFirst({
       where: { id: deviceId, userId },
       select: { protocolDeviceId: true },
@@ -122,7 +126,9 @@ export class E2EERelayService {
       throw new ApiError(409, "CONFLICT", "Request a server-assigned protocol device slot before registering keys.");
     }
     const protocolDeviceId = device.protocolDeviceId;
-    const publicBundle = parsePublicBundle(value.publicBundle, protocolDeviceId, value.registrationId as number);
+    if (publicBundle.deviceId !== protocolDeviceId) {
+      throw new ApiError(409, "CONFLICT", "The public bundle does not match this device's server-assigned protocol slot.");
+    }
     const oneTimePreKeys = parseOneTimePreKeys(value.oneTimePreKeys);
     const now = this.now();
 
