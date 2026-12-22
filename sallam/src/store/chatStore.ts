@@ -1317,12 +1317,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
         })
       }
       const nextMessages = Array.from(byId.values()).sort((a, b) => a.ts.getTime() - b.ts.getTime())
+      const previewMessage = byId.get(mapped.id) ?? mapped
       return {
         messages: { ...state.messages, [sallamMessage.conversationId]: nextMessages },
         // A reaction or edit on an older message must not replace the chat's last message.
         chats: sortChatsByPinnedAndTime(state.chats.map((chat) => chat.id === sallamMessage.conversationId
           && (!chat.lastMessageTs || mapped.ts.getTime() >= new Date(chat.lastMessageTs).getTime())
-          ? { ...chat, lastMessage: messageToPreview(mapped), lastMessageTs: mapped.ts }
+          ? { ...chat, lastMessage: messageToPreview(previewMessage), lastMessageTs: previewMessage.ts }
           : chat)),
       }
     })
