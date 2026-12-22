@@ -58,7 +58,7 @@ export interface SallamE2EERelayApi {
     conversationId: string,
     clientEnvelopeId: string,
     envelopes: Array<{ recipientDeviceId: string; ciphertext: string }>,
-  ): Promise<{ accepted: number; envelopeIds: string[] }>;
+  ): Promise<{ messageId: string; accepted: number; envelopeIds: string[] }>;
   listPendingEnvelopes(): Promise<RelayEnvelope[]>;
   listConversationEnvelopes(conversationId: string): Promise<RelayEnvelope[]>;
   acknowledgeEnvelopes(envelopeIds: string[]): Promise<{ acknowledged: number }>;
@@ -152,6 +152,7 @@ export class SallamE2EEClient {
   readonly protocol: ProtocolClient;
   private readonly api: SallamE2EERelayApi;
   private readonly decryptedMessages = new Map<string, string>();
+  private readonly decryptingMessages = new Map<string, Promise<string>>();
 
   private constructor(args: {
     userId: string;
@@ -343,16 +344,30 @@ export class SallamE2EEClient {
       await this.api.acknowledgeEnvelopes([envelope.id]);
       return cached;
     }
-    const serialized = new TextDecoder().decode(base64ToBytes(envelope.ciphertext));
-    const ciphertext = decodeWireValue(JSON.parse(serialized));
-    const address = ProtocolAddress.create(envelope.senderUserId, envelope.senderProtocolDeviceId);
-    const plaintext = await this.protocol.decryptMessage(
-      address,
-      ciphertext as Parameters<ProtocolClient["decryptMessage"]>[1],
-    );
-    this.decryptedMessages.set(envelope.messageId, plaintext);
-    await this.api.acknowledgeEnvelopes([envelope.id]);
-    return plaintext;
+    const inFlight = this.decryptingMessages.get(envelope.messageId);
+    if (inFlight) {
+      const plaintext = await inFlight;
+      await this.api.acknowledgeEnvelopes([envelope.id]);
+      return plaintext;
+    }
+    const decrypting = (async () => {
+      const serialized = new TextDecoder().decode(base64ToBytes(envelope.ciphertext));
+      const ciphertext = decodeWireValue(JSON.parse(serialized));
+      const address = ProtocolAddress.create(envelope.senderUserId, envelope.senderProtocolDeviceId);
+      return this.protocol.decryptMessage(
+        address,
+        ciphertext as Parameters<ProtocolClient["decryptMessage"]>[1],
+      );
+    })();
+    this.decryptingMessages.set(envelope.messageId, decrypting);
+    try {
+      const plaintext = await decrypting;
+      this.decryptedMessages.set(envelope.messageId, plaintext);
+      await this.api.acknowledgeEnvelopes([envelope.id]);
+      return plaintext;
+    } finally {
+      this.decryptingMessages.delete(envelope.messageId);
+    }
   }
 
   async loadConversationHistory(conversationId: string, knownMessageIds: ReadonlySet<string> = new Set()): Promise<Array<{ envelopeId: string; messageId: string; conversationId: string; senderUserId: string; createdAt: string; plaintext: string }>> {
