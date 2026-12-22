@@ -31,6 +31,8 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: e2ee-spike/package.json
+      - name: Update npm
+        run: npm install --global npm@11.6.2
       - name: Install
         run: npm install --no-audit --no-fund
       - name: Type-check
