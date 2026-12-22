@@ -180,7 +180,7 @@ describe("E2EERelayService conversation bundles", () => {
     };
     const service = new E2EERelayService(db as never);
 
-    const result = await service.getConversationBundles(USER, DEVICE, CHAT);
+    const result = await service.getConversationBundles(USER, DEVICE, CHAT, { claimPrekeys: true });
 
     expect(result.bundles).toHaveLength(1);
     expect(result.bundles[0]).toMatchObject({
