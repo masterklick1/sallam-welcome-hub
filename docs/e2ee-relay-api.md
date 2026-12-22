@@ -4,7 +4,13 @@ This is the authenticated server-side transport contract for the isolated E2EE c
 
 All routes below require the current SALLAM bearer access token. The server derives the user, session, and device IDs from that authenticated session; clients cannot choose a sender device.
 
-## 1. Register this device's public keys
+## 1. Obtain the server-assigned protocol device slot
+
+POST /api/v1/e2ee/devices/slot
+
+The server allocates and persists the numeric Signal-protocol device slot for the authenticated SALLAM device. It is stable for that device and unique within the account. Clients must never choose or guess this ID; the SDK needs it before creating the local protocol client.
+
+## 2. Register this device's public keys
 
 POST /api/v1/e2ee/devices/keys
 
@@ -12,7 +18,6 @@ POST /api/v1/e2ee/devices/keys
 {
   "protocolVersion": 1,
   "registrationId": 1234,
-  "protocolDeviceId": 2,
   "publicBundle": {
     "deviceId": 2,
     "registrationId": 1234,
@@ -26,9 +31,9 @@ POST /api/v1/e2ee/devices/keys
 }
 ```
 
-The numeric protocol device ID must be stable for this installation and unique within the SALLAM account; the server checks that it matches the ID inside the public bundle. Only public material is accepted. Fields containing private keys, secrets, seeds, or refresh tokens are rejected. Up to 100 one-time prekeys can be uploaded per request, with at most 2,000 unused keys retained per device. Duplicate device/key IDs are ignored, so clients should use monotonically increasing key IDs.
+The server checks that the SDK's deviceId inside the public bundle matches the slot assigned to the authenticated device. Only public material is accepted. Fields containing private keys, secrets, seeds, or refresh tokens are rejected. Up to 100 one-time prekeys can be uploaded per request, with at most 2,000 unused keys retained per device. Duplicate device/key IDs are ignored, so clients should use monotonically increasing key IDs.
 
-## 2. Get active conversation device bundles
+## 3. Get active conversation device bundles
 
 POST /api/v1/e2ee/conversations/{conversationId}/bundles
 
@@ -36,7 +41,7 @@ Returns key bundles only for active devices whose users are current members of t
 
 Each available one-time prekey is claimed with a conditional database update. A successful claim is never returned to another requester. If a device has no remaining one-time prekey, oneTimePreKey is null.
 
-## 3. Submit encrypted envelopes
+## 4. Submit encrypted envelopes
 
 POST /api/v1/e2ee/conversations/{conversationId}/envelopes
 
@@ -57,7 +62,7 @@ The sender supplies one ciphertext for each active recipient device, including t
 
 Envelopes are idempotent per sender device, conversation, client envelope ID, and recipient device. They are retained for at most 30 days.
 
-## 4. Offline delivery and acknowledgement
+## 5. Offline delivery and acknowledgement
 
 - GET /api/v1/e2ee/envelopes/pending — returns up to 100 unacknowledged envelopes for the authenticated device.
 - POST /api/v1/e2ee/envelopes/ack with {"envelopeIds":["..."]} — acknowledges only IDs addressed to the authenticated device.
