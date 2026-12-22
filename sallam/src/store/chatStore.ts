@@ -77,7 +77,11 @@ function writeSallamMessagesCache(userId: string, conversationId: string, messag
   try {
     const parsed = JSON.parse(localStorage.getItem(SALLAM_MESSAGES_CACHE_KEY) || '{}') as Record<string, Record<string, Message[]>>
     const userCache = parsed[userId] || {}
-    userCache[conversationId] = messages.slice(-50)
+    // Never place decrypted E2EE plaintext in localStorage. It is cached separately
+    // in IndexedDB under a non-extractable device-local AES-GCM key.
+    userCache[conversationId] = messages.slice(-50).map((message) =>
+      message.isEncrypted ? { ...message, text: t('msg.encrypted') } : message,
+    )
     const conversations = Object.keys(userCache)
     while (conversations.length > 20) delete userCache[conversations.shift()!]
     parsed[userId] = userCache
