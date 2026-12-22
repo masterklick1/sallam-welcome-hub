@@ -20,7 +20,7 @@ export type E2EEPreparedEnvelope = {
 export type E2EEEarlyDeliveryHooks = {
   deliver: (envelopes: E2EEPreparedEnvelope[]) => Promise<void>;
   retract: (messageId: string, userIds: string[]) => Promise<void>;
-  schedulePersistence?: (task: Promise<{ inserted: number }>) => void;
+  schedulePersistence?: (task: Promise<{ inserted: number }>, messageId: string) => void;
 };
 
 const isRecord = (value: unknown): value is JsonRecord =>
@@ -710,7 +710,7 @@ export class E2EERelayService {
     };
 
     const task = persist();
-    if (hooks.schedulePersistence) hooks.schedulePersistence(task);
+    if (hooks.schedulePersistence) hooks.schedulePersistence(task, messageId);
     else await task;
     return { messageId, accepted: prepared.length, inserted: prepared.length, envelopes: prepared };
   }
