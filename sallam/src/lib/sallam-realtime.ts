@@ -2,6 +2,7 @@ import { API_BASE, markSallamConversationRead, readSallamSession, requestSallamR
 import type { SallamMessage, TranslationLanguage } from '@/lib/sallam-api'
 import { useChatStore } from '@/store/chatStore'
 import { mapSallamMessageToMessage } from '@/lib/sallam-chat-adapter'
+import { getSallamE2EEClient } from '@/lib/e2ee'
 
 type ReceiptUpdate = {
   messageId: string
@@ -16,6 +17,8 @@ type RealtimeFrame =
   | { event: 'message_failed'; conversationId: string; messageId: string }
   | { event: 'typing'; conversationId: string; userId: string; typing: boolean }
   | { event: 'presence'; userId: string; online: boolean; lastSeenAt: string | null; presenceHidden?: boolean }
+  | { event: 'conversation_updated'; conversationId: string; encryptionMode?: 'PLAINTEXT' | 'E2EE'; disappearAfterSeconds?: number | null }
+  | { event: 'e2ee_envelope'; id: string; messageId: string; conversationId: string; senderUserId: string; senderDeviceId: string; senderProtocolDeviceId: number; protocolVersion: number; ciphertext: string; createdAt: string; targetDeviceId?: string }
 
 let socket: WebSocket | null = null
 let reconnectTimer: number | null = null
@@ -261,6 +264,37 @@ async function connect(currentGeneration: number): Promise<void> {
       }
       if (frame.event === 'presence') {
         if (typeof frame.userId === 'string') applyPresence(frame.userId, frame.online === true, frame.lastSeenAt ?? null, false, frame.presenceHidden)
+        return
+      }
+      if (frame.event === 'conversation_updated') {
+        if (frame.encryptionMode === 'E2EE' && typeof frame.conversationId === 'string') {
+          useChatStore.setState((current) => ({
+            chats: current.chats.map((chat) => chat.id === frame.conversationId
+              ? { ...chat, encryptionMode: 'E2EE' }
+              : chat),
+          }))
+          if (useChatStore.getState().activeChatId === frame.conversationId) {
+            void useChatStore.getState().loadSallamMessages(frame.conversationId)
+          }
+        }
+        return
+      }
+      if (frame.event === 'e2ee_envelope') {
+        if (!frame.messageId || !frame.conversationId || !frame.ciphertext || !Number.isInteger(frame.senderProtocolDeviceId)) return
+        void getSallamE2EEClient()
+          .then((client) => client.decryptEnvelope(frame))
+          .then((plaintext) => {
+            useChatStore.getState().applyDecryptedSallamE2EEMessage({
+              conversationId: frame.conversationId,
+              messageId: frame.messageId,
+              senderUserId: frame.senderUserId,
+              createdAt: frame.createdAt,
+              plaintext,
+            })
+          })
+          .catch((error) => {
+            console.warn('SALLAM encrypted message could not be decrypted yet:', error)
+          })
         return
       }
       if (frame.event === 'message_created' || frame.event === 'message_updated') {
