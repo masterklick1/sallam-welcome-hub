@@ -84,6 +84,7 @@ export class E2EERelayService {
     const oneTimePreKeys = parseOneTimePreKeys(value.oneTimePreKeys);
     const now = this.now();
 
+    let insertedPrekeys = 0;
     await this.db.$transaction(async (tx) => {
       await tx.deviceKeyBundle.upsert({
         where: { deviceId },
@@ -103,15 +104,16 @@ export class E2EERelayService {
         },
       });
       if (oneTimePreKeys.length) {
-        await tx.deviceOneTimePreKey.createMany({
+        const inserted = await tx.deviceOneTimePreKey.createMany({
           data: oneTimePreKeys.map((key) => ({ deviceId, keyId: key.keyId, publicKey: key.publicKey, createdAt: now })),
           skipDuplicates: true,
         });
+        insertedPrekeys = inserted.count;
       }
     });
 
     const availablePrekeys = await this.db.deviceOneTimePreKey.count({ where: { deviceId, consumedAt: null } });
-    return { registered: true, protocolVersion: PROTOCOL_VERSION, uploadedPrekeys: oneTimePreKeys.length, availablePrekeys };
+    return { registered: true, protocolVersion: PROTOCOL_VERSION, uploadedPrekeys: insertedPrekeys, availablePrekeys };
   }
 
   private async consumeOneTimePreKey(deviceId: string): Promise<{ keyId: number; publicKey: string } | null> {
