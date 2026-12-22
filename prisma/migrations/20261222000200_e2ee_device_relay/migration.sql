@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS "E2EEEnvelope" (
   "conversationId" UUID NOT NULL,
   "senderUserId" UUID NOT NULL,
   "senderDeviceId" UUID NOT NULL,
+  "senderProtocolDeviceId" INTEGER NOT NULL,
   "recipientUserId" UUID NOT NULL,
   "recipientDeviceId" UUID NOT NULL,
   "protocolVersion" INTEGER NOT NULL,
