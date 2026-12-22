@@ -139,6 +139,17 @@ describe("E2EERelayService encrypted envelopes", () => {
     expect(result.envelopes[0]?.ciphertext).toBe(KEY);
   });
 
+  it("rejects plaintext fields instead of silently storing them beside ciphertext", async () => {
+    const service = new E2EERelayService({} as never);
+    await expect(service.sendEnvelopes(USER, DEVICE, {
+      conversationId: CHAT,
+      clientEnvelopeId: "message-client-123",
+      protocolVersion: 1,
+      text: "this must never reach the relay",
+      envelopes: [{ recipientDeviceId: PEER_DEVICE, ciphertext: KEY }],
+    })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+  });
+
   it("rejects a recipient device that is not an active conversation member", async () => {
     const service = new E2EERelayService({
       conversation: { findFirst: vi.fn().mockResolvedValue({ type: "DIRECT", members: [{ userId: USER }, { userId: PEER }] }) },
