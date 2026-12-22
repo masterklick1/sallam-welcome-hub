@@ -535,6 +535,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
         conversationId: envelope.conversationId,
         senderUserId: envelope.senderUserId,
         senderDeviceId: envelope.senderDeviceId,
+        senderProtocolDeviceId: envelope.senderProtocolDeviceId,
         targetDeviceId: envelope.recipientDeviceId,
         protocolVersion: envelope.protocolVersion,
         ciphertext: envelope.ciphertext,
