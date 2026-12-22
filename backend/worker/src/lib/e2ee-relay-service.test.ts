@@ -462,19 +462,25 @@ describe("E2EERelayService encryption controls", () => {
   });
 
   it("only lets an active conversation member decline an E2EE request", async () => {
-    const memberFindFirst = vi.fn().mockResolvedValue({ id: "membership" });
+    const lock = vi.fn().mockResolvedValue([]);
+    const conversationFindFirst = vi.fn().mockResolvedValue({ encryptionMode: "PLAINTEXT" });
     const memberUpdate = vi.fn().mockResolvedValue({ count: 1 });
     const service = new E2EERelayService({
-      conversationMember: { findFirst: memberFindFirst, updateMany: memberUpdate },
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        $queryRawUnsafe: lock,
+        conversation: { findFirst: conversationFindFirst },
+        conversationMember: { updateMany: memberUpdate },
+      })),
     } as never);
 
     await expect(service.declineConversationE2EE(PEER, CHAT)).resolves.toEqual({
       success: true,
       conversationId: CHAT,
     });
-    expect(memberFindFirst).toHaveBeenCalledWith({
-      where: { conversationId: CHAT, userId: PEER, leftAt: null },
-      select: { id: true },
+    expect(lock).toHaveBeenCalledOnce();
+    expect(conversationFindFirst).toHaveBeenCalledWith({
+      where: { id: CHAT, members: { some: { userId: PEER, leftAt: null } } },
+      select: { encryptionMode: true },
     });
     expect(memberUpdate).toHaveBeenCalledWith({
       where: { conversationId: CHAT, userId: PEER, leftAt: null },
