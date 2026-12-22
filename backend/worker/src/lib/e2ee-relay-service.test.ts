@@ -1,0 +1,178 @@
+import { describe, expect, it, vi } from "vitest";
+import { E2EERelayService } from "./e2ee-relay-service";
+
+const USER = "00000000-0000-4000-8000-0000000000a1";
+const PEER = "00000000-0000-4000-8000-0000000000b1";
+const DEVICE = "00000000-0000-4000-8000-0000000000a2";
+const PEER_DEVICE = "00000000-0000-4000-8000-0000000000b2";
+const CHAT = "00000000-0000-4000-8000-0000000000c1";
+const KEY = btoa(String.fromCharCode(...new Uint8Array(32).map((_, index) => index + 1)));
+const PUBLIC_BUNDLE = {
+  identity: { publicKey: KEY },
+  ecSignedPreKey: { keyId: 7, publicKey: KEY, signature: KEY },
+  kemLastResortPreKey: { keyId: 8, publicKey: KEY },
+};
+
+describe("E2EERelayService device key registration", () => {
+  it("stores only a validated public bundle and uploads one-time prekeys", async () => {
+    const upsert = vi.fn().mockResolvedValue({});
+    const createMany = vi.fn().mockResolvedValue({ count: 2 });
+    const count = vi.fn().mockResolvedValue(2);
+    const db = {
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        deviceKeyBundle: { upsert },
+        deviceOneTimePreKey: { createMany },
+      })),
+      deviceOneTimePreKey: { count },
+    };
+    const service = new E2EERelayService(db as never);
+
+    const result = await service.registerDeviceKeys(USER, DEVICE, {
+      protocolVersion: 1,
+      registrationId: 123,
+      publicBundle: PUBLIC_BUNDLE,
+      oneTimePreKeys: [{ keyId: 1, publicKey: KEY }, { keyId: 2, publicKey: KEY }],
+    });
+
+    expect(result).toMatchObject({ registered: true, protocolVersion: 1, uploadedPrekeys: 2, availablePrekeys: 2 });
+    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { deviceId: DEVICE },
+      create: expect.objectContaining({ userId: USER, deviceId: DEVICE, publicBundle: PUBLIC_BUNDLE }),
+    }));
+    expect(createMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.arrayContaining([expect.objectContaining({ deviceId: DEVICE, keyId: 1 })]),
+      skipDuplicates: true,
+    }));
+  });
+
+  it("rejects private key material and duplicate prekey identifiers", async () => {
+    const service = new E2EERelayService({} as never);
+    await expect(service.registerDeviceKeys(USER, DEVICE, {
+      protocolVersion: 1,
+      registrationId: 123,
+      publicBundle: { ...PUBLIC_BUNDLE, privateKey: KEY },
+    })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+
+    await expect(service.registerDeviceKeys(USER, DEVICE, {
+      protocolVersion: 1,
+      registrationId: 123,
+      publicBundle: PUBLIC_BUNDLE,
+      oneTimePreKeys: [{ keyId: 1, publicKey: KEY }, { keyId: 1, publicKey: KEY }],
+    })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+  });
+});
+
+describe("E2EERelayService conversation bundles", () => {
+  it("atomically claims a one-time prekey and returns only active conversation devices", async () => {
+    const findFirst = vi.fn().mockResolvedValue({
+      type: "DIRECT",
+      members: [{ userId: USER }, { userId: PEER }],
+    });
+    const deviceFindMany = vi.fn().mockResolvedValue([{ id: PEER_DEVICE, userId: PEER }]);
+    const bundleFindMany = vi.fn().mockResolvedValue([{
+      deviceId: PEER_DEVICE, userId: PEER, registrationId: 321, publicBundle: PUBLIC_BUNDLE,
+    }]);
+    const prekeyFindFirst = vi.fn().mockResolvedValue({ id: "prekey-row", keyId: 44, publicKey: new Uint8Array(32).fill(9) });
+    const prekeyUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const db = {
+      conversation: { findFirst },
+      device: { findMany: deviceFindMany },
+      deviceKeyBundle: { findMany: bundleFindMany },
+      deviceOneTimePreKey: { findFirst: prekeyFindFirst, updateMany: prekeyUpdateMany },
+      userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
+    };
+    const service = new E2EERelayService(db as never);
+
+    const result = await service.getConversationBundles(USER, DEVICE, CHAT);
+
+    expect(result.bundles).toHaveLength(1);
+    expect(result.bundles[0]).toMatchObject({
+      userId: PEER, deviceId: PEER_DEVICE, protocolVersion: 1, registrationId: 321,
+      oneTimePreKey: { keyId: 44, publicKey: btoa(String.fromCharCode(...new Uint8Array(32).fill(9))) },
+    });
+    expect(prekeyUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "prekey-row", deviceId: PEER_DEVICE, consumedAt: null },
+    }));
+  });
+
+  it("does not return bundles for a conversation the caller cannot access", async () => {
+    const service = new E2EERelayService({
+      conversation: { findFirst: vi.fn().mockResolvedValue(null) },
+    } as never);
+    await expect(service.getConversationBundles(USER, DEVICE, CHAT)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe("E2EERelayService encrypted envelopes", () => {
+  it("stores opaque ciphertext only for active devices in the same conversation", async () => {
+    const findMany = vi.fn().mockResolvedValue([{ id: PEER_DEVICE, userId: PEER }]);
+    const createMany = vi.fn().mockResolvedValue({ count: 1 });
+    const envelopeFindMany = vi.fn().mockResolvedValue([{
+      id: "00000000-0000-4000-8000-0000000000e1",
+      conversationId: CHAT, senderUserId: USER, senderDeviceId: DEVICE,
+      recipientUserId: PEER, recipientDeviceId: PEER_DEVICE, protocolVersion: 1,
+      ciphertext: new Uint8Array(32).fill(4), createdAt: new Date("2026-12-22T08:00:00.000Z"),
+    }]);
+    const db = {
+      conversation: { findFirst: vi.fn().mockResolvedValue({ type: "DIRECT", members: [{ userId: USER }, { userId: PEER }] }) },
+      device: { findMany },
+      userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
+      e2EEEnvelope: { createMany, findMany: envelopeFindMany },
+    };
+    const service = new E2EERelayService(db as never);
+
+    const result = await service.sendEnvelopes(USER, DEVICE, {
+      conversationId: CHAT,
+      clientEnvelopeId: "message-client-123",
+      protocolVersion: 1,
+      envelopes: [{ recipientDeviceId: PEER_DEVICE, ciphertext: KEY }],
+    });
+
+    expect(result).toMatchObject({ accepted: 1, inserted: 1 });
+    expect(createMany).toHaveBeenCalledWith(expect.objectContaining({
+      skipDuplicates: true,
+      data: [expect.objectContaining({
+        senderUserId: USER, senderDeviceId: DEVICE, recipientUserId: PEER,
+        recipientDeviceId: PEER_DEVICE, ciphertext: expect.any(Uint8Array),
+      })],
+    }));
+    expect(result.envelopes[0]?.ciphertext).toBe(KEY);
+  });
+
+  it("rejects a recipient device that is not an active conversation member", async () => {
+    const service = new E2EERelayService({
+      conversation: { findFirst: vi.fn().mockResolvedValue({ type: "DIRECT", members: [{ userId: USER }, { userId: PEER }] }) },
+      device: { findMany: vi.fn().mockResolvedValue([]) },
+    } as never);
+    await expect(service.sendEnvelopes(USER, DEVICE, {
+      conversationId: CHAT,
+      clientEnvelopeId: "message-client-123",
+      protocolVersion: 1,
+      envelopes: [{ recipientDeviceId: PEER_DEVICE, ciphertext: KEY }],
+    })).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("scopes pending delivery and acknowledgements to the authenticated device", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const findMany = vi.fn().mockResolvedValue([{
+      id: "00000000-0000-4000-8000-0000000000e1",
+      conversationId: CHAT, senderUserId: USER, senderDeviceId: DEVICE,
+      protocolVersion: 1, ciphertext: new Uint8Array(32).fill(4), createdAt: new Date(),
+    }]);
+    const db = { e2EEEnvelope: { findMany, updateMany } };
+    const service = new E2EERelayService(db as never);
+
+    const pending = await service.listPendingEnvelopes(PEER_DEVICE);
+    const ack = await service.acknowledgeEnvelopes(PEER_DEVICE, { envelopeIds: ["00000000-0000-4000-8000-0000000000e1"] });
+
+    expect(pending).toHaveLength(1);
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { recipientDeviceId: PEER_DEVICE, acknowledgedAt: null, expiresAt: { gt: expect.any(Date) } },
+      take: 100,
+    }));
+    expect(updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { id: { in: ["00000000-0000-4000-8000-0000000000e1"] }, recipientDeviceId: PEER_DEVICE, acknowledgedAt: null },
+    }));
+    expect(ack).toEqual({ acknowledged: 1 });
+  });
+});
