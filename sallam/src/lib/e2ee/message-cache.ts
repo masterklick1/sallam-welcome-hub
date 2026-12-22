@@ -127,7 +127,7 @@ export async function readSallamE2EEMessageCache(
       try {
         const aad = new TextEncoder().encode(`${conversationKey}:${record.messageId}`)
         const plaintext = await crypto.subtle.decrypt(
-          { name: 'AES-GCM', iv: record.iv, additionalData: aad },
+          { name: 'AES-GCM', iv: record.iv as BufferSource, additionalData: aad },
           key,
           record.ciphertext,
         )
