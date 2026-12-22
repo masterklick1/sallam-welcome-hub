@@ -100,18 +100,68 @@ export class E2EERelayService {
       // Serialize slot allocation for this account so concurrent first-time
       // device registrations cannot receive the same numeric protocol ID.
       await tx.$queryRawUnsafe('SELECT "id" FROM "User" WHERE "id" = $1::uuid FOR UPDATE', userId);
+      const now = this.now();
+
+      // Expired/revoked devices must not reserve scarce Signal protocol slots.
+      // Invalidate their server-side bundles before those slots can be reused.
+      const inactiveDevices = await tx.device.findMany({
+        where: {
+          userId,
+          protocolDeviceId: { not: null },
+          sessions: { none: { revokedAt: null, expiresAt: { gt: now } } },
+        },
+        select: { id: true },
+      });
+      const inactiveDeviceIds = inactiveDevices.map((item) => item.id);
+      if (inactiveDeviceIds.length) {
+        await tx.device.updateMany({
+          where: { userId, id: { in: inactiveDeviceIds } },
+          data: { protocolDeviceId: null },
+        });
+        await tx.deviceKeyBundle.deleteMany({ where: { deviceId: { in: inactiveDeviceIds } } });
+        await tx.deviceOneTimePreKey.deleteMany({ where: { deviceId: { in: inactiveDeviceIds } } });
+      }
+
       const device = await tx.device.findFirst({
         where: { id: deviceId, userId },
         select: { protocolDeviceId: true },
       });
       if (!device) throw new ApiError(404, "NOT_FOUND", "Device was not found.");
-      if (device.protocolDeviceId !== null) return { protocolDeviceId: device.protocolDeviceId };
 
-      const maximum = await tx.device.aggregate({
-        where: { userId },
-        _max: { protocolDeviceId: true },
+      const otherActiveDevices = await tx.device.findMany({
+        where: {
+          userId,
+          id: { not: deviceId },
+          sessions: { some: { revokedAt: null, expiresAt: { gt: now } } },
+        },
+        select: { protocolDeviceId: true },
       });
-      const protocolDeviceId = (maximum._max.protocolDeviceId ?? 0) + 1;
+      const occupiedSlots = new Set(
+        otherActiveDevices
+          .map((item) => item.protocolDeviceId)
+          .filter((slot): slot is number => slot !== null),
+      );
+
+      if (device.protocolDeviceId !== null) {
+        if (device.protocolDeviceId !== 1 && !occupiedSlots.has(1)) {
+          const promoted = await tx.device.updateMany({
+            where: { id: deviceId, userId, protocolDeviceId: device.protocolDeviceId },
+            data: { protocolDeviceId: 1 },
+          });
+          if (promoted.count !== 1) {
+            throw new ApiError(409, "CONFLICT", "Could not promote this device to the primary E2EE slot.");
+          }
+          // The old bundle advertises the previous protocol device ID. Force
+          // this active device to publish a fresh bundle for slot 1.
+          await tx.deviceKeyBundle.deleteMany({ where: { deviceId } });
+          await tx.deviceOneTimePreKey.deleteMany({ where: { deviceId } });
+          return { protocolDeviceId: 1 };
+        }
+        return { protocolDeviceId: device.protocolDeviceId };
+      }
+
+      let protocolDeviceId = 1;
+      while (occupiedSlots.has(protocolDeviceId)) protocolDeviceId += 1;
       if (protocolDeviceId > MAX_PROTOCOL_DEVICES) {
         throw new ApiError(409, "CONFLICT", "This account already has the maximum of five E2EE devices.");
       }
