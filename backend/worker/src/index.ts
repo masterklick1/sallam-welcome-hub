@@ -540,7 +540,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
   try {
     const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
     const fastEnvelopeSend = request.method === "POST" &&
-      /^\\/api\\/v1\\/e2ee\\/conversations\\/[0-9a-f-]{36}\\/envelopes$/i.test(path);
+      /^\/api\/v1\/e2ee\/conversations\/[0-9a-f-]{36}\/envelopes$/i.test(path);
     const session = fastEnvelopeSend
       ? { ...(await auth.authenticateToken(request.headers.get("authorization"))), deviceId: "" }
       : await auth.authenticate(request.headers.get("authorization"));
