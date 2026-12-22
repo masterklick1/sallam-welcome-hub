@@ -616,7 +616,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
       return json({ success: true, data: await service.getConversationBundles(session.userId, session.deviceId, bundlesMatch[1]!, await readJsonBody(request)), error: null });
     }
 
-    const envelopesMatch = path.match(/^\\/api\\/v1\\/e2ee\\/conversations\\/([0-9a-f-]{36})\\/envelopes$/i);
+    const envelopesMatch = path.match(/^\/api\/v1\/e2ee\/conversations\/([0-9a-f-]{36})\/envelopes$/i);
     if (envelopesMatch && request.method === "POST") {
       const body = await readJsonBody(request, 1_500_000);
       const input = typeof body === "object" && body !== null && !Array.isArray(body)
