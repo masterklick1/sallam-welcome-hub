@@ -567,6 +567,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
       }
       const notify = Promise.all(result.envelopes.map((envelope) => callGateway(env, envelope.recipientUserId, "/broadcast", {
         event: "e2ee_envelope",
+        id: envelope.id,
         envelopeId: envelope.id,
         conversationId: envelope.conversationId,
         senderUserId: envelope.senderUserId,
@@ -581,7 +582,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
       if (ctx) ctx.waitUntil(notify); else await notify;
       return json({
         success: true,
-        data: { accepted: result.accepted, inserted: result.inserted, envelopeIds: result.envelopes.map((item) => item.id) },
+        data: { messageId: result.messageId, accepted: result.accepted, inserted: result.inserted, envelopeIds: result.envelopes.map((item) => item.id) },
         error: null,
       }, 202);
     }
