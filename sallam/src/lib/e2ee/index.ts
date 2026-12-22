@@ -33,7 +33,7 @@ async function acquireProtocolTabLock(userId: string): Promise<void> {
       resolveAcquired()
       await hold
     },
-  ).catch((error) => {
+  ).then(() => undefined).catch((error) => {
     rejectAcquired(error instanceof Error ? error : new Error('Could not acquire the SALLAM encryption tab lock.'))
   })
   protocolLockTask = task
