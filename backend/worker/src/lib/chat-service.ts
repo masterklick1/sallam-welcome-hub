@@ -578,23 +578,41 @@ export class ChatService {
         // authenticated session lookup, and the reply target was validated
         // above. Build this new-message payload from those snapshots instead
         // of making Prisma issue separate relation SELECTs after the INSERT.
-        const fullMessage = await tx.message.create({
-          data: createData,
-          include: {
-            sender: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } },
-            replyTo: { select: {
-              id: true, conversationId: true, senderId: true, kind: true, text: true, deletedAt: true,
-              sender: { select: { id: true, username: true, displayName: true } },
-            } },
-            attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
-            receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
-          },
-        }) as unknown as {
-          createdAt: Date;
-          replyTo: { conversationId: string } | null;
-          attachments: Array<{ sizeBytes: bigint | number; [key: string]: unknown }>;
-          [key: string]: unknown;
-        };
+        const fullMessage = (realtimeContext?.sender
+          ? {
+              ...await tx.message.create({
+                data: createData,
+                select: {
+                  id: true, conversationId: true, senderId: true, clientMessageId: true, replyToId: true,
+                  kind: true, text: true, ciphertext: true, encryptionVersion: true, originalText: true,
+                  translatedFrom: true, translatedTo: true, editedAt: true, deletedAt: true,
+                  createdAt: true, updatedAt: true, expiresAt: true,
+                },
+              }),
+              sender: realtimeContext.sender,
+              replyTo: replySnapshot,
+              attachments: [],
+              receipts: recipientIds.map((userId) => ({
+                userId, status: "SENT" as const, deliveredAt: null, readAt: null,
+              })),
+            }
+          : await tx.message.create({
+              data: createData,
+              include: {
+                sender: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } },
+                replyTo: { select: {
+                  id: true, conversationId: true, senderId: true, kind: true, text: true, deletedAt: true,
+                  sender: { select: { id: true, username: true, displayName: true } },
+                } },
+                attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
+                receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
+              },
+            })) as unknown as {
+              createdAt: Date;
+              replyTo: { conversationId: string } | null;
+              attachments: Array<{ sizeBytes: bigint | number; [key: string]: unknown }>;
+              [key: string]: unknown;
+            };
         timing.transactionMessageCreateMs = Math.round((performance.now() - messageCreateStartedAt) * 10) / 10;
         const conversationUpdateStartedAt = performance.now();
         await tx.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: fullMessage.createdAt } });
