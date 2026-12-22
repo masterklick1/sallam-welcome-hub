@@ -566,6 +566,7 @@ export class E2EERelayService {
       };
     }));
     let earlyDeliveryStarted = false;
+    let earlyDeliveryFailure: "gateway" | "persistence" = "persistence";
 
     try {
       const result = await this.db.$transaction(async (tx) => {
@@ -635,7 +636,10 @@ export class E2EERelayService {
           ]);
           // Wait for both sides to settle before retracting; otherwise a late
           // gateway completion could arrive after the compensating failure event.
-          if (deliveryResult.status === "rejected") throw deliveryResult.reason;
+          if (deliveryResult.status === "rejected") {
+            earlyDeliveryFailure = "gateway";
+            throw deliveryResult.reason;
+          }
           if (insertResult.status === "rejected") throw insertResult.reason;
           inserted = insertResult.value;
         } else {
@@ -657,6 +661,9 @@ export class E2EERelayService {
           await hooks?.retract(messageId, [...new Set([userId, ...prepared.map((item) => item.recipientUserId)])]);
         } catch (retractError) {
           console.error("[SALLAM_E2EE] failed to retract an envelope after persistence failure", String(retractError));
+        }
+        if (earlyDeliveryFailure === "gateway") {
+          throw new ApiError(502, "REALTIME_DELIVERY_FAILED", "Encrypted message delivery could not be confirmed by the realtime gateway. Retry with the same client message identifier.");
         }
         throw new ApiError(504, "PERSISTENCE_FAILED", "Encrypted message delivery was rolled back because persistence failed. Retry with the same client message identifier.");
       }
