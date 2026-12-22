@@ -328,6 +328,7 @@ describe("E2EERelayService encrypted envelopes", () => {
         findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: 3 }),
         findMany: vi.fn().mockResolvedValue([]),
       },
+      userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
     } as never);
     await expect(service.sendEnvelopes(USER, DEVICE, {
       conversationId: CHAT,
