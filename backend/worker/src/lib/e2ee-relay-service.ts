@@ -207,7 +207,7 @@ export class E2EERelayService {
       seen.add(item.recipientDeviceId);
       parsed.push({
         recipientDeviceId: item.recipientDeviceId,
-        ciphertext: decodeBase64(item.ciphertext, 16, 65_536, "Encrypted envelope"),
+        ciphertext: decodeBase64(item.ciphertext, 16, 16_384, "Encrypted envelope"),
       });
     }
     if (seen.has(senderDeviceId)) throw new ApiError(422, "VALIDATION_FAILED", "A device cannot send an envelope to itself.");
