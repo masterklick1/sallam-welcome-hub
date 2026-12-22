@@ -591,18 +591,9 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
         ? { ...(body as Record<string, unknown>), conversationId: envelopesMatch[1] }
         : body;
       const result = await service.sendEnvelopes(session.userId, session.deviceId, input);
-      if (result.inserted > 0) {
-        const message = await prisma.message.findUnique({
-          where: { id: result.messageId },
-          include: {
-            sender: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } },
-            replyTo: { select: { id: true, conversationId: true, senderId: true, kind: true, text: true, deletedAt: true, sender: { select: { id: true, username: true, displayName: true } } } },
-            attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
-            receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
-          },
-        });
-        if (message) ctx?.waitUntil(publishCreatedMessage(env, session.userId, envelopesMatch[1]!, message));
-      }
+      // Encrypted messages are delivered by the per-device envelope events below.
+      // Do not fetch the just-created plaintext-free Message row and publish a second
+      // generic message_created event; it adds a serial DB round-trip and duplicates delivery.
       const notify = Promise.all(result.envelopes.map((envelope) => callGateway(env, envelope.recipientUserId, "/broadcast", {
         event: "e2ee_envelope",
         id: envelope.id,
