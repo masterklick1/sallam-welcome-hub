@@ -113,7 +113,9 @@ describe("E2EERelayService device key registration", () => {
   });
 
   it("rejects private key material and duplicate prekey identifiers", async () => {
-    const service = new E2EERelayService({} as never);
+    const service = new E2EERelayService({
+      device: { findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: 55 }) },
+    } as never);
     await expect(service.registerDeviceKeys(USER, DEVICE, {
       protocolVersion: 1,
       registrationId: 123,
