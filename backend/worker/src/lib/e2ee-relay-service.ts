@@ -473,7 +473,7 @@ export class E2EERelayService {
    * block state and complete active device set. Realtime relay is awaited
    * before persistence is scheduled in the Worker background context.
    */
-  async sendEnvelopesRelayFirst(userId: string, senderDeviceId: string, value: unknown, hooks: E2EEEarlyDeliveryHooks) {
+  async sendEnvelopesRelayFirst(userId: string, sessionId: string, value: unknown, hooks: E2EEEarlyDeliveryHooks) {
     if (!isRecord(value) || Object.keys(value).some((key) => !["conversationId", "clientEnvelopeId", "protocolVersion", "envelopes"].includes(key)) ||
         !UUID.test(String(value.conversationId ?? "")) ||
         !ID_PATTERN.test(String(value.clientEnvelopeId ?? "")) || value.protocolVersion !== PROTOCOL_VERSION ||
@@ -495,11 +495,12 @@ export class E2EERelayService {
         ciphertext: decodeBase64(item.ciphertext, 16, 16_384, "Encrypted envelope"),
       });
     }
-    if (seen.has(senderDeviceId)) throw new ApiError(422, "VALIDATION_FAILED", "A device cannot send an envelope to itself.");
 
     type PreflightRow = {
-      conversation_id: string;
-      conversation_type: string;
+      conversation_id: string | null;
+      conversation_type: string | null;
+      sender_device_id: string | null;
+      sender_is_member: boolean;
       encryption_mode: string;
       disappear_after_seconds: number | null;
       sender_protocol_device_id: number | null;
@@ -519,6 +520,7 @@ export class E2EERelayService {
       WITH access AS (
         SELECT c."id"::text AS conversation_id, c."type"::text AS conversation_type,
           c."encryptionMode"::text AS encryption_mode, c."disappearAfterSeconds" AS disappear_after_seconds,
+          sender."id"::text AS sender_device_id, sender_member."id" IS NOT NULL AS sender_is_member,
           sender."protocolDeviceId" AS sender_protocol_device_id,
           EXISTS (
             SELECT 1 FROM "ConversationMember" peer
@@ -539,17 +541,20 @@ export class E2EERelayService {
               'created_at', e."createdAt"::text
             ))
             FROM "E2EEEnvelope" e
-            WHERE e."messageId" = existing."id" AND e."senderDeviceId" = $2::uuid
+            WHERE e."messageId" = existing."id" AND e."senderDeviceId" = sender."id"
               AND e."conversationId" = c."id" AND e."clientEnvelopeId" = $4
               AND e."expiresAt" > $5
           ), '[]'::jsonb) AS existing_envelopes
-        FROM "Conversation" c
-        JOIN "ConversationMember" sender_member ON sender_member."conversationId" = c."id"
+        FROM "Session" auth_session
+        JOIN "User" account ON account."id" = auth_session."userId" AND account."isActive" = TRUE
+        LEFT JOIN "Conversation" c ON c."id" = $3::uuid
+        LEFT JOIN "ConversationMember" sender_member ON sender_member."conversationId" = c."id"
           AND sender_member."userId" = $1::uuid AND sender_member."leftAt" IS NULL
-        LEFT JOIN "Device" sender ON sender."id" = $2::uuid AND sender."userId" = $1::uuid
+        LEFT JOIN "Device" sender ON sender."id" = auth_session."deviceId" AND sender."userId" = $1::uuid
           AND sender."protocolDeviceId" IS NOT NULL
         LEFT JOIN "Message" existing ON existing."senderId" = $1::uuid AND existing."clientMessageId" = $4
-        WHERE c."id" = $3::uuid
+        WHERE auth_session."id" = $2::uuid AND auth_session."userId" = $1::uuid
+          AND auth_session."revokedAt" IS NULL AND auth_session."expiresAt" > $5
       ),
       active_devices AS (
         SELECT d."id"::text AS active_device_id, d."userId"::text AS active_user_id,
@@ -567,17 +572,20 @@ export class E2EERelayService {
       SELECT access.*, active_devices.active_device_id, active_devices.active_user_id,
         active_devices.active_protocol_device_id, active_devices.has_bundle
       FROM access LEFT JOIN active_devices ON TRUE
-    `, userId, senderDeviceId, conversationId, clientEnvelopeId, now);
+    `, userId, sessionId, conversationId, clientEnvelopeId, now);
 
-    if (!rows.length) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
+    if (!rows.length) throw new ApiError(401, "UNAUTHORIZED", "Session is no longer active.");
     const first = rows[0]!;
-    if (first.sender_protocol_device_id === null) {
+    if (!first.conversation_id || !first.sender_is_member) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
+    if (!first.sender_device_id || first.sender_protocol_device_id === null) {
       throw new ApiError(409, "CONFLICT", "The sender device has no server-assigned protocol slot.");
     }
     if (first.encryption_mode !== "E2EE") throw new ApiError(409, "CONFLICT", "This conversation has not enabled end-to-end encryption.");
     if (first.conversation_type !== "DIRECT") throw new ApiError(409, "CONFLICT", "Encrypted group conversations are not enabled yet.");
     if (first.blocked) throw new ApiError(403, "FORBIDDEN", "Encrypted delivery is unavailable for this conversation.");
 
+    const senderDeviceId = first.sender_device_id!;
+    if (seen.has(senderDeviceId)) throw new ApiError(422, "VALIDATION_FAILED", "A device cannot send an envelope to itself.");
     const activeDevices = rows
       .filter((row) => row.active_device_id !== null)
       .map((row) => ({
@@ -739,7 +747,7 @@ export class E2EERelayService {
         ciphertext: decodeBase64(item.ciphertext, 16, 16_384, "Encrypted envelope"),
       });
     }
-    if (seen.has(senderDeviceId)) throw new ApiError(422, "VALIDATION_FAILED", "A device cannot send an envelope to itself.");
+
     const [senderDevice, conversation] = await Promise.all([
       this.db.device.findFirst({
         where: { id: senderDeviceId, userId, protocolDeviceId: { not: null } },
