@@ -12,7 +12,7 @@ export type RealtimeSender = {
 
 export type PersistMessageInput = {
   sessionId: string; userId: string; conversationId: string; messageId: string;
-  clientMessageId: string; text: string; ciphertext: Uint8Array | null; encryptionVersion: number | null; originalText: string | null; translatedFrom: string | null; translatedTo: string | null; replyToId: string | null; createdAt: string;
+  clientMessageId: string; text: string | null; ciphertext: Uint8Array | null; encryptionVersion: number | null; originalText: string | null; translatedFrom: string | null; translatedTo: string | null; replyToId: string | null; createdAt: string;
   deliveredUserIds: string[];
 };
 
@@ -82,7 +82,7 @@ WITH ${ACCESS_CTES},
     WHERE NOT EXISTS (SELECT 1 FROM blocked) AND NOT EXISTS (SELECT 1 FROM existing)
       AND ($7::text IS NULL OR EXISTS (SELECT 1 FROM reply))
       AND ($14::integer IS NULL OR (conv.type = 'DIRECT' AND (SELECT count(*) FROM recipients) = 1))
-      AND ($14::integer IS NULL OR ($6::text = '' AND $10::text IS NULL AND $11::text IS NULL AND $12::text IS NULL))
+      AND ($14::integer IS NULL OR ($6::text IS NULL AND $10::text IS NULL AND $11::text IS NULL AND $12::text IS NULL))
     ON CONFLICT DO NOTHING
     RETURNING id
   ),
