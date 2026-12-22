@@ -380,6 +380,36 @@ describe("E2EERelayService encrypted envelopes", () => {
     expect(retract.mock.calls[0]![1]).toEqual(expect.arrayContaining([USER, PEER]));
   });
 
+  it("retracts an uncommitted envelope and reports a gateway failure separately from persistence failure", async () => {
+    const findMany = vi.fn()
+      .mockResolvedValueOnce([{ id: PEER_DEVICE, userId: PEER }])
+      .mockResolvedValueOnce([
+        { id: DEVICE, userId: USER, e2eeKeyBundle: { id: "sender-key" } },
+        { id: PEER_DEVICE, userId: PEER, e2eeKeyBundle: { id: "peer-key" } },
+      ]);
+    const deliver = vi.fn().mockRejectedValue(new Error("gateway unavailable"));
+    const retract = vi.fn().mockResolvedValue(undefined);
+    const createMany = vi.fn().mockResolvedValue({ count: 1 });
+    const service = new E2EERelayService({
+      conversation: { findFirst: vi.fn().mockResolvedValue({ type: "DIRECT", encryptionMode: "E2EE", disappearAfterSeconds: null, members: [{ userId: USER }, { userId: PEER }] }) },
+      device: { findFirst: vi.fn().mockResolvedValue({ protocolDeviceId: 3 }), findMany },
+      userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        $queryRawUnsafe: vi.fn().mockResolvedValue([]),
+        message: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({ id: "message" }) },
+        e2EEEnvelope: { createMany },
+      })),
+    } as never);
+
+    await expect(service.sendEnvelopes(USER, DEVICE, {
+      conversationId: CHAT, clientEnvelopeId: "message-client-123", protocolVersion: 1,
+      envelopes: [{ recipientDeviceId: PEER_DEVICE, ciphertext: KEY }],
+    }, { deliver, retract })).rejects.toMatchObject({ status: 502, code: "REALTIME_DELIVERY_FAILED" });
+    expect(deliver).toHaveBeenCalledOnce();
+    expect(createMany).toHaveBeenCalledOnce();
+    expect(retract).toHaveBeenCalledOnce();
+  });
+
   it("reuses deterministic message and envelope IDs after an early delivery was rolled back", async () => {
     const findMany = vi.fn()
       .mockResolvedValueOnce([{ id: PEER_DEVICE, userId: PEER }])
