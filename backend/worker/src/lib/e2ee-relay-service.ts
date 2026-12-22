@@ -3,6 +3,7 @@ import { ApiError } from "./api-error";
 
 const PROTOCOL_VERSION = 1;
 const ENVELOPE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_AVAILABLE_PREKEYS_PER_DEVICE = 2_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ID_PATTERN = /^[a-zA-Z0-9._:-]{8,128}$/;
 
@@ -112,6 +113,10 @@ export class E2EERelayService {
           skipDuplicates: true,
         });
         insertedPrekeys = inserted.count;
+        const available = await tx.deviceOneTimePreKey.count({ where: { deviceId, consumedAt: null } });
+        if (available > MAX_AVAILABLE_PREKEYS_PER_DEVICE) {
+          throw new ApiError(422, "VALIDATION_FAILED", "This device has too many unused one-time prekeys.");
+        }
       }
     });
 
