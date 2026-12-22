@@ -9,7 +9,6 @@ on:
       - "sallam/src/lib/e2e-crypto.test.ts"
       - "vitest.config.ts"
       - "package.json"
-      - "package-lock.json"
       - ".github/workflows/sallam-e2e-crypto-check.yml"
   workflow_dispatch:
 
@@ -24,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
-      - run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - name: Install root test dependencies
+        run: npm install --no-audit --no-fund --legacy-peer-deps
       - name: E2E crypto unit tests
         run: npx vitest run sallam/src/lib/e2e-crypto.test.ts
