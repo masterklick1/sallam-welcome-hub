@@ -515,6 +515,8 @@ export class E2EERelayService {
       existing_text: string | null;
       existing_envelopes: Array<{ id: string; recipient_user_id: string; recipient_device_id: string; ciphertext: string; created_at: string }>;
     };
+    const startedAt = performance.now();
+    const preflightStartedAt = startedAt;
     const now = this.now();
     const rows = await this.db.$queryRawUnsafe<PreflightRow[]>(`
       WITH access AS (
@@ -574,6 +576,7 @@ export class E2EERelayService {
       FROM access LEFT JOIN active_devices ON TRUE
     `, userId, sessionId, conversationId, clientEnvelopeId, now);
 
+    const preflightMs = performance.now() - preflightStartedAt;
     if (!rows.length) throw new ApiError(401, "UNAUTHORIZED", "Session is no longer active.");
     const first = rows[0]!;
     if (!first.conversation_id || !first.sender_is_member) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
@@ -647,8 +650,10 @@ export class E2EERelayService {
     // Deliver before touching the message/envelope tables. If one account's
     // gateway fails, wait for every fan-out attempt, then retract all partial
     // deliveries before reporting failure to the sender.
+    const relayStartedAt = performance.now();
     try {
       await hooks.deliver(prepared);
+      console.info("[SALLAM_E2EE_LATENCY]", JSON.stringify({ preflightMs: Math.round(preflightMs), relayMs: Math.round(performance.now() - relayStartedAt), totalMs: Math.round(performance.now() - startedAt), recipientDevices: prepared.length }));
     } catch (error) {
       await hooks.retract(messageId, [...new Set([userId, ...prepared.map((item) => item.recipientUserId)])]).catch((retractError) => {
         console.error("[SALLAM_E2EE] failed to retract partial realtime delivery", String(retractError));
