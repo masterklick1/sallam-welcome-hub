@@ -269,10 +269,8 @@ export class E2EERelayService {
     for (const bundle of bundles) {
       const device = byDevice.get(bundle.deviceId);
       if (!device || device.protocolDeviceId === null) continue;
-      const [ecOneTimePreKey, kemOneTimePreKey] = await Promise.all([
-        this.consumeOneTimePreKey(bundle.deviceId, "EC"),
-        this.consumeOneTimePreKey(bundle.deviceId, "KEM"),
-      ]);
+      const ecOneTimePreKey = await this.consumeOneTimePreKey(bundle.deviceId, "EC");
+      const kemOneTimePreKey = await this.consumeOneTimePreKey(bundle.deviceId, "KEM");
       result.push({
         userId: device.userId,
         deviceId: bundle.deviceId,
