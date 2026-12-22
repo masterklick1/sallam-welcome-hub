@@ -527,6 +527,11 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
       });
     }
 
+    const historyMatch = path.match(/^\/api\/v1\/e2ee\/conversations\/([0-9a-f-]{36})\/envelopes$/i);
+    if (historyMatch && request.method === "GET") {
+      return json({ success: true, data: await service.listConversationEnvelopes(session.userId, session.deviceId, historyMatch[1]!), error: null });
+    }
+
     const bundlesMatch = path.match(/^\/api\/v1\/e2ee\/conversations\/([0-9a-f-]{36})\/bundles$/i);
     if (bundlesMatch && request.method === "POST") {
       return json({ success: true, data: await service.getConversationBundles(session.userId, session.deviceId, bundlesMatch[1]!, await readJsonBody(request)), error: null });
