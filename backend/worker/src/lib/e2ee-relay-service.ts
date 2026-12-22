@@ -3,12 +3,12 @@ import { ApiError } from "./api-error";
 
 const PROTOCOL_VERSION = 1;
 const ENVELOPE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-const MAX_AVAILABLE_PREKEYS_PER_DEVICE = 2_000;
+const MAX_ONE_TIME_PREKEYS_PER_TYPE = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ID_PATTERN = /^[a-zA-Z0-9._:-]{8,128}$/;
 
 type JsonRecord = Record<string, unknown>;
-type OneTimePreKeyInput = { keyId: number; publicKey: Uint8Array<ArrayBuffer> };
+type OneTimePreKeyInput = { type: "EC" | "KEM"; keyId: number; publicKey: Uint8Array<ArrayBuffer>; signature?: Uint8Array<ArrayBuffer> };
 type EnvelopeInput = { recipientDeviceId: string; ciphertext: Uint8Array<ArrayBuffer> };
 
 const isRecord = (value: unknown): value is JsonRecord =>
@@ -63,16 +63,24 @@ function parseOneTimePreKeys(value: unknown): OneTimePreKeyInput[] {
   if (!Array.isArray(value) || value.length > 100) {
     throw new ApiError(422, "VALIDATION_FAILED", "At most 100 one-time prekeys can be uploaded at once.");
   }
-  const ids = new Set<number>();
+  const ids = new Set<string>();
   return value.map((item) => {
-    if (!isRecord(item) || Object.keys(item).some((key) => !["keyId", "publicKey"].includes(key)) ||
+    if (!isRecord(item) || Object.keys(item).some((key) => !["type", "keyId", "publicKey", "signature"].includes(key)) ||
+        (item.type !== "EC" && item.type !== "KEM") ||
         !Number.isSafeInteger(item.keyId) || (item.keyId as number) < 0 || (item.keyId as number) > 2_147_483_647) {
-      throw new ApiError(422, "VALIDATION_FAILED", "One-time prekey identifier is invalid.");
+      throw new ApiError(422, "VALIDATION_FAILED", "One-time prekey metadata is invalid.");
     }
+    const type = item.type;
     const keyId = item.keyId as number;
-    if (ids.has(keyId)) throw new ApiError(422, "VALIDATION_FAILED", "One-time prekey identifiers must be unique.");
-    ids.add(keyId);
-    return { keyId, publicKey: decodeBase64(item.publicKey, 16, 4096, "One-time prekey") };
+    const uniqueId = `${type}:${keyId}`;
+    if (ids.has(uniqueId as never)) throw new ApiError(422, "VALIDATION_FAILED", "One-time prekey identifiers must be unique per type.");
+    ids.add(uniqueId as never);
+    const publicKey = decodeBase64(item.publicKey, type === "EC" ? 32 : 1569, type === "EC" ? 32 : 1569, "One-time prekey");
+    const signature = type === "KEM" ? decodeBase64(item.signature, 64, 64, "KEM one-time prekey signature") : undefined;
+    if (type === "EC" && item.signature !== undefined) {
+      throw new ApiError(422, "VALIDATION_FAILED", "EC one-time prekeys must not include a signature.");
+    }
+    return { type, keyId, publicKey, ...(signature ? { signature } : {}) };
   });
 }
 
@@ -153,13 +161,19 @@ export class E2EERelayService {
       });
       if (oneTimePreKeys.length) {
         const inserted = await tx.deviceOneTimePreKey.createMany({
-          data: oneTimePreKeys.map((key) => ({ deviceId, keyId: key.keyId, publicKey: key.publicKey, createdAt: now })),
+          data: oneTimePreKeys.map((key) => ({
+            deviceId, type: key.type, keyId: key.keyId, publicKey: key.publicKey,
+            signature: key.signature, createdAt: now,
+          })),
           skipDuplicates: true,
         });
         insertedPrekeys = inserted.count;
-        const available = await tx.deviceOneTimePreKey.count({ where: { deviceId, consumedAt: null } });
-        if (available > MAX_AVAILABLE_PREKEYS_PER_DEVICE) {
-          throw new ApiError(422, "VALIDATION_FAILED", "This device has too many unused one-time prekeys.");
+        const [ecAvailable, kemAvailable] = await Promise.all([
+          tx.deviceOneTimePreKey.count({ where: { deviceId, type: "EC", consumedAt: null } }),
+          tx.deviceOneTimePreKey.count({ where: { deviceId, type: "KEM", consumedAt: null } }),
+        ]);
+        if (ecAvailable > MAX_ONE_TIME_PREKEYS_PER_TYPE || kemAvailable > MAX_ONE_TIME_PREKEYS_PER_TYPE) {
+          throw new ApiError(422, "VALIDATION_FAILED", "This device has too many unused one-time prekeys of one type.");
         }
       }
       });
@@ -170,25 +184,35 @@ export class E2EERelayService {
       throw error;
     }
 
-    const availablePrekeys = await this.db.deviceOneTimePreKey.count({ where: { deviceId, consumedAt: null } });
-    return { registered: true, protocolVersion: PROTOCOL_VERSION, protocolDeviceId, uploadedPrekeys: insertedPrekeys, availablePrekeys };
+    const [ecAvailable, kemAvailable] = await Promise.all([
+      this.db.deviceOneTimePreKey.count({ where: { deviceId, type: "EC", consumedAt: null } }),
+      this.db.deviceOneTimePreKey.count({ where: { deviceId, type: "KEM", consumedAt: null } }),
+    ]);
+    return {
+      registered: true, protocolVersion: PROTOCOL_VERSION, protocolDeviceId,
+      uploadedPrekeys: insertedPrekeys, availablePrekeys: { ec: ecAvailable, kem: kemAvailable },
+    };
   }
 
-  private async consumeOneTimePreKey(deviceId: string): Promise<{ keyId: number; publicKey: string } | null> {
+  private async consumeOneTimePreKey(deviceId: string, type: "EC" | "KEM"): Promise<{ keyId: number; publicKey: string; signature?: string } | null> {
     // The conditional update is the atomic claim. If another request won the
     // race for the first row, try the next available key instead of reusing it.
     for (let attempt = 0; attempt < 8; attempt += 1) {
       const candidate = await this.db.deviceOneTimePreKey.findFirst({
-        where: { deviceId, consumedAt: null },
+        where: { deviceId, type, consumedAt: null },
         orderBy: { keyId: "asc" },
-        select: { id: true, keyId: true, publicKey: true },
+        select: { id: true, keyId: true, publicKey: true, signature: true },
       });
       if (!candidate) return null;
       const claimed = await this.db.deviceOneTimePreKey.updateMany({
-        where: { id: candidate.id, deviceId, consumedAt: null },
+        where: { id: candidate.id, deviceId, type, consumedAt: null },
         data: { consumedAt: this.now() },
       });
-      if (claimed.count === 1) return { keyId: candidate.keyId, publicKey: encodeBase64(candidate.publicKey) };
+      if (claimed.count === 1) return {
+        keyId: candidate.keyId,
+        publicKey: encodeBase64(candidate.publicKey),
+        ...(candidate.signature ? { signature: encodeBase64(candidate.signature) } : {}),
+      };
     }
     return null;
   }
@@ -237,7 +261,10 @@ export class E2EERelayService {
     for (const bundle of bundles) {
       const device = byDevice.get(bundle.deviceId);
       if (!device || device.protocolDeviceId === null) continue;
-      const oneTimePreKey = await this.consumeOneTimePreKey(bundle.deviceId);
+      const [ecOneTimePreKey, kemOneTimePreKey] = await Promise.all([
+        this.consumeOneTimePreKey(bundle.deviceId, "EC"),
+        this.consumeOneTimePreKey(bundle.deviceId, "KEM"),
+      ]);
       result.push({
         userId: device.userId,
         deviceId: bundle.deviceId,
@@ -245,7 +272,8 @@ export class E2EERelayService {
         registrationId: bundle.registrationId,
         protocolDeviceId: device.protocolDeviceId,
         publicBundle: bundle.publicBundle,
-        oneTimePreKey,
+        ecOneTimePreKey,
+        kemOneTimePreKey,
       });
     }
     return { protocolVersion: PROTOCOL_VERSION, bundles: result };
