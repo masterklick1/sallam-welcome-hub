@@ -1199,7 +1199,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       let decryptedE2EEMessages = new Map<string, string>()
       // A chat may return to PLAINTEXT while its earlier messages remain encrypted.
       // Keep decrypting those historical envelopes after the mode switch.
-      if (get().chats.find((chat) => chat.id === conversationId)?.encryptionMode === 'E2EE' || incoming.some((message) => message.isEncrypted)) {
+      if (get().chats.find((chat) => chat.id === conversationId)?.encryptionMode === 'E2EE' || incoming.some((message) => message.encryptionVersion != null)) {
         try {
           decryptedE2EEMessages = await readSallamE2EEMessageCache(session.userId, conversationId)
           const client = await getSallamE2EEClient()
