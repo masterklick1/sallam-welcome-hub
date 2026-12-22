@@ -326,3 +326,65 @@ describe("E2EERelayService encrypted envelopes", () => {
     expect(ack).toEqual({ acknowledged: 1 });
   });
 });
+describe("E2EERelayService conversation encryption consent", () => {
+  it("waits for the other direct-chat member to accept", async () => {
+    const deviceFindMany = vi.fn();
+    const service = new E2EERelayService({
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        conversation: { findFirst: vi.fn().mockResolvedValue({
+          type: "DIRECT", encryptionMode: "PLAINTEXT",
+          members: [{ userId: USER, e2eeAcceptedAt: null }, { userId: PEER, e2eeAcceptedAt: null }],
+        }) },
+        conversationMember: {
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findMany: vi.fn().mockResolvedValue([
+            { userId: USER, e2eeAcceptedAt: new Date() },
+            { userId: PEER, e2eeAcceptedAt: null },
+          ]),
+        },
+        device: { findMany: deviceFindMany },
+      })),
+    } as never);
+
+    await expect(service.acceptConversationE2EE(USER, DEVICE, CHAT)).resolves.toMatchObject({
+      enabled: false, acceptedByAll: false, acceptedCount: 1,
+    });
+    expect(deviceFindMany).not.toHaveBeenCalled();
+  });
+
+  it("enables E2EE only after both members accept and every active device has keys", async () => {
+    const conversationUpdate = vi.fn().mockResolvedValue({ count: 1 });
+    const service = new E2EERelayService({
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        conversation: {
+          findFirst: vi.fn().mockResolvedValue({
+            type: "DIRECT", encryptionMode: "PLAINTEXT",
+            members: [{ userId: USER, e2eeAcceptedAt: null }, { userId: PEER, e2eeAcceptedAt: new Date() }],
+          }),
+          updateMany: conversationUpdate,
+        },
+        conversationMember: {
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findMany: vi.fn().mockResolvedValue([
+            { userId: USER, e2eeAcceptedAt: new Date() },
+            { userId: PEER, e2eeAcceptedAt: new Date() },
+          ]),
+        },
+        device: {
+          findMany: vi.fn().mockResolvedValue([
+            { id: DEVICE, e2eeKeyBundle: { id: "sender-key" } },
+            { id: PEER_DEVICE, e2eeKeyBundle: { id: "peer-key" } },
+          ]),
+        },
+      })),
+    } as never);
+
+    await expect(service.acceptConversationE2EE(USER, DEVICE, CHAT)).resolves.toMatchObject({
+      enabled: true, acceptedByAll: true, acceptedCount: 2, missingDeviceCount: 0,
+    });
+    expect(conversationUpdate).toHaveBeenCalledWith({
+      where: { id: CHAT, encryptionMode: "PLAINTEXT" },
+      data: { encryptionMode: "E2EE" },
+    });
+  });
+});
