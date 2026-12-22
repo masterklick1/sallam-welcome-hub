@@ -507,6 +507,26 @@ export class E2EERelayService {
     };
   }
 
+  async listConversationEnvelopes(userId: string, deviceId: string, conversationId: string) {
+    if (!UUID.test(conversationId)) throw new ApiError(422, "VALIDATION_FAILED", "Conversation identifier is invalid.");
+    const conversation = await this.db.conversation.findFirst({
+      where: { id: conversationId, encryptionMode: "E2EE", members: { some: { userId, leftAt: null } } },
+      select: { id: true },
+    });
+    if (!conversation) throw new ApiError(404, "NOT_FOUND", "Encrypted conversation not found.");
+    const now = this.now();
+    const envelopes = await this.db.e2EEEnvelope.findMany({
+      where: { conversationId, recipientDeviceId: deviceId, expiresAt: { gt: now }, messageId: { not: null } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: 500,
+      select: {
+        id: true, messageId: true, conversationId: true, senderUserId: true, senderDeviceId: true,
+        senderProtocolDeviceId: true, protocolVersion: true, ciphertext: true, createdAt: true,
+      },
+    });
+    return envelopes.map((envelope) => ({ ...envelope, ciphertext: encodeBase64(envelope.ciphertext) }));
+  }
+
   async listPendingEnvelopes(deviceId: string) {
     const now = this.now();
     const pending = await this.db.e2EEEnvelope.findMany({
@@ -514,7 +534,7 @@ export class E2EERelayService {
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       take: 100,
       select: {
-        id: true, conversationId: true, senderUserId: true, senderDeviceId: true, senderProtocolDeviceId: true,
+        id: true, messageId: true, conversationId: true, senderUserId: true, senderDeviceId: true, senderProtocolDeviceId: true,
         protocolVersion: true, ciphertext: true, createdAt: true,
       },
     });
