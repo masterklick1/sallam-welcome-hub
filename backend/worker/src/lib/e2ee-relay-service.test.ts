@@ -157,7 +157,7 @@ describe("E2EERelayService encrypted envelopes", () => {
         recipientDeviceId: PEER_DEVICE, ciphertext: expect.any(Uint8Array),
       })],
     }));
-    expect(result.envelopes[0]?.ciphertext).toBe(KEY);
+    expect(result.envelopes[0]?.ciphertext).toBe(btoa(String.fromCharCode(...new Uint8Array(32).fill(4))));
   });
 
   it("rejects plaintext fields instead of silently storing them beside ciphertext", async () => {
