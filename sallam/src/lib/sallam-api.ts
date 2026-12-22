@@ -318,6 +318,22 @@ export function acceptSallamConversationE2EE(conversationId: string): Promise<Sa
   );
 }
 
+export function disableSallamConversationE2EE(conversationId: string): Promise<{ success: boolean }> {
+  return request(
+    `/api/v1/e2ee/conversations/${encodeURIComponent(conversationId)}/disable`,
+    {},
+    requireAccessToken(),
+  );
+}
+
+export function declineSallamConversationE2EE(conversationId: string): Promise<{ success: boolean }> {
+  return request(
+    `/api/v1/e2ee/conversations/${encodeURIComponent(conversationId)}/decline`,
+    {},
+    requireAccessToken(),
+  );
+}
+
 export function createSallamDirectConversation(userId: string): Promise<{ id: string; created: boolean }> {
   return request('/api/v1/conversations', { userId }, requireAccessToken());
 }
