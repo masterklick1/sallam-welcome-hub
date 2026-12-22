@@ -90,7 +90,7 @@ export class SallamUserGateway {
         if (!isUuid(payload.envelopeId) || !isUuid(payload.conversationId) ||
             !isUuid(payload.senderUserId) || !isUuid(payload.senderDeviceId) ||
             !isUuid(payload.targetDeviceId) || payload.protocolVersion !== 1 ||
-            typeof payload.ciphertext !== "string" || payload.ciphertext.length < 24 || payload.ciphertext.length > 90_000 ||
+            typeof payload.ciphertext !== "string" || payload.ciphertext.length < 24 || payload.ciphertext.length > 22_000 ||
             typeof payload.createdAt !== "string") {
           return new Response("Invalid encrypted envelope event", { status: 400 });
         }
