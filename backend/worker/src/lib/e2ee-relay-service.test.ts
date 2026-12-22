@@ -163,7 +163,7 @@ describe("E2EERelayService conversation bundles", () => {
       kemOneTimePreKey: null,
     });
     expect(prekeyUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: "prekey-row", deviceId: PEER_DEVICE, consumedAt: null },
+      where: expect.objectContaining({ id: "prekey-row", deviceId: PEER_DEVICE, type: "EC", consumedAt: null }),
     }));
   });
 
@@ -185,7 +185,7 @@ describe("E2EERelayService conversation bundles", () => {
 
     const result = await service.getConversationBundles(USER, DEVICE, CHAT);
 
-    expect(prekeyFindFirst).toHaveBeenCalledTimes(2);
+    expect(prekeyFindFirst).toHaveBeenCalledTimes(3);
     expect(result.bundles[0]?.ecOneTimePreKey?.keyId).toBe(45);
     expect(result.bundles[0]?.kemOneTimePreKey).toBeNull();
   });
@@ -204,7 +204,7 @@ describe("E2EERelayService encrypted envelopes", () => {
     const createMany = vi.fn().mockResolvedValue({ count: 1 });
     const envelopeFindMany = vi.fn().mockResolvedValue([{
       id: "00000000-0000-4000-8000-0000000000e1",
-      conversationId: CHAT, senderUserId: USER, senderDeviceId: DEVICE,
+      conversationId: CHAT, senderUserId: USER, senderDeviceId: DEVICE, senderProtocolDeviceId: 3,
       recipientUserId: PEER, recipientDeviceId: PEER_DEVICE, protocolVersion: 1,
       ciphertext: new Uint8Array(32).fill(4), createdAt: new Date("2026-12-22T08:00:00.000Z"),
     }]);
@@ -227,7 +227,7 @@ describe("E2EERelayService encrypted envelopes", () => {
     expect(createMany).toHaveBeenCalledWith(expect.objectContaining({
       skipDuplicates: true,
       data: [expect.objectContaining({
-        senderUserId: USER, senderDeviceId: DEVICE, recipientUserId: PEER,
+        senderUserId: USER, senderDeviceId: DEVICE, senderProtocolDeviceId: 3, recipientUserId: PEER,
         recipientDeviceId: PEER_DEVICE, ciphertext: expect.any(Uint8Array),
       })],
     }));
