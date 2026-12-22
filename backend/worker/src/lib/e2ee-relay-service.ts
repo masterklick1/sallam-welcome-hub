@@ -488,6 +488,7 @@ export class E2EERelayService {
         conversationId,
         clientEnvelopeId,
         recipientDeviceId: { in: parsed.map((item) => item.recipientDeviceId) },
+        messageId: { not: null },
         expiresAt: { gt: this.now() },
       },
       orderBy: { createdAt: "asc" },
