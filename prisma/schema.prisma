@@ -361,16 +361,16 @@ model DeviceKeyBundle {
   id              String   @id @default(uuid()) @db.Uuid
   userId          String   @db.Uuid
   deviceId        String   @unique @db.Uuid
-  protocolVersion Int
-  registrationId  Int
-  publicBundle    Json
-  revokedAt       DateTime?
-  createdAt       DateTime @default(now())
+  protocolVersion    Int
+  registrationId     Int
+  protocolDeviceId   Int
+  publicBundle       Json
+  createdAt          DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
   device          Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 
-  @@index([userId, revokedAt])
+  @@unique([userId, protocolDeviceId])
 }
 
 model DeviceOneTimePreKey {
