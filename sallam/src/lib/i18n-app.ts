@@ -7,6 +7,9 @@ import type { AppLanguage } from '@/store/userSettingsStore'
 type Row = readonly [string, string, string, string, string]
 
 const rows = {
+  'chat.protection.enable': ['🛡️ Запретить копирование и пересылку', '🛡️ Disable copying and forwarding', '🛡️ Nusxa olish va yuborishni taqiqlash', '🛡️ Көшіруге және қайта жіберуге тыйым салу', '🛡️ Нусхабардорӣ ва фиристоданро манъ кардан'],
+  'chat.protection.disable': ['Разрешить копирование и пересылку', 'Allow copying and forwarding', 'Nusxa olish va yuborishga ruxsat berish', 'Көшіруге және қайта жіберуге рұқсат ету', 'Иҷозати нусхабардорӣ ва фиристодан'],
+  'chat.protection.enabled': ['Защита от копирования включена', 'Copy protection is enabled', 'Nusxa olishdan himoya yoqilgan', 'Көшіруден қорғау қосулы', 'Муҳофизат аз нусхабардорӣ фаъол аст'],
   'common.user': ['Пользователь', 'User', 'Foydalanuvchi', 'Пайдаланушы', 'Корбар'],
   'translation.translate': ['Перевести', 'Translate', 'Tarjima qilish', 'Аудару', 'Тарҷума'],
   'translation.translating': ['Перевод...', 'Translating...', 'Tarjima qilinmoqda...', 'Аударылуда...', 'Тарҷума шуда истодааст...'],

@@ -380,7 +380,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
                 .catch((error) => { console.warn('Could not update content protection:', error); window.alert('Не удалось изменить защиту чата.') })
                 .finally(() => setProtectionBusy(false))
             }} className="block w-full rounded-xl px-3 py-2 text-left text-sm hover:bg-black/5 dark:hover:bg-white/10">
-              {chat.protectedContent ? 'Разрешить копирование и пересылку' : '🛡️ Запретить копирование и пересылку'}
+              {chat.protectedContent ? t('chat.protection.disable') : t('chat.protection.enable')}
             </button>
             {chat.protectedContent && <p className="px-3 pb-2 text-xs text-emerald-600">Защита от копирования включена</p>}
             <div className="my-1 border-t border-black/10 dark:border-white/10" />
