@@ -332,7 +332,7 @@ export class SallamE2EEClient {
   async submitPreparedMessage(
     conversationId: string,
     prepared: { clientEnvelopeId: string; envelopes: Array<{ recipientDeviceId: string; ciphertext: string }> },
-  ): Promise<{ accepted: number; envelopeIds: string[] }> {
+  ): Promise<{ messageId: string; accepted: number; envelopeIds: string[] }> {
     return this.api.sendEnvelopes(conversationId, prepared.clientEnvelopeId, prepared.envelopes);
   }
 
@@ -348,12 +348,36 @@ export class SallamE2EEClient {
     return plaintext;
   }
 
-  async receivePending(): Promise<Array<{ envelopeId: string; conversationId: string; plaintext: string }>> {
+  async loadConversationHistory(conversationId: string): Promise<Array<{ envelopeId: string; messageId: string; conversationId: string; senderUserId: string; createdAt: string; plaintext: string }>> {
+    const envelopes = await this.api.listConversationEnvelopes(conversationId);
+    const decrypted: Array<{ envelopeId: string; messageId: string; conversationId: string; senderUserId: string; createdAt: string; plaintext: string }> = [];
+    for (const envelope of envelopes) {
+      const plaintext = await this.decryptEnvelope(envelope);
+      decrypted.push({
+        envelopeId: envelope.id,
+        messageId: envelope.messageId,
+        conversationId: envelope.conversationId,
+        senderUserId: envelope.senderUserId,
+        createdAt: envelope.createdAt,
+        plaintext,
+      });
+    }
+    return decrypted;
+  }
+
+  async receivePending(): Promise<Array<{ envelopeId: string; messageId: string; conversationId: string; senderUserId: string; createdAt: string; plaintext: string }>> {
     const pending = await this.api.listPendingEnvelopes();
-    const decrypted: Array<{ envelopeId: string; conversationId: string; plaintext: string }> = [];
+    const decrypted: Array<{ envelopeId: string; messageId: string; conversationId: string; senderUserId: string; createdAt: string; plaintext: string }> = [];
     for (const envelope of pending) {
       const plaintext = await this.decryptEnvelope(envelope);
-      decrypted.push({ envelopeId: envelope.id, conversationId: envelope.conversationId, plaintext });
+      decrypted.push({
+        envelopeId: envelope.id,
+        messageId: envelope.messageId,
+        conversationId: envelope.conversationId,
+        senderUserId: envelope.senderUserId,
+        createdAt: envelope.createdAt,
+        plaintext,
+      });
     }
     return decrypted;
   }
