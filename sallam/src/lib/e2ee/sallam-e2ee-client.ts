@@ -79,17 +79,21 @@ function conversationDeviceCacheKey(userId: string, conversationId: string): str
   return `sallam-e2ee-devices:${encodeURIComponent(userId)}:${conversationId}`;
 }
 
+function isCachedConversationDevice(value: unknown): value is CachedConversationDevice {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  return typeof item.deviceId === "string" && typeof item.userId === "string" &&
+    Number.isInteger(item.protocolDeviceId) && Number(item.protocolDeviceId) >= 1;
+}
+
 function readConversationDeviceCache(userId: string, conversationId: string): CachedConversationDevice[] | null {
   if (typeof localStorage === "undefined") return null;
   try {
     const raw = localStorage.getItem(conversationDeviceCacheKey(userId, conversationId));
     if (!raw) return null;
     const value = JSON.parse(raw) as unknown;
-    if (!Array.isArray(value) || value.some((item) =>
-      !isRecord(item) || typeof item.deviceId !== "string" || typeof item.userId !== "string" ||
-      !Number.isInteger(item.protocolDeviceId) || Number(item.protocolDeviceId) < 1
-    )) return null;
-    return value as CachedConversationDevice[];
+    if (!Array.isArray(value) || !value.every(isCachedConversationDevice)) return null;
+    return value;
   } catch {
     return null;
   }
