@@ -4,6 +4,7 @@ import { ApiError } from "./api-error";
 const PROTOCOL_VERSION = 1;
 const ENVELOPE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_ONE_TIME_PREKEYS_PER_TYPE = 100;
+const MAX_PROTOCOL_DEVICES = 5;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ID_PATTERN = /^[a-zA-Z0-9._:-]{8,128}$/;
 
@@ -51,7 +52,7 @@ function parsePublicBundle(value: unknown, protocolDeviceId: number, registratio
   if (!isRecord(value)) throw new ApiError(422, "VALIDATION_FAILED", "Public key bundle is invalid.");
   const serialized = JSON.stringify(value);
   if (serialized.length > 32_768 || containsPrivateMaterial(value) ||
-      value.deviceId !== protocolDeviceId || value.registrationId !== registrationId ||
+      value.deviceId !== protocolDeviceId || protocolDeviceId < 1 || protocolDeviceId > MAX_PROTOCOL_DEVICES || value.registrationId !== registrationId ||
       !isRecord(value.identity) || !isRecord(value.ecSignedPreKey) || !isRecord(value.kemLastResortPreKey) ||
       !Number.isSafeInteger(value.ecSignedPreKey.keyId) || value.ecSignedPreKey.publicKey == null || value.ecSignedPreKey.signature == null ||
       !Number.isSafeInteger(value.kemLastResortPreKey.keyId) || value.kemLastResortPreKey.publicKey == null || value.kemLastResortPreKey.signature == null) {
@@ -111,8 +112,8 @@ export class E2EERelayService {
         _max: { protocolDeviceId: true },
       });
       const protocolDeviceId = (maximum._max.protocolDeviceId ?? 0) + 1;
-      if (protocolDeviceId > 2_147_483_647) {
-        throw new ApiError(409, "CONFLICT", "No protocol device slots remain for this account.");
+      if (protocolDeviceId > MAX_PROTOCOL_DEVICES) {
+        throw new ApiError(409, "CONFLICT", "This account already has the maximum of five E2EE devices.");
       }
       const updated = await tx.device.updateMany({
         where: { id: deviceId, userId, protocolDeviceId: null },
