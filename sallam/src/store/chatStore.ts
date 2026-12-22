@@ -1256,7 +1256,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   applyDecryptedSallamE2EEMessage: ({ conversationId, messageId, senderUserId, createdAt, plaintext }) => {
     const session = readSallamSession()
-    if (!session?.userId || !get().sallamConversationIds.includes(conversationId) || !messageId || typeof plaintext !== 'string') return
+    if (!session?.userId || !messageId || typeof plaintext !== 'string') return
+    void cacheSallamE2EEMessage(session.userId, conversationId, messageId, plaintext).catch((error) => {
+      console.warn('SALLAM encrypted local cache could not be updated:', error)
+    })
+    if (!get().sallamConversationIds.includes(conversationId)) return
     const chat = get().chats.find((item) => item.id === conversationId)
     const timestamp = new Date(createdAt)
     const messageTime = Number.isNaN(timestamp.getTime()) ? new Date() : timestamp
@@ -1284,9 +1288,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
           ? { ...item, lastMessage: messageToPreview(last), lastMessageTs: last.ts }
           : item),
       }
-    })
-    void cacheSallamE2EEMessage(session.userId, conversationId, messageId, plaintext).catch((error) => {
-      console.warn('SALLAM encrypted local cache could not be updated:', error)
     })
   },
 
