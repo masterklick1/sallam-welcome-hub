@@ -95,7 +95,7 @@ describe("SALLAM private media", () => {
         update: updateMessage,
       },
       conversationMember: { findFirst: vi.fn().mockResolvedValue({ id: "membership" }) },
-      attachment: { findUnique: vi.fn().mockResolvedValue(null), create },
+      attachment: { findFirst: vi.fn().mockResolvedValue(null), create },
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
         attachment: { create },
         message: { update: updateMessage },
