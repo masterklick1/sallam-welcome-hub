@@ -15,7 +15,6 @@ export default function GroupSettingsModal() {
     activeGroupSettingsId,
     groupSettings,
     closeGroupSettingsModal,
-    updateGroupSettings,
     updateGroupProfile,
     addGroupMember,
     removeGroupMember,
@@ -187,51 +186,6 @@ export default function GroupSettingsModal() {
             >
               {t('profile.save')}
             </button>
-          </div>
-
-          <div>
-            <p className="text-[13px] font-medium text-gray-600 dark:text-gray-300 mb-2">{t('group.icon')}</p>
-            <div className="flex items-center gap-2 flex-wrap">
-              {PRESET_ICONS.map((icon) => (
-                <button
-                  key={icon}
-                  onClick={() => updateGroupSettings(group.id, { icon })}
-                  className={`w-10 h-10 rounded-xl text-xl flex items-center justify-center transition-all ${
-                    settings.icon === icon
-                      ? 'bg-brand/20 ring-2 ring-brand/35'
-                      : 'bg-gray-100 dark:bg-surface-variant-dark hover:bg-gray-200 dark:hover:bg-surface-dark'
-                  }`}
-                >
-                  {icon}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <p className="text-[13px] font-medium text-gray-600 dark:text-gray-300 mb-2">{t('group.type')}</p>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={() => updateGroupSettings(group.id, { groupType: 'public' })}
-                className={`h-11 rounded-xl text-sm font-medium transition-all ${
-                  settings.groupType === 'public'
-                    ? 'bg-brand text-white'
-                    : 'bg-gray-100 dark:bg-surface-variant-dark text-gray-700 dark:text-gray-300'
-                }`}
-              >
-                {t('group.public')}
-              </button>
-              <button
-                onClick={() => updateGroupSettings(group.id, { groupType: 'private' })}
-                className={`h-11 rounded-xl text-sm font-medium transition-all ${
-                  settings.groupType === 'private'
-                    ? 'bg-brand text-white'
-                    : 'bg-gray-100 dark:bg-surface-variant-dark text-gray-700 dark:text-gray-300'
-                }`}
-              >
-                {t('group.private')}
-              </button>
-            </div>
           </div>
 
           <div>
