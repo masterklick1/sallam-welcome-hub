@@ -237,7 +237,7 @@ export class ChatService {
         e2eeAcceptedAt: true,
         conversation: {
           select: {
-            id: true, type: true, title: true, avatarKey: true, createdAt: true, lastMessageAt: true, disappearAfterSeconds: true, encryptionMode: true, pinnedMessageId: true,
+            id: true, type: true, title: true, description: true, avatarKey: true, createdAt: true, lastMessageAt: true, disappearAfterSeconds: true, encryptionMode: true, pinnedMessageId: true,
             pinnedMessage: { select: { id: true, kind: true, text: true, deletedAt: true, createdAt: true, attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true } } } },
             members: { where: { leftAt: null }, select: { user: { select: {
               id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, showOnlineTo: true,
