@@ -75,7 +75,23 @@ function parseMarkdown(input: string): Seg[] {
 function renderHighlightedText(value: string, query?: string) {
   const needle = query?.trim()
   if (!needle) return value
-  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\function MarkdownText({')
+  const lowerValue = value.toLowerCase()
+  const lowerNeedle = needle.toLowerCase()
+  const parts: React.ReactNode[] = []
+  let cursor = 0
+  let matchIndex = 0
+  while (cursor < value.length) {
+    const found = lowerValue.indexOf(lowerNeedle, cursor)
+    if (found < 0) break
+    if (found > cursor) parts.push(value.slice(cursor, found))
+    parts.push(<mark key={matchIndex++} className="rounded bg-amber-300/60 px-0.5 font-medium text-inherit dark:bg-amber-500/40">{value.slice(found, found + needle.length)}</mark>)
+    cursor = found + needle.length
+  }
+  if (cursor < value.length) parts.push(value.slice(cursor))
+  return parts
+}
+
+function MarkdownText({')
   return value.split(new RegExp(`(${escaped})`, 'ig')).map((piece, index) =>
     piece.toLowerCase() === needle.toLowerCase()
       ? <mark key={index} className="rounded bg-amber-300/60 px-0.5 font-medium text-inherit dark:bg-amber-500/40">{piece}</mark>
