@@ -4,7 +4,7 @@ import { useChatStore } from '@/store/chatStore'
 import { draftyToMarkdown } from '@/lib/tinode-client'
 import { publishSallamTyping } from '@/lib/sallam-realtime'
 import { formatVoiceTime } from './VoicePlayer'
-import { Send, Smile, Mic, ImagePlus, X, Bold, Italic, Strikethrough, Code, Link, Trash2, LoaderCircle, RefreshCw, Lock } from 'lucide-react'
+import { Send, Smile, Mic, ImagePlus, X, Bold, Italic, Strikethrough, Code, Link, Trash2, Lock } from 'lucide-react'
 import EmojiStickerPicker from './EmojiStickerPicker'
 
 // в”Ђв”Ђв”Ђ Serialise contentEditable в†’ markdown в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
@@ -137,7 +137,6 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
   const [isFocused, setIsFocused] = useState(false)
   const [showLinkInput, setShowLinkInput] = useState(false)
   const [linkUrl, setLinkUrl] = useState('')
-  const [uploadState, setUploadState] = useState<{ file: File; progress: number; error: boolean } | null>(null)
 
   const editorRef    = useRef<HTMLDivElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
@@ -398,25 +397,20 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
   // в”Ђв”Ђ Image в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
   const handlePickImage = () => imageInputRef.current?.click()
 
-  const handleAttachmentSend = async (file: File, allowConcurrent = false) => {
-    if (!allowConcurrent && uploadState && !uploadState.error) return
-    const isVoice = file.type.startsWith('audio/')
-    const localPreviewUrl = isVoice ? URL.createObjectURL(file) : undefined
-    if (!isVoice) setUploadState({ file, progress: 0, error: false })
-    try {
-      await sendMessage('', file, undefined, undefined, (progress) => {
-        if (!isVoice) setUploadState((current) => current?.file === file ? { ...current, progress } : current)
-      }, localPreviewUrl ? {
-        blobUrl: localPreviewUrl,
-        fileName: file.name,
-        mimeType: file.type || 'application/octet-stream',
-        sizeBytes: file.size,
-      } : undefined)
-      if (!isVoice) setUploadState((current) => current?.file === file ? null : current)
-    } catch (error) {
-      console.error('Attachment send failed:', error)
-      if (!isVoice) setUploadState((current) => current?.file === file ? { ...current, error: true } : current)
+  const handleAttachmentSend = async (file: File) => {
+    clearEditor()
+    imageInputRef.current && (imageInputRef.current.value = '')
+    const localPreviewUrl = URL.createObjectURL(file)
+    const localAttachment = {
+      blobUrl: localPreviewUrl,
+      fileName: file.name,
+      mimeType: file.type || 'application/octet-stream',
+      sizeBytes: file.size,
     }
+    // The store inserts the local media bubble synchronously before starting the R2 upload.
+    void sendMessage('', file, undefined, undefined, undefined, localAttachment).catch((error) => {
+      console.error('Attachment send failed:', error)
+    })
   }
 
   const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -447,7 +441,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
     if (!validFiles.length) return
 
     // Start all selected uploads together; each attachment keeps its own send lifecycle.
-    await Promise.all(validFiles.map((file) => handleAttachmentSend(file, validFiles.length > 1)))
+    await Promise.all(validFiles.map((file) => handleAttachmentSend(file)))
   }
 
   // в”Ђв”Ђ Paste в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
@@ -712,7 +706,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
 
       {/* Input row */}
       <div className={`flex items-end gap-2 px-2 py-2 ${sallamMode ? "bg-transparent" : "glass-strong dark:glass-strong-dark border-t border-gray-200/30 dark:border-gray-700/20"}`}>
-        <input ref={imageInputRef} type="file" accept={sallamMode ? '*/*' : 'image/*'} multiple={sallamMode} className="hidden" onChange={handleImageChange} />
+        <input ref={imageInputRef} type="file" accept={sallamMode ? '*/*' : 'image/*'} className="hidden" onChange={handleImageChange} />
 
         {!sallamMode && <button type="button" onClick={() => setShowEmojiPicker(!showEmojiPicker)}
           className={`w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200 tap-target shadow-sm ${
@@ -746,18 +740,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
               )}
             </div>
           )}
-          {uploadState && (
-            <div role="status" aria-live="polite" className="absolute inset-0 z-20 flex items-center gap-3 rounded-[24px] bg-slate-100 px-3 dark:bg-[#1d2a38]">
-              {uploadState.error ? <RefreshCw size={20} className="shrink-0 text-red-500" /> : <LoaderCircle size={20} className="shrink-0 animate-spin text-brand" />}
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[12px] font-medium text-gray-800 dark:text-gray-100">{uploadState.file.name}</p>
-                <p className="text-[11px] text-gray-500 dark:text-gray-400">{uploadState.error ? 'Не удалось отправить файл' : `Загрузка файла · ${uploadState.progress}%`}</p>
-                {!uploadState.error && <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-gray-300/70 dark:bg-gray-600"><div className="h-full rounded-full bg-brand transition-[width] duration-150" style={{ width: `${uploadState.progress}%` }} /></div>}
-              </div>
-              {uploadState.error && <button type="button" onClick={() => void handleAttachmentSend(uploadState.file)} className="shrink-0 rounded-full bg-brand px-3 py-1.5 text-[11px] font-semibold text-white">Повторить</button>}
-              <button type="button" aria-label="Закрыть" onClick={() => setUploadState(null)} disabled={!uploadState.error} className="shrink-0 text-gray-500 disabled:opacity-30"><X size={16} /></button>
-            </div>
-          )}
+
           {/* Placeholder */}
           {isEmpty && (
             <span className="absolute top-2.5 left-4 text-[15px] text-gray-400 pointer-events-none select-none leading-relaxed">
