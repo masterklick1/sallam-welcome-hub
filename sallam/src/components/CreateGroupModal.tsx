@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { LoaderCircle } from 'lucide-react'
 import { useT } from '@/lib/i18n'
 import { X, Users } from 'lucide-react'
 import { useChatStore } from '@/store/chatStore'
@@ -14,6 +15,8 @@ export default function CreateGroupModal() {
   const [groupName, setGroupName] = useState('')
   const [selectedMembers, setSelectedMembers] = useState<string[]>([])
   const [memberSearch, setMemberSearch] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   const users = useMemo(() => {
     const candidates = chats.filter((chat) => !chat.isGroup)
@@ -37,12 +40,20 @@ export default function CreateGroupModal() {
     )
   }
 
-  const handleCreate = () => {
-    if (!groupName.trim() || selectedMembers.length === 0) return
-    createGroup(groupName, selectedMembers)
-    setGroupName('')
-    setSelectedMembers([])
-    setMemberSearch('')
+  const handleCreate = async () => {
+    if (creating || !groupName.trim() || selectedMembers.length === 0) return
+    setCreating(true)
+    setError(null)
+    try {
+      await createGroup(groupName, selectedMembers)
+      setGroupName('')
+      setSelectedMembers([])
+      setMemberSearch('')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Не удалось создать группу. Попробуйте ещё раз.')
+    } finally {
+      setCreating(false)
+    }
   }
 
   const handleClose = () => {
@@ -84,6 +95,7 @@ export default function CreateGroupModal() {
             <input
               type="text"
               value={groupName}
+              maxLength={100}
               onChange={(event) => setGroupName(event.target.value)}
               placeholder={t('group.name.placeholder')}
               className="w-full h-11 rounded-xl px-3.5 bg-gray-50 dark:bg-surface-variant-dark border border-gray-200/70 dark:border-gray-600/40 text-gray-900 dark:text-gray-100 placeholder-gray-400 outline-none focus:ring-2 focus:ring-brand/25"
@@ -128,6 +140,8 @@ export default function CreateGroupModal() {
           </div>
         </div>
 
+        {error && <p role="alert" className="px-5 text-sm text-red-600 dark:text-red-400">{error}</p>}
+
         <div className="px-5 pb-5 flex items-center justify-end gap-2.5">
           <button
             onClick={handleClose}
@@ -137,10 +151,10 @@ export default function CreateGroupModal() {
           </button>
           <button
             onClick={handleCreate}
-            disabled={!groupName.trim() || selectedMembers.length === 0}
+            disabled={creating || !groupName.trim() || selectedMembers.length === 0}
             className="h-10 px-4 rounded-xl bg-brand text-white font-medium disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {t('group.create')}
+            {creating ? <><LoaderCircle size={15} className="inline mr-2 animate-spin" />Создаём...</> : t('group.create')}
           </button>
         </div>
       </div>
