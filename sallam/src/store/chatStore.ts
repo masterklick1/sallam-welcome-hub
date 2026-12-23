@@ -479,7 +479,7 @@ interface ChatState {
   cleanup: () => void
 
   // Messaging
-  sendMessage: (text: string, imageFile?: File, stickerId?: string, draftyContent?: unknown, onUploadProgress?: (progress: number) => void) => Promise<void>
+  sendMessage: (text: string, imageFile?: File, stickerId?: string, draftyContent?: unknown, onUploadProgress?: (progress: number) => void, localAttachment?: { blobUrl: string; fileName: string; mimeType: string; sizeBytes: number }) => Promise<void>
   editMessage: (messageId: string, newText: string, draftyContent?: unknown) => Promise<void>
   deleteMessage: (messageId: string, hard?: boolean) => Promise<void>
   /** SALLAM chats: sets my reaction, or removes it when the same emoji is chosen again. */
@@ -1627,7 +1627,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     setChatPreviewCache(topicId, messageToPreview(mapped), mapped.ts)
   },
 
-  sendMessage: async (text, imageFile, stickerId, draftyContent, onUploadProgress) => {
+  sendMessage: async (text, imageFile, stickerId, draftyContent, onUploadProgress, localAttachment) => {
     const { activeChatId, sallamConversationIds } = get()
     if (!activeChatId) return
 
@@ -1646,6 +1646,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
         text: safeText || voiceLabel,
         ts: optimisticTs,
         read: false,
+        ...(localAttachment ? {
+          deliveryStatus: 'SENDING' as const,
+          attachments: [{
+            id: `local:${clientMessageId}`,
+            fileName: localAttachment.fileName,
+            mimeType: localAttachment.mimeType,
+            sizeBytes: localAttachment.sizeBytes,
+            localUrl: localAttachment.blobUrl,
+          }],
+        } : {}),
       }
       set((state) => ({
         messages: {
@@ -1815,6 +1825,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               .sort((a, b) => a.ts.getTime() - b.ts.getTime()),
           },
         }))
+        if (localAttachment) URL.revokeObjectURL(localAttachment.blobUrl)
         const isEncryptedConversation = get().chats.find((chat) => chat.id === activeChatId)?.encryptionMode === 'E2EE'
       if (sendSession?.userId && !isEncryptedConversation) {
         writeSallamMessagesCache(sendSession.userId, activeChatId, get().messages[activeChatId] || [])
@@ -1835,7 +1846,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
         set((state) => ({
           messages: {
             ...state.messages,
-            [activeChatId]: (state.messages[activeChatId] || []).filter((message) => message.id !== optimisticId),
+            [activeChatId]: localAttachment
+              ? (state.messages[activeChatId] || []).map((message) => message.id === optimisticId
+                ? { ...message, deliveryStatus: 'FAILED' as const }
+                : message)
+              : (state.messages[activeChatId] || []).filter((message) => message.id !== optimisticId),
           },
         }))
         throw error
