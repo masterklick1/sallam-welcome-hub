@@ -130,7 +130,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   const [selectedForwardChatIds, setSelectedForwardChatIds] = useState<string[]>([])
   const [forwardSearchQuery, setForwardSearchQuery] = useState('')
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null)
-  const forwardTargets = chats.filter((item) => sallamConversationIds.includes(item.id) && item.id !== activeChatId && item.encryptionMode !== 'E2EE' && item.name.toLowerCase().includes(forwardSearchQuery.trim().toLowerCase()))
+  const forwardTargets = chats.filter((item) => sallamConversationIds.includes(item.id) && item.id !== activeChatId && item.name.toLowerCase().includes(forwardSearchQuery.trim().toLowerCase()))
   const menuMessage = contextMenu && activeChatId
     ? messages[activeChatId]?.find((m) => m.id === contextMenu.messageId)
     : undefined
@@ -790,7 +790,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
                   <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand/15 font-semibold text-brand">{target.name.slice(0, 1).toUpperCase()}</span>
                   <span className="min-w-0 flex-1 truncate">{target.name}</span>
                 </label>
-              }) : <p className="py-5 text-center text-sm text-gray-500">Нет доступных обычных чатов для пересылки.</p>}
+              }) : <p className="py-5 text-center text-sm text-gray-500">Нет доступных чатов для пересылки.</p>}
             </div>
             <button type="button" disabled={forwardBusy || !selectedForwardChatIds.length} onClick={() => { void forwardMessage() }} className="mt-3 w-full rounded-xl bg-brand px-4 py-3 text-sm font-semibold text-white disabled:opacity-40">{forwardBusy ? 'Отправка…' : `Отправить (${selectedForwardChatIds.length})`}</button>
           </div>
