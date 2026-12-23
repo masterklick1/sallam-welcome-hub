@@ -134,6 +134,41 @@ export class MediaService {
     return { uploadId, stagingKey, storageKey: finalKey, fileName, mimeType, sizeBytes, alreadyCommitted: false };
   }
 
+  async prepareForwardAttachments(sourceAttachmentIdsValue: unknown) {
+    if (!Array.isArray(sourceAttachmentIdsValue) || sourceAttachmentIdsValue.length < 1 || sourceAttachmentIdsValue.length > 10 ||
+      sourceAttachmentIdsValue.some((id) => typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id))) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Forwarded attachment IDs are invalid.");
+    }
+    const sourceIds = [...new Set(sourceAttachmentIdsValue as string[])];
+    if (sourceIds.length !== sourceAttachmentIdsValue.length) throw new ApiError(422, "VALIDATION_FAILED", "Duplicate attachment IDs are not allowed.");
+    const sources = await this.db.attachment.findMany({
+      where: { id: { in: sourceIds }, message: { deletedAt: null, conversation: { members: { some: { userId: this.userId, leftAt: null } } } } },
+      select: { id: true, storageKey: true, fileName: true, mimeType: true, sizeBytes: true },
+    });
+    if (sources.length !== sourceIds.length) throw new ApiError(403, "FORBIDDEN", "You cannot forward one or more attachments.");
+    const prepared: Array<{ storageKey: string; fileName: string; mimeType: string; sizeBytes: number }> = [];
+    try {
+      for (const source of sources) {
+        const object = await this.bucket.get(source.storageKey);
+        if (!object) throw new ApiError(404, "NOT_FOUND", "A source attachment is missing.");
+        const storageKey = `attachments/${crypto.randomUUID()}`;
+        await this.bucket.put(storageKey, object.body, {
+          httpMetadata: { contentType: source.mimeType, cacheControl: "private, no-store" },
+          customMetadata: { ownerId: this.userId, fileName: source.fileName, mimeType: source.mimeType, sizeBytes: String(source.sizeBytes) },
+        });
+        prepared.push({ storageKey, fileName: source.fileName, mimeType: source.mimeType, sizeBytes: Number(source.sizeBytes) });
+      }
+      return prepared;
+    } catch (error) {
+      await Promise.all(prepared.map((item) => this.bucket.delete(item.storageKey).catch(() => undefined)));
+      throw error;
+    }
+  }
+
+  async rollbackForwardAttachments(items: Array<{ storageKey: string }>) {
+    await Promise.all(items.map((item) => this.bucket.delete(item.storageKey).catch(() => undefined)));
+  }
+
   async finalizeMessageAttachment(prepared: { stagingKey: string }) {
     await this.bucket.delete(prepared.stagingKey);
   }
