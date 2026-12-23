@@ -21,6 +21,7 @@ export default function GroupSettingsModal() {
     changeGroupMemberRole,
     transferGroupOwnership,
     deleteGroup,
+    uploadGroupAvatar,
     regenerateGroupInviteLink,
   } = useChatStore()
 
@@ -30,6 +31,7 @@ export default function GroupSettingsModal() {
   const [groupDescription, setGroupDescription] = useState('')
   const [memberSearch, setMemberSearch] = useState('')
   const [transferUserId, setTransferUserId] = useState('')
+  const [avatarBusy, setAvatarBusy] = useState(false)
   const currentUserId = readSallamSession()?.userId
   const myRole = activeGroupSettingsId ? groupSettings[activeGroupSettingsId]?.members.find((member) => member.id === currentUserId)?.role : undefined
 
@@ -105,6 +107,29 @@ export default function GroupSettingsModal() {
         <div className="px-5 py-4 space-y-5">
           <div className="space-y-2.5">
             <p className="text-[13px] font-medium text-gray-600 dark:text-gray-300">{t('group.profile')}</p>
+            <div className="flex items-center gap-3">
+              {group.avatar ? (
+                <img src={group.avatar} alt="" className="h-14 w-14 rounded-2xl object-cover" />
+              ) : (
+                <div className="h-14 w-14 rounded-2xl bg-brand/10 text-brand flex items-center justify-center text-xl">👥</div>
+              )}
+              <label className="cursor-pointer rounded-xl bg-gray-100 dark:bg-surface-variant-dark px-3 py-2 text-sm text-gray-700 dark:text-gray-200">
+                {avatarBusy ? 'Загружаем…' : 'Изменить фото группы'}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  className="hidden"
+                  disabled={avatarBusy || myRole === 'MEMBER'}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    if (!file) return
+                    setAvatarBusy(true)
+                    void uploadGroupAvatar(group.id, file).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось загрузить фото группы.')).finally(() => setAvatarBusy(false))
+                    event.target.value = ''
+                  }}
+                />
+              </label>
+            </div>
             <input
               type="text"
               value={groupName}
