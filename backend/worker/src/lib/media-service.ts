@@ -97,6 +97,45 @@ export class MediaService {
     return { uploadId, fileName: originalName, mimeType: actualType, sizeBytes: raw.byteLength };
   }
 
+  async uploadGroupAvatar(conversationId: string, request: Request) {
+    const member = await this.db.conversationMember.findFirst({
+      where: { conversationId, userId: this.userId, leftAt: null, role: { in: ["OWNER", "ADMIN"] } },
+      select: { id: true },
+    });
+    if (!member) throw new ApiError(403, "FORBIDDEN", "Only group administrators can change the group avatar.");
+    const group = await this.db.conversation.findFirst({ where: { id: conversationId, type: "GROUP" }, select: { id: true } });
+    if (!group) throw new ApiError(404, "NOT_FOUND", "Group not found.");
+    const uploaded = await this.upload(request);
+    const stagingKey = `staging/${this.userId}/${uploaded.uploadId}`;
+    const avatarKey = `group-avatars/${conversationId}/${uploaded.uploadId}`;
+    const staged = await this.bucket.get(stagingKey);
+    if (!staged) throw new ApiError(404, "NOT_FOUND", "Uploaded avatar was not found.");
+    await this.bucket.put(avatarKey, staged.body, {
+      httpMetadata: { contentType: uploaded.mimeType, cacheControl: "private, no-store" },
+      customMetadata: { ownerId: this.userId, conversationId, fileName: uploaded.fileName },
+    });
+    await this.bucket.delete(stagingKey);
+    await this.db.conversation.update({ where: { id: conversationId }, data: { avatarKey } });
+    const memberIds = (await this.db.conversationMember.findMany({ where: { conversationId, leftAt: null }, select: { userId: true } })).map((item) => item.userId);
+    return { conversationId, avatarKey, memberIds };
+  }
+
+  async downloadGroupAvatar(conversationId: string): Promise<Response> {
+    const group = await this.db.conversation.findFirst({
+      where: { id: conversationId, type: "GROUP", members: { some: { userId: this.userId, leftAt: null } } },
+      select: { avatarKey: true },
+    });
+    if (!group?.avatarKey) throw new ApiError(404, "NOT_FOUND", "Group avatar not found.");
+    const object = await this.bucket.get(group.avatarKey);
+    if (!object) throw new ApiError(404, "NOT_FOUND", "Group avatar not found.");
+    return new Response(object.body, { status: 200, headers: {
+      "content-type": object.httpMetadata?.contentType || "application/octet-stream",
+      "content-length": String(object.size),
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+    } });
+  }
+
   async prepareMessageAttachment(uploadIdValue: unknown) {
     const uploadId = typeof uploadIdValue === "string" ? uploadIdValue.trim() : "";
     if (!/^[0-9a-f-]{36}$/i.test(uploadId)) throw new ApiError(422, "VALIDATION_FAILED", "Upload details are invalid.");
