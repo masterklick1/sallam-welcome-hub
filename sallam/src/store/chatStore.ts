@@ -1151,6 +1151,36 @@ export const useChatStore = create<ChatState>((set, get) => ({
         chats: sortChatsByPinnedAndTime(mergedChats),
       }
     })
+
+    // Group avatars are stored in private R2 and represented in the UI by
+    // temporary blob URLs. Rehydrate them from the authenticated avatar endpoint
+    // after every app start so refreshes and other members see the same photo.
+    const groupIds = uniqueConversations
+      .filter((conversation) => conversation.type === 'GROUP')
+      .map((conversation) => conversation.id)
+    await Promise.allSettled(groupIds.map(async (groupId) => {
+      const details = await getSallamGroupDetails(groupId)
+      if (!details.avatarKey) return
+      const blob = await downloadSallamGroupAvatar(groupId)
+      const avatarUrl = URL.createObjectURL(blob)
+      const latestSession = readSallamSession()
+      if (!latestSession?.userId || latestSession.userId !== session.userId) {
+        URL.revokeObjectURL(avatarUrl)
+        return
+      }
+      set((state) => ({
+        chats: state.chats.map((chat) => chat.id === groupId ? { ...chat, avatar: avatarUrl, name: details.title, description: details.description || undefined } : chat),
+        groupSettings: {
+          ...state.groupSettings,
+          [groupId]: {
+            ...(state.groupSettings[groupId] || { icon: '👥', groupType: 'private' as const }),
+            avatarUrl,
+            inviteLink: details.inviteLink || '',
+            members: details.members.map((member) => ({ id: member.id, name: member.displayName, role: member.role })),
+          },
+        },
+      }))
+    }))
   },
 
   enableSallamConversationE2EE: async (conversationId) => {
