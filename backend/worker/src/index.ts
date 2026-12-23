@@ -337,6 +337,20 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       data = result;
       realtimePayload = { event: "conversation_updated", ...result };
       realtimeRecipients = memberIds;
+    } else if (/^\/api\/v1\/conversations\/[0-9a-f-]{36}\/pin$/i.test(path) && request.method === "POST") {
+      const conversationId = path.split("/")[4]!;
+      const input = await readJsonBody(request);
+      const result = await service.pinMessage(conversationId, (input as Record<string, unknown>)?.messageId);
+      const { memberIds, ...pinData } = result;
+      data = pinData;
+      realtimePayload = { event: "conversation_updated", ...pinData };
+      realtimeRecipients = memberIds;
+    } else if (/^\/api\/v1\/conversations\/[0-9a-f-]{36}\/pin$/i.test(path) && request.method === "DELETE") {
+      const conversationId = path.split("/")[4]!;
+      const { memberIds, ...pinData } = await service.unpinMessage(conversationId);
+      data = pinData;
+      realtimePayload = { event: "conversation_updated", ...pinData };
+      realtimeRecipients = memberIds;
     } else if (path === "/api/v1/conversations" && request.method === "GET") {
       data = await service.listConversations();
     } else if (path === "/api/v1/conversations" && request.method === "POST") {
@@ -819,7 +833,7 @@ export default {
         url.pathname === "/api/v1/privacy" ||
         url.pathname === "/api/v1/blocks" ||
         /^\/api\/v1\/blocks\/[0-9a-f-]{36}$/i.test(url.pathname) ||
-        /^\/api\/v1\/conversations\/[0-9a-f-]{36}$/i.test(url.pathname) ||
+        /^\/api\/v1\/conversations\/[0-9a-f-]{36}(?:\/pin)?$/i.test(url.pathname) ||
         url.pathname === "/api/v1/conversations" ||
         url.pathname === "/api/v1/messages" ||
         url.pathname === "/api/v1/translate" ||
