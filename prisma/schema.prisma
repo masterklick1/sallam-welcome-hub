@@ -223,11 +223,13 @@ model Conversation {
   // Lifetime of new messages in seconds; null keeps them forever.
   disappearAfterSeconds Int?
   encryptionMode    ConversationEncryptionMode @default(PLAINTEXT)
+  pinnedMessageId   String?            @db.Uuid
 
   members           ConversationMember[]
   messages          Message[]
   typingStates      TypingState[]
   e2eeEnvelopes     E2EEEnvelope[]
+  pinnedMessage     Message?           @relation("PinnedConversationMessage", fields: [pinnedMessageId], references: [id], onDelete: SetNull)
 
   @@index([lastMessageAt])
 }
@@ -278,6 +280,8 @@ model Message {
   reactions         MessageReaction[]
   hiddenFor         MessageHidden[]
   e2eeEnvelopes     E2EEEnvelope[]
+  isForwarded       Boolean      @default(false)
+  pinnedInConversations Conversation[] @relation("PinnedConversationMessage")
 
   @@unique([senderId, clientMessageId])
   @@index([conversationId, createdAt, id])
