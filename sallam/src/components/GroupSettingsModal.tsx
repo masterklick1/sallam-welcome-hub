@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Copy, Link2, Plus, RefreshCcw, Users, X } from 'lucide-react'
+import { Copy, Link2, Plus, RefreshCcw, Users, X, ArrowLeftRight, Trash2 } from 'lucide-react'
 import { useChatStore } from '@/store/chatStore'
 import { useT } from '@/lib/i18n'
+import { readSallamSession } from '@/lib/sallam-api'
 
 const PRESET_ICONS = ['👥', '💼', '🚀', '❤️', '🎯', '🔥', '📌', '🕊️']
 
 export default function GroupSettingsModal() {
   const {
     chats,
+    sallamConversationIds,
     showGroupSettingsModal,
     activeGroupSettingsId,
     groupSettings,
@@ -16,6 +18,10 @@ export default function GroupSettingsModal() {
     updateGroupProfile,
     addGroupMember,
     removeGroupMember,
+    changeGroupMemberRole,
+    transferGroupOwnership,
+    deleteGroup,
+    uploadGroupAvatar,
     regenerateGroupInviteLink,
   } = useChatStore()
 
@@ -24,6 +30,10 @@ export default function GroupSettingsModal() {
   const [groupName, setGroupName] = useState('')
   const [groupDescription, setGroupDescription] = useState('')
   const [memberSearch, setMemberSearch] = useState('')
+  const [transferUserId, setTransferUserId] = useState('')
+  const [avatarBusy, setAvatarBusy] = useState(false)
+  const currentUserId = readSallamSession()?.userId
+  const myRole = activeGroupSettingsId ? groupSettings[activeGroupSettingsId]?.members.find((member) => member.id === currentUserId)?.role : undefined
 
   const group = useMemo(
     () => chats.find((chat) => chat.id === activeGroupSettingsId),
@@ -37,7 +47,7 @@ export default function GroupSettingsModal() {
     const query = memberSearch.trim().toLowerCase()
     const phoneDigits = query.replace(/\D/g, '')
     return chats
-      .filter((chat) => !chat.isGroup && !existingIds.has(chat.id))
+      .filter((chat) => !chat.isGroup && !!chat.peerId && sallamConversationIds.includes(chat.id) && !existingIds.has(chat.peerId))
       .filter((chat) => {
         if (!query) return true
         const byText = [chat.name, chat.login, chat.id]
@@ -46,7 +56,7 @@ export default function GroupSettingsModal() {
         const byPhone = phoneDigits.length > 0 && !!chat.phone && chat.phone.replace(/\D/g, '').includes(phoneDigits)
         return byText || byPhone
       })
-  }, [chats, settings, memberSearch])
+  }, [chats, sallamConversationIds, settings, memberSearch])
 
   useEffect(() => {
     if (!group) return
@@ -69,10 +79,8 @@ export default function GroupSettingsModal() {
 
   const handleSaveProfile = () => {
     if (!group) return
-    void updateGroupProfile(group.id, {
-      name: groupName,
-      description: groupDescription,
-    })
+    void updateGroupProfile(group.id, { name: groupName, description: groupDescription })
+      .catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось сохранить профиль группы.'))
   }
 
   return (
@@ -97,8 +105,33 @@ export default function GroupSettingsModal() {
         <div className="px-5 py-4 space-y-5">
           <div className="space-y-2.5">
             <p className="text-[13px] font-medium text-gray-600 dark:text-gray-300">{t('group.profile')}</p>
+            <div className="flex items-center gap-3">
+              {group.avatar ? (
+                <img src={group.avatar} alt="" className="h-14 w-14 rounded-2xl object-cover" />
+              ) : (
+                <div className="h-14 w-14 rounded-2xl bg-brand/10 text-brand flex items-center justify-center text-xl">👥</div>
+              )}
+              <label className="cursor-pointer rounded-xl bg-gray-100 dark:bg-surface-variant-dark px-3 py-2 text-sm text-gray-700 dark:text-gray-200">
+                {avatarBusy ? t('group.avatarLoading') : t('group.avatarChange')}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  className="hidden"
+                  disabled={avatarBusy || myRole === 'MEMBER'}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    if (!file) return
+                    setAvatarBusy(true)
+                    void uploadGroupAvatar(group.id, file).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось загрузить фото группы.')).finally(() => setAvatarBusy(false))
+                    event.target.value = ''
+                  }}
+                />
+              </label>
+            </div>
             <input
               type="text"
+              maxLength={100}
+              disabled={myRole !== 'OWNER' && myRole !== 'ADMIN'}
               value={groupName}
               onChange={(event) => setGroupName(event.target.value)}
               placeholder={t('group.name')}
@@ -106,6 +139,8 @@ export default function GroupSettingsModal() {
             />
             <input
               type="text"
+              maxLength={500}
+              disabled={myRole !== 'OWNER' && myRole !== 'ADMIN'}
               value={groupDescription}
               onChange={(event) => setGroupDescription(event.target.value)}
               placeholder={t('group.description')}
@@ -113,6 +148,7 @@ export default function GroupSettingsModal() {
             />
             <button
               onClick={handleSaveProfile}
+              disabled={myRole !== 'OWNER' && myRole !== 'ADMIN'}
               className="h-10 px-4 rounded-xl bg-brand text-white text-sm font-medium"
             >
               {t('profile.save')}
@@ -177,21 +213,40 @@ export default function GroupSettingsModal() {
                   key={member.id}
                   className="px-3 py-2 rounded-lg bg-gray-50 dark:bg-surface-variant-dark text-sm text-gray-800 dark:text-gray-100 flex items-center justify-between gap-3"
                 >
-                  <span>{member.name}</span>
-                  {member.id !== 'usr_me' && (
-                    <button
-                      onClick={() => removeGroupMember(group.id, member.id)}
-                      className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-red-100 dark:hover:bg-red-900/30 text-red-600 dark:text-red-300"
-                      title={t('group.removeMember')}
-                    >
-                      <X size={14} />
-                    </button>
-                  )}
+                  <div className="min-w-0">
+                    <span className="block truncate">{member.name}</span>
+                    <span className="text-[11px] text-gray-500 dark:text-gray-400">
+                      {member.role === 'OWNER' ? t('group.owner') : member.role === 'ADMIN' ? t('group.admin') : t('group.member')}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {myRole === 'OWNER' && member.id !== currentUserId && member.role !== 'OWNER' && (
+                      <select
+                        value={member.role || 'MEMBER'}
+                        onChange={(event) => { void changeGroupMemberRole(group.id, member.id, event.target.value as 'ADMIN' | 'MEMBER').catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось изменить роль.')) }}
+                        className="h-8 rounded-lg px-2 text-xs bg-white dark:bg-surface-dark border border-gray-200 dark:border-gray-700"
+                        aria-label="Роль участника"
+                      >
+                        <option value="MEMBER">Участник</option>
+                        <option value="ADMIN">Администратор</option>
+                      </select>
+                    )}
+                    {member.id !== currentUserId && (myRole === 'OWNER' || (myRole === 'ADMIN' && member.role === 'MEMBER')) && (
+                      <button
+                        onClick={() => { void removeGroupMember(group.id, member.id).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось удалить участника.')) }}
+                        className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-red-100 dark:hover:bg-red-900/30 text-red-600 dark:text-red-300"
+                        title={t('group.removeMember')}
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
           </div>
 
+          {(myRole === 'OWNER' || myRole === 'ADMIN') && (
           <div>
             <p className="text-[13px] font-medium text-gray-600 dark:text-gray-300 mb-2">
               {t('group.addMembers')}
@@ -219,7 +274,7 @@ export default function GroupSettingsModal() {
                     {user.login && <div className="text-xs text-gray-500 dark:text-gray-400">@{user.login}</div>}
                   </div>
                   <button
-                    onClick={() => addGroupMember(group.id, user.id)}
+                    onClick={() => { void addGroupMember(group.id, user.peerId || user.id).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось добавить участника.')) }}
                     className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-brand/15 text-brand"
                     title={t('group.addMember')}
                   >
@@ -229,6 +284,7 @@ export default function GroupSettingsModal() {
               ))}
             </div>
           </div>
+          )}
 
           <div>
             <div className="flex items-center gap-2 mb-2">
@@ -250,7 +306,8 @@ export default function GroupSettingsModal() {
                 <Copy size={16} />
               </button>
               <button
-                onClick={() => regenerateGroupInviteLink(group.id)}
+                disabled={myRole !== 'OWNER' && myRole !== 'ADMIN'}
+                onClick={() => { void regenerateGroupInviteLink(group.id).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось обновить ссылку.')) }}
                 className="h-11 px-3 rounded-xl bg-gray-100 dark:bg-surface-variant-dark text-gray-700 dark:text-gray-200"
                 title={t('group.refreshLink')}
               >
@@ -259,6 +316,51 @@ export default function GroupSettingsModal() {
             </div>
             {copied && <p className="text-xs text-brand mt-1.5">{t('group.copied')}</p>}
           </div>
+          {myRole === 'OWNER' && (
+            <div className="space-y-2 border-t border-gray-200/60 dark:border-gray-700/40 pt-4">
+              <p className="text-[13px] font-medium text-gray-600 dark:text-gray-300">{t('group.transferOwner')}</p>
+              <div className="flex gap-2">
+                <select
+                  value={transferUserId}
+                  onChange={(event) => setTransferUserId(event.target.value)}
+                  className="min-w-0 flex-1 h-10 rounded-xl px-3 bg-gray-50 dark:bg-surface-variant-dark border border-gray-200 dark:border-gray-700 text-sm"
+                >
+                  <option value="">{t('group.chooseOwner')}</option>
+                  {settings.members.filter((member) => member.id !== currentUserId).map((member) => (
+                    <option key={member.id} value={member.id}>{member.name}</option>
+                  ))}
+                </select>
+                <button
+                  disabled={!transferUserId}
+                  onClick={() => {
+                    if (!transferUserId || !window.confirm(t('group.transferConfirm'))) return
+                    void transferGroupOwnership(group.id, transferUserId).then(() => setTransferUserId('')).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось передать права.'))
+                  }}
+                  className="h-10 px-3 rounded-xl bg-brand/10 text-brand text-sm font-medium disabled:opacity-40"
+                >
+                  <ArrowLeftRight size={15} />
+                </button>
+              </div>
+              <button
+                onClick={() => {
+                  if (!window.confirm(t('group.deleteConfirm'))) return
+                  void deleteGroup(group.id).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось удалить группу.'))
+                }}
+                className="w-full h-10 rounded-xl bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-300 text-sm font-medium flex items-center justify-center gap-2"
+              >
+                <Trash2 size={15} /> {t('group.delete')}
+              </button>
+            </div>
+          )}
+
+          {myRole !== 'OWNER' && (
+            <button
+              onClick={() => { void removeGroupMember(group.id, currentUserId || '').catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось выйти из группы.')) }}
+              className="w-full h-10 rounded-xl bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-300 text-sm font-medium"
+            >
+              {t('group.leave')}
+            </button>
+          )}
         </div>
       </div>
     </div>

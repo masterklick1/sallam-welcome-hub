@@ -172,7 +172,8 @@ async function handleAuth(request: Request, env: Env, ctx?: ExecutionContext): P
 }
 type RealtimePayload =
   | { event: "message_created" | "message_updated"; conversationId: string; message: unknown }
-  | { event: "conversation_updated"; conversationId: string; disappearAfterSeconds?: number | null; encryptionMode?: "PLAINTEXT" | "E2EE"; pinnedMessageId?: string | null }
+  | { event: "conversation_created"; conversationId: string }
+  | { event: "conversation_updated"; conversationId: string; disappearAfterSeconds?: number | null; encryptionMode?: "PLAINTEXT" | "E2EE"; pinnedMessageId?: string | null; title?: string | null; description?: string | null; avatarKey?: string | null }
   | { event: "receipts_updated"; conversationId: string; userId: string; readAt: string; receiptUpdates: Array<{ messageId: string; senderId: string; receipts: Array<{ userId: string; status: string; deliveredAt: Date | string | null; readAt: Date | string | null }> }> };
 type MessageReceiptView = { userId: string; status: string; deliveredAt: Date | string | null; readAt: Date | string | null };
 
@@ -351,6 +352,66 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       data = pinData;
       realtimePayload = { event: "conversation_updated", ...pinData };
       realtimeRecipients = memberIds;
+    } else if (path === "/api/v1/groups" && request.method === "POST") {
+      const result = await service.createGroup(await readJsonBody(request));
+      data = { conversationId: result.conversationId, inviteCode: result.inviteCode };
+      realtimePayload = { event: "conversation_created", conversationId: result.conversationId };
+      realtimeRecipients = result.memberIds;
+    } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}\/avatar$/i.test(path) && request.method === "GET" && media) {
+      return await media.downloadGroupAvatar(path.split("/")[4]!);
+    } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}\/avatar$/i.test(path) && request.method === "POST" && media) {
+      const result = await media.uploadGroupAvatar(path.split("/")[4]!, request);
+      data = { conversationId: result.conversationId, avatarKey: result.avatarKey };
+      realtimePayload = { event: "conversation_updated", conversationId: result.conversationId, avatarKey: result.avatarKey };
+      realtimeRecipients = result.memberIds;
+    } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}$/i.test(path) && request.method === "GET") {
+      data = await service.getGroupDetails(path.split("/")[4]!);
+    } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}\/owner$/i.test(path) && request.method === "PATCH") {
+      const input = await readJsonBody(request) as Record<string, unknown>;
+      const result = await service.transferGroupOwnership(path.split("/")[4]!, input.userId);
+      data = { conversationId: result.conversationId, ownerUserId: result.ownerUserId };
+      realtimePayload = { event: "conversation_updated", conversationId: result.conversationId };
+      realtimeRecipients = result.memberIds;
+    } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}$/i.test(path) && request.method === "DELETE") {
+      const result = await service.deleteGroup(path.split("/")[4]!);
+      data = { conversationId: result.conversationId, deleted: result.deleted };
+      realtimePayload = { event: "conversation_updated", conversationId: result.conversationId };
+      realtimeRecipients = result.memberIds;
+    } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}$/i.test(path) && request.method === "PATCH") {
+      const result = await service.updateGroup(path.split("/")[4]!, await readJsonBody(request));
+      const { memberIds, ...group } = result;
+      data = group;
+      realtimePayload = { event: "conversation_updated", conversationId: group.id, title: group.title, description: group.description, avatarKey: group.avatarKey };
+      realtimeRecipients = memberIds;
+    } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}\/members$/i.test(path) && request.method === "POST") {
+      const input = await readJsonBody(request) as Record<string, unknown>;
+      const result = await service.addGroupMember(path.split("/")[4]!, input.userId);
+      data = { conversationId: result.conversationId, addedUserId: result.addedUserId };
+      realtimePayload = { event: "conversation_updated", conversationId: result.conversationId };
+      realtimeRecipients = result.memberIds;
+    } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}\/members\/[0-9a-f-]{36}$/i.test(path) && request.method === "DELETE") {
+      const parts = path.split("/");
+      const result = await service.removeGroupMember(parts[4]!, parts[6]!);
+      data = { conversationId: result.conversationId, removedUserId: result.removedUserId, left: result.left };
+      realtimePayload = { event: "conversation_updated", conversationId: result.conversationId };
+      realtimeRecipients = [...result.memberIds, result.removedUserId];
+    } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}\/members\/[0-9a-f-]{36}$/i.test(path) && request.method === "PATCH") {
+      const parts = path.split("/");
+      const input = await readJsonBody(request) as Record<string, unknown>;
+      const result = await service.changeGroupMemberRole(parts[4]!, parts[6]!, input.role);
+      data = { conversationId: result.conversationId, userId: result.userId, role: result.role };
+      realtimePayload = { event: "conversation_updated", conversationId: result.conversationId };
+      realtimeRecipients = result.memberIds;
+    } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}\/invite\/regenerate$/i.test(path) && request.method === "POST") {
+      const result = await service.regenerateGroupInvite(path.split("/")[4]!);
+      data = { inviteCode: result.inviteCode, inviteLink: result.inviteLink };
+      realtimePayload = { event: "conversation_updated", conversationId: result.conversationId };
+      realtimeRecipients = result.memberIds;
+    } else if (/^\/api\/v1\/groups\/join\/[A-Za-z0-9_-]{16,64}$/i.test(path) && request.method === "POST") {
+      const result = await service.joinGroupByInvite(path.split("/")[5]!);
+      data = { conversationId: result.conversationId, joined: result.joined };
+      realtimePayload = { event: "conversation_updated", conversationId: result.conversationId };
+      realtimeRecipients = result.memberIds;
     } else if (path === "/api/v1/conversations" && request.method === "GET") {
       data = await service.listConversations();
     } else if (path === "/api/v1/conversations" && request.method === "POST") {
@@ -843,6 +904,8 @@ export default {
         /^\/api\/v1\/blocks\/[0-9a-f-]{36}$/i.test(url.pathname) ||
         /^\/api\/v1\/conversations\/[0-9a-f-]{36}(?:\/pin)?$/i.test(url.pathname) ||
         url.pathname === "/api/v1/conversations" ||
+        url.pathname === "/api/v1/groups" ||
+        /^\/api\/v1\/groups\/(?:join\/[A-Za-z0-9_-]{16,64}|[0-9a-f-]{36}(?:\/members(?:\/[0-9a-f-]{36})?|\/invite\/regenerate|\/avatar|\/owner)?)$/i.test(url.pathname) ||
         url.pathname === "/api/v1/messages" ||
         url.pathname === "/api/v1/translate" ||
         url.pathname === "/api/v1/media/upload" ||

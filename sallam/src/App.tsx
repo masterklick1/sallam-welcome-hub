@@ -12,7 +12,7 @@ import FullscreenImageViewer from '@/components/FullscreenImageViewer'
 import { MessageCircle } from 'lucide-react'
 import LoginScreen from '@/components/auth/LoginScreen'
 import AppLockOverlay from '@/components/AppLockOverlay'
-import { heartbeatSallamPresence, readSallamSession } from '@/lib/sallam-api'
+import { heartbeatSallamPresence, readSallamSession, joinSallamGroupByInvite } from '@/lib/sallam-api'
 import { isRealtimeConnected, startSallamRealtime, stopSallamRealtime } from '@/lib/sallam-realtime'
 
 export default function App() {
@@ -44,6 +44,29 @@ export default function App() {
     if (!isAuthenticated) return
     startSallamRealtime()
     return () => stopSallamRealtime()
+  }, [isAuthenticated])
+
+  // Invite links are resolved only after the user has authenticated.
+  useEffect(() => {
+    if (!isAuthenticated) return
+    const match = window.location.pathname.match(/^\/invite\/([A-Za-z0-9_-]{16,64})\/?$/)
+    if (!match) return
+    let cancelled = false
+    void (async () => {
+      try {
+        const joined = await joinSallamGroupByInvite(match[1])
+        await useChatStore.getState().initFromSallam()
+        if (cancelled) return
+        useChatStore.setState({ activeChatId: joined.conversationId, view: 'chat' })
+        await useChatStore.getState().loadSallamMessages(joined.conversationId)
+        window.history.replaceState(null, '', '/')
+      } catch (error) {
+        console.error('SALLAM group invite could not be opened:', error)
+        window.alert(error instanceof Error ? error.message : 'Ссылка-приглашение недействительна.')
+        window.history.replaceState(null, '', '/')
+      }
+    })()
+    return () => { cancelled = true }
   }, [isAuthenticated])
 
   // Heartbeat the active device so online/last-seen reflects real activity.

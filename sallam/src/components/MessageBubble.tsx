@@ -176,7 +176,8 @@ export default function MessageBubble({
   highlighted = false,
   highlightQuery = '',
 }: MessageBubbleProps) {
-  const { setFullscreenImage, emojiStyle } = useChatStore()
+  const { setFullscreenImage, emojiStyle, chats } = useChatStore()
+  const isGroupMessage = chats.some((chat) => chat.id === message.chatId && chat.isGroup)
   const t = useT()
   const language = useUserSettingsStore((state) => state.language) as TranslationLanguage
   const [translatedText, setTranslatedText] = useState<string | null>(null)
@@ -335,6 +336,16 @@ export default function MessageBubble({
     if (reached) onSwipeReply?.()
   }
 
+  if (message.kind === 'SYSTEM') {
+    return (
+      <div className="flex w-full justify-center py-1.5" aria-live="polite">
+        <div className="max-w-[88%] rounded-full border border-black/5 dark:border-white/10 bg-black/5 dark:bg-white/10 px-3.5 py-1.5 text-center text-[11px] leading-relaxed text-gray-600 dark:text-gray-300 shadow-sm">
+          {message.text}
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div
       className={clsx('relative flex', isOwn ? 'justify-end' : 'justify-start', 'animate-slide-up')}
@@ -409,6 +420,12 @@ export default function MessageBubble({
               <path d="M10 0 Q10 20 0 20 Q5 20 10 10 Z" />
             </svg>
           </span>
+        )}
+
+        {isGroupMessage && !isOwn && message.senderName && (
+          <div className="mb-1 text-[11px] font-semibold tracking-wide text-brand">
+            {message.senderName}
+          </div>
         )}
 
         {message.isForwarded && (

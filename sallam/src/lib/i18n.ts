@@ -203,6 +203,17 @@ const ru = {
   'group.search': 'Поиск по имени, логину, телефону',
   'group.noUsers': 'Пользователи не найдены',
   'group.create': 'Создать группу',
+  'group.owner': 'Владелец',
+  'group.admin': 'Администратор',
+  'group.member': 'Участник',
+  'group.avatarChange': 'Изменить фото группы',
+  'group.avatarLoading': 'Загружаем…',
+  'group.transferOwner': 'Передача прав владельца',
+  'group.chooseOwner': 'Выберите нового владельца',
+  'group.delete': 'Удалить группу',
+  'group.deleteConfirm': 'Удалить группу вместе с историей? Это действие нельзя отменить.',
+  'group.transferConfirm': 'Передать права владельца этому участнику?',
+  'group.leave': 'Выйти из группы',
 } as const
 
 export type BaseTranslationKey = keyof typeof ru
@@ -397,6 +408,17 @@ const en: Record<BaseTranslationKey, string> = {
   'group.search': 'Search by name, username or phone',
   'group.noUsers': 'No users found',
   'group.create': 'Create group',
+  'group.owner': 'Owner',
+  'group.admin': 'Administrator',
+  'group.member': 'Member',
+  'group.avatarChange': 'Change group photo',
+  'group.avatarLoading': 'Uploading…',
+  'group.transferOwner': 'Transfer ownership',
+  'group.chooseOwner': 'Select a new owner',
+  'group.delete': 'Delete group',
+  'group.deleteConfirm': 'Delete this group and its history? This cannot be undone.',
+  'group.transferConfirm': 'Transfer group ownership to this member?',
+  'group.leave': 'Leave group',
 }
 
 const dictionaries: Record<AppLanguage, Record<TranslationKey, string>> = {
