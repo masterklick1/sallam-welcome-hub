@@ -1,4 +1,4 @@
-import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaPostgresAdapter } from "@prisma/adapter-ppg";
 import { PrismaClient } from "../generated/prisma/client";
 
 export interface DatabaseEnv {
@@ -10,12 +10,10 @@ export function createDatabase(env: DatabaseEnv): PrismaClient {
     throw new Error("DATABASE_URL is not configured.");
   }
 
-  // Each Durable Object reuses one small pool across WebSocket commands.
-  const adapter = new PrismaPg({
+  // Prisma Postgres serverless driver uses HTTP/WebSockets from Workers.
+  // This avoids opening a new PostgreSQL TCP/TLS connection for each request.
+  const adapter = new PrismaPostgresAdapter({
     connectionString: env.DATABASE_URL,
-    max: 1,
-    connectionTimeoutMillis: 10_000,
-    idleTimeoutMillis: 60_000,
   });
   return new PrismaClient({ adapter });
 }
