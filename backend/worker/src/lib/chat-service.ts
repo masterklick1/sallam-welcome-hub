@@ -417,7 +417,7 @@ export class ChatService {
     const target = await this.db.user.findFirst({ where: { id: targetUserId, isActive: true }, select: { id: true, displayName: true } });
     if (!target) throw new ApiError(404, "NOT_FOUND", "User not found.");
     const existing = await this.db.conversationMember.findUnique({ where: { conversationId_userId: { conversationId, userId: targetUserId } }, select: { leftAt: true } });
-    if (existing && existing.leftAt === null) throw new ApiError(409, "ALREADY_MEMBER", "User is already in this group.");
+    if (existing && existing.leftAt === null) throw new ApiError(409, "CONFLICT", "User is already in this group.");
     await this.db.conversationMember.upsert({
       where: { conversationId_userId: { conversationId, userId: targetUserId } },
       create: { conversationId, userId: targetUserId, role: "MEMBER" },
@@ -434,7 +434,7 @@ export class ChatService {
     const actor = selfLeave ? await this.requireMembership(conversationId) : await this.requireGroupAdmin(conversationId);
     const target = await this.db.conversationMember.findFirst({ where: { conversationId, userId: targetUserId, leftAt: null }, select: { role: true, user: { select: { displayName: true } } } });
     if (!target) throw new ApiError(404, "NOT_FOUND", "Group member not found.");
-    if (selfLeave && target.role === "OWNER") throw new ApiError(409, "OWNER_TRANSFER_REQUIRED", "Transfer ownership before leaving the group.");
+    if (selfLeave && target.role === "OWNER") throw new ApiError(409, "CONFLICT", "Transfer ownership before leaving the group.");
     if (!selfLeave && (target.role === "OWNER" || (actor.role === "ADMIN" && target.role === "ADMIN"))) throw new ApiError(403, "FORBIDDEN", "This member cannot be removed by your role.");
     await this.db.conversationMember.updateMany({ where: { conversationId, userId: targetUserId, leftAt: null }, data: { leftAt: new Date() } });
     const actorUser = await this.db.user.findUnique({ where: { id: this.userId }, select: { displayName: true } });
