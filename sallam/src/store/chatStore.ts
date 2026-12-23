@@ -29,6 +29,29 @@ const sallamMessageLoadsInFlight = new Set<string>()
 const decryptedE2EEPlaintextCache = new Map<string, string>()
 const e2eeMessageCacheKey = (conversationId: string, messageId: string) => `${conversationId}:${messageId}`
 
+const CONTACTS_CACHE_KEY = 'sallam.contacts.v1'
+
+function readContactsCache(): Chat[] {
+  try {
+    const userId = readSallamSession()?.userId
+    if (!userId) return []
+    const parsed = JSON.parse(localStorage.getItem(CONTACTS_CACHE_KEY) || '{}') as Record<string, Chat[]>
+    return Array.isArray(parsed[userId]) ? parsed[userId] : []
+  } catch { return [] }
+}
+
+function writeContactsCache(chats: Chat[]) {
+  try {
+    const userId = readSallamSession()?.userId
+    if (!userId) return
+    const parsed = JSON.parse(localStorage.getItem(CONTACTS_CACHE_KEY) || '{}') as Record<string, Chat[]>
+    parsed[userId] = chats
+    const users = Object.keys(parsed)
+    while (users.length > 5) delete parsed[users.shift()!]
+    localStorage.setItem(CONTACTS_CACHE_KEY, JSON.stringify(parsed))
+  } catch { /* Best-effort UI cache; Tinode remains authoritative. */ }
+}
+
 const SALLAM_SYNC_CURSOR_KEY = 'sallam.syncCursors.v1'
 const SALLAM_MESSAGES_CACHE_KEY = 'sallam.messages.v1'
 
@@ -548,7 +571,7 @@ const initialGroupSettings: Record<string, GroupSettings> = {
 }
 
 export const useChatStore = create<ChatState>((set, get) => ({
-  chats: [],
+  chats: readContactsCache(),
   messages: readSallamMessagesCache(),
   sallamConversationIds: [],
   activeChatId: null,
@@ -1502,6 +1525,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     const sortedChats = sortChatsByPinnedAndTime(nextChats)
     set({ chats: sortedChats })
+    writeContactsCache(sortedChats)
 
     sortedChats
       .filter((chat) => !chat.lastMessage)
