@@ -454,6 +454,35 @@ export class ChatService {
     return { conversationId, memberIds, userId: targetUserId, role: roleValue };
   }
 
+  async transferGroupOwnership(conversationId: string, targetUserIdValue: unknown) {
+    await this.requireGroupAdmin(conversationId, true);
+    const targetUserId = cleanString(targetUserIdValue, 64);
+    if (!/^[0-9a-f-]{36}$/i.test(targetUserId) || targetUserId === this.userId) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Select another active group member.");
+    }
+    const target = await this.db.conversationMember.findFirst({
+      where: { conversationId, userId: targetUserId, leftAt: null },
+      select: { id: true },
+    });
+    if (!target) throw new ApiError(404, "NOT_FOUND", "Group member not found.");
+    await this.db.$transaction(async (tx) => {
+      await tx.conversationMember.updateMany({ where: { conversationId, userId: this.userId, leftAt: null, role: "OWNER" }, data: { role: "ADMIN" } });
+      await tx.conversationMember.update({ where: { id: target.id }, data: { role: "OWNER" } });
+    });
+    const actor = await this.db.user.findUnique({ where: { id: this.userId }, select: { displayName: true } });
+    const recipient = await this.db.user.findUnique({ where: { id: targetUserId }, select: { displayName: true } });
+    await this.createGroupSystemMessage(conversationId, `${actor?.displayName || "Владелец"} передал(а) права владельца пользователю ${recipient?.displayName || "участник"}`);
+    const memberIds = (await this.db.conversationMember.findMany({ where: { conversationId, leftAt: null }, select: { userId: true } })).map((item) => item.userId);
+    return { conversationId, memberIds, ownerUserId: targetUserId };
+  }
+
+  async deleteGroup(conversationId: string) {
+    await this.requireGroupAdmin(conversationId, true);
+    const memberIds = (await this.db.conversationMember.findMany({ where: { conversationId, leftAt: null }, select: { userId: true } })).map((item) => item.userId);
+    await this.db.conversation.delete({ where: { id: conversationId } });
+    return { conversationId, memberIds, deleted: true };
+  }
+
   async regenerateGroupInvite(conversationId: string) {
     await this.requireGroupAdmin(conversationId);
     const inviteCode = this.createGroupInviteCode();
