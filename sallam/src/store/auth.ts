@@ -3,7 +3,7 @@ import { t } from '@/lib/i18n'
 import { normalizeEmail } from '@/lib/phone-utils'
 import {
   clearSallamSession, loginWithSallam, logoutSallam, readSallamSession,
-  refreshSallamSession, saveSallamSession, startRegistration, verifyRegistration, getMySallamProfile,
+  refreshSallamSession, saveSallamSession, startRegistration, verifyRegistration, getMySallamProfile, downloadMySallamAvatar,
   SallamApiError,
 } from '@/lib/sallam-api'
 import { useChatStore } from './chatStore'
@@ -74,7 +74,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   loadProfile: async () => {
     try {
       const profile = await getMySallamProfile()
-      set({ displayName: profile.displayName, username: profile.username, sallamGoNumber: profile.sallamGoNumber })
+      let avatarUrl: string | null = null
+      if (profile.avatarKey) {
+        try { avatarUrl = URL.createObjectURL(await downloadMySallamAvatar()) } catch (error) {
+          console.warn('Could not load SALLAM profile avatar:', error)
+        }
+      }
+      const previousAvatar = get().avatar
+      set({ displayName: profile.displayName, username: profile.username, sallamGoNumber: profile.sallamGoNumber, avatar: avatarUrl })
+      if (previousAvatar?.startsWith('blob:') && previousAvatar !== avatarUrl) URL.revokeObjectURL(previousAvatar)
     } catch (error) {
       console.warn('Could not load SALLAM profile details:', error)
     }
