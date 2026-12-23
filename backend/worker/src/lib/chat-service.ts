@@ -260,6 +260,10 @@ export class ChatService {
       .find((member) => member.user.id === this.userId)?.user.showOnlineTo);
     return rows.map(({ conversation, e2eeAcceptedAt }) => ({
       ...conversation,
+      pinnedMessage: conversation.pinnedMessage ? {
+        ...conversation.pinnedMessage,
+        attachments: conversation.pinnedMessage.attachments.map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
+      } : null,
       e2eeAcceptedByMe: e2eeAcceptedAt !== null,
       members: conversation.members.map((m) => {
         const devices = m.user.devices ?? [];
