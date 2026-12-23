@@ -3,6 +3,7 @@ import {
   type RawQuery, type RealtimeSender,
 } from "./realtime-store";
 import { isTranslationLanguage, translateText, type TranslationAI } from "./translation";
+import type { E2EEEarlyDeliveryHooks, E2EEPreparedEnvelope } from "./e2ee-relay-service";
 
 type GatewayEnv = {
   DATABASE_URL?: string;
@@ -33,10 +34,15 @@ type ClientCommand =
   | { type: "send_message"; requestId: string; conversationId: string; clientMessageId: string; text: string; replyToId?: string; translateFrom?: string; translateTo?: string }
   | { type: "mark_read"; requestId: string; conversationId: string }
   | { type: "typing"; requestId: string; conversationId: string; typing: boolean }
-  | { type: "watch_presence"; requestId: string; conversationId: string };
+  | { type: "watch_presence"; requestId: string; conversationId: string }
+  | { type: "send_e2ee_envelopes"; requestId: string; conversationId: string; clientEnvelopeId: string; protocolVersion: 1; envelopes: Array<{ recipientDeviceId: string; ciphertext: string }> };
 
 /** Database client retained for the lifetime of this Durable Object instance. */
-export type GatewayDatabase = { query: RawQuery; loadMessage?: (userId: string, sessionId: string, messageId: string, conversationId: string) => Promise<Record<string, unknown> | null> };
+export type GatewayDatabase = {
+  query: RawQuery;
+  loadMessage?: (userId: string, sessionId: string, messageId: string, conversationId: string) => Promise<Record<string, unknown> | null>;
+  sendE2EEEnvelopes?: (userId: string, sessionId: string, value: unknown, hooks: E2EEEarlyDeliveryHooks) => ReturnType<import("./e2ee-relay-service").E2EERelayService["sendEnvelopesRelayFirst"]>;
+};
 export type GatewayDatabaseFactory = (env: GatewayEnv) => Promise<GatewayDatabase>;
 
 // A sender/recipient snapshot confirmed by the database for this session and
@@ -58,14 +64,18 @@ const WATCHER_PREFIX = "watcher:";
 const LAST_SEEN_KEY = "last-seen";
 
 const defaultDatabaseFactory: GatewayDatabaseFactory = async (env) => {
-  const [{ createDatabase }, { ChatService }] = await Promise.all([import("./database"), import("./chat-service")]);
+  const [{ createDatabase }, { ChatService }, { E2EERelayService }] = await Promise.all([
+    import("./database"), import("./chat-service"), import("./e2ee-relay-service"),
+  ]);
   const prisma = createDatabase(env);
+  const e2ee = new E2EERelayService(prisma);
   return {
     query: (sql, params) => prisma.$queryRawUnsafe(sql, ...params) as Promise<Array<Record<string, unknown>>>,
     loadMessage: (userId, sessionId, messageId, conversationId) =>
       (new ChatService(prisma, userId, sessionId) as unknown as {
         loadFullMessage(id: string, conversationId: string): Promise<Record<string, unknown> | null>;
       }).loadFullMessage(messageId, conversationId),
+    sendE2EEEnvelopes: (userId, sessionId, value, hooks) => e2ee.sendEnvelopesRelayFirst(userId, sessionId, value, hooks),
   };
 };
 
@@ -228,14 +238,14 @@ export class SallamUserGateway {
 
   async webSocketMessage(socket: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     if (raw === "ping") { try { socket.send("pong"); } catch { /* closing */ } return; }
-    if (typeof raw !== "string" || raw.length > 16_384) {
+    if (typeof raw !== "string" || raw.length > 1_500_000) {
       this.sendError(socket, "", "INVALID_FRAME", "Realtime frame is invalid."); return;
     }
     let command: ClientCommand;
     try { command = JSON.parse(raw) as ClientCommand; }
     catch { this.sendError(socket, "", "INVALID_FRAME", "Realtime frame is invalid."); return; }
     if (!command || typeof command !== "object" ||
-      !["send_message", "mark_read", "typing", "watch_presence"].includes(command.type) ||
+      !["send_message", "mark_read", "typing", "watch_presence", "send_e2ee_envelopes"].includes(command.type) ||
       typeof command.requestId !== "string" || !ID_PATTERN.test(command.requestId) ||
       !isUuid(command.conversationId)) {
       this.sendError(socket, typeof command?.requestId === "string" ? command.requestId : "", "VALIDATION_FAILED", "Realtime command is invalid."); return;
@@ -252,6 +262,14 @@ export class SallamUserGateway {
       this.sendError(socket, command.requestId, "VALIDATION_FAILED", "Text message details are invalid."); return;
     }
 
+    if (command.type === "send_e2ee_envelopes" &&
+      (typeof command.clientEnvelopeId !== "string" || !ID_PATTERN.test(command.clientEnvelopeId) ||
+        command.protocolVersion !== 1 || !Array.isArray(command.envelopes) || command.envelopes.length < 1 || command.envelopes.length > 64 ||
+        command.envelopes.some((item) => !item || typeof item.recipientDeviceId !== "string" || !isUuid(item.recipientDeviceId) ||
+          typeof item.ciphertext !== "string" || item.ciphertext.length < 24 || item.ciphertext.length > 22_000))) {
+      this.sendError(socket, command.requestId, "VALIDATION_FAILED", "Encrypted envelope details are invalid."); return;
+    }
+
     if (command.type === "typing" || command.type === "watch_presence") {
       await this.handleLive(socket, identity, command);
       return;
@@ -262,6 +280,7 @@ export class SallamUserGateway {
     try {
       const open = async () => this.getDatabase();
       if (command.type === "send_message") await this.handleSend(socket, identity, command, open, timing);
+      else if (command.type === "send_e2ee_envelopes") await this.handleE2EESend(socket, identity, command, timing);
       else await this.handleRead(socket, identity, command, open, timing);
     } catch (error) {
       const candidate = error as { status?: number; code?: string; message?: string };
@@ -272,6 +291,57 @@ export class SallamUserGateway {
       timing.totalMs = ms(startedAt);
       console.log("[SALLAM_RT_TIMING]", JSON.stringify(timing));
     }
+  }
+
+  private async handleE2EESend(
+    socket: WebSocket, identity: SocketIdentity,
+    command: Extract<ClientCommand, { type: "send_e2ee_envelopes" }>,
+    timing: Record<string, number | string>,
+  ): Promise<void> {
+    const database = await this.getDatabase();
+    if (!database.sendE2EEEnvelopes) throw new Error("E2EE realtime transport is unavailable.");
+    const accessKey = this.accessKey(identity.sessionId, command.conversationId);
+    const startedAt = performance.now();
+    const result = await database.sendE2EEEnvelopes(identity.userId, identity.sessionId, command, {
+      deliver: async (envelopes: E2EEPreparedEnvelope[]) => {
+        await Promise.all(envelopes.map(async (envelope) => {
+          const payload: RealtimeEvent = {
+            event: "e2ee_envelope", id: envelope.id, envelopeId: envelope.id,
+            messageId: envelope.messageId, conversationId: envelope.conversationId,
+            senderUserId: envelope.senderUserId, senderDeviceId: envelope.senderDeviceId,
+            senderProtocolDeviceId: envelope.senderProtocolDeviceId, targetDeviceId: envelope.recipientDeviceId,
+            protocolVersion: 1, ciphertext: envelope.ciphertext, createdAt: envelope.createdAt.toISOString(),
+          };
+          if (envelope.recipientUserId === identity.userId) {
+            if (this.sendLocal(payload, undefined, envelope.recipientDeviceId) < 1) throw new Error("Recipient device is not connected.");
+          } else {
+            const delivered = await this.relay([envelope.recipientUserId], payload);
+            if (!delivered.includes(envelope.recipientUserId)) throw new Error("Recipient device is not connected.");
+          }
+        }));
+      },
+      retract: async (messageId, userIds) => {
+        const failed: RealtimeEvent = { event: "message_failed", conversationId: command.conversationId, messageId };
+        this.sendLocal(failed);
+        await this.relay(userIds.filter((userId) => userId !== identity.userId), failed);
+      },
+      schedulePersistence: (task, messageId) => {
+        this.state.waitUntil(task.then(async (persisted) => {
+          if (persisted.inserted < 1) return;
+          const message = await database.loadMessage?.(identity.userId, identity.sessionId, messageId, command.conversationId);
+          if (!message) return;
+          const event: RealtimeEvent = { event: "message_created", conversationId: command.conversationId, message };
+          const snapshot = await this.readAccess(accessKey);
+          this.sendLocal(event);
+          if (snapshot?.recipientIds.length) await this.relay(snapshot.recipientIds, event);
+        }).catch((error) => console.error("[SALLAM_E2EE] realtime background persistence failed", String(error))));
+      },
+    });
+    timing.preflightAndRelayMs = ms(startedAt);
+    this.send(socket, {
+      type: "command_ack", requestId: command.requestId,
+      result: { messageId: result.messageId, accepted: result.accepted, envelopeIds: result.envelopes.map((item) => item.id) },
+    });
   }
 
   private async handleSend(
