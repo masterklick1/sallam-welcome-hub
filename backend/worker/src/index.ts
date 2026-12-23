@@ -536,7 +536,6 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
   }
   const path = new URL(request.url).pathname;
   const prisma = createReusableDatabase(env);
-  let disconnectDeferred = false;
   try {
     const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
     const fastEnvelopeSend = request.method === "POST" &&
@@ -646,7 +645,6 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
         },
         ...(ctx ? {
           schedulePersistence: (task: Promise<{ inserted: number }>, messageId: string) => {
-            disconnectDeferred = true;
             ctx.waitUntil(task
               .then(async (persisted) => {
                 if (persisted.inserted > 0) {
@@ -656,7 +654,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
               .catch((error) => {
                 console.error("[SALLAM_E2EE] background persistence task failed", String(error));
               })
-              ));
+              );
           },
         } : {}),
       });
