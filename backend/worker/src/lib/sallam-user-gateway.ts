@@ -320,9 +320,10 @@ export class SallamUserGateway {
             this.sendLocal(payload, undefined, envelope.recipientDeviceId);
           } else {
             // Do not turn a temporarily offline recipient into a failed send / HTTP fallback.
-            void this.relay([envelope.recipientUserId], payload).catch((error) => {
+            this.state.waitUntil(this.relay([envelope.recipientUserId], payload).catch((error) => {
               console.warn("[SALLAM_E2EE] realtime push deferred to pending-envelope sync", String(error));
-            });
+              return [];
+            }));
           }
         }));
       },
