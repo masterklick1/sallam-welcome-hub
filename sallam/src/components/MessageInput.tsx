@@ -400,22 +400,35 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
 
   const handleAttachmentSend = async (file: File) => {
     if (uploadState && !uploadState.error) return
-    setUploadState({ file, progress: 0, error: false })
+    const isVoice = file.type.startsWith('audio/')
+    const localPreviewUrl = isVoice ? URL.createObjectURL(file) : undefined
+    if (!isVoice) setUploadState({ file, progress: 0, error: false })
     try {
       await sendMessage('', file, undefined, undefined, (progress) => {
-        setUploadState((current) => current?.file === file ? { ...current, progress } : current)
-      })
-      setUploadState(null)
+        if (!isVoice) setUploadState((current) => current?.file === file ? { ...current, progress } : current)
+      }, localPreviewUrl ? {
+        blobUrl: localPreviewUrl,
+        fileName: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        sizeBytes: file.size,
+      } : undefined)
+      if (!isVoice) setUploadState((current) => current?.file === file ? null : current)
     } catch (error) {
       console.error('Attachment send failed:', error)
-      setUploadState((current) => current?.file === file ? { ...current, error: true } : current)
+      if (!isVoice) setUploadState((current) => current?.file === file ? { ...current, error: true } : current)
     }
   }
 
   const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
-    const allowed = file.type.startsWith('image/') || (sallamMode && file.type === 'application/pdf')
+    const maxFileSize = 20 * 1024 * 1024
+    if (file.size > maxFileSize) {
+      window.alert('Файл превышает лимит 20 МБ')
+      e.target.value = ''
+      return
+    }
+    const allowed = sallamMode || file.type.startsWith('image/')
     if (!allowed) {
       window.alert(t('input.unsupported'))
       e.target.value = ''
@@ -687,7 +700,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
 
       {/* Input row */}
       <div className={`flex items-end gap-2 px-2 py-2 ${sallamMode ? "bg-transparent" : "glass-strong dark:glass-strong-dark border-t border-gray-200/30 dark:border-gray-700/20"}`}>
-        <input ref={imageInputRef} type="file" accept={sallamMode ? 'image/jpeg,image/png,image/webp,image/gif,application/pdf' : 'image/*'} className="hidden" onChange={handleImageChange} />
+        <input ref={imageInputRef} type="file" accept={sallamMode ? '*/*' : 'image/*'} className="hidden" onChange={handleImageChange} />
 
         {!sallamMode && <button type="button" onClick={() => setShowEmojiPicker(!showEmojiPicker)}
           className={`w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200 tap-target shadow-sm ${
