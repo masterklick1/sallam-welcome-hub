@@ -482,6 +482,8 @@ interface ChatState {
   addGroupMember: (groupId: string, userId: string) => Promise<void>
   removeGroupMember: (groupId: string, userId: string) => Promise<void>
   changeGroupMemberRole: (groupId: string, userId: string, role: 'ADMIN' | 'MEMBER') => Promise<void>
+  transferGroupOwnership: (groupId: string, userId: string) => Promise<void>
+  deleteGroup: (groupId: string) => Promise<void>
   uploadGroupAvatar: (groupId: string, file: File) => Promise<void>
   regenerateGroupInviteLink: (groupId: string) => Promise<void>
   setSearchQuery: (query: string) => void
