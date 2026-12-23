@@ -375,7 +375,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}$/i.test(path) && request.method === "DELETE") {
       const result = await service.deleteGroup(path.split("/")[4]!);
       data = { conversationId: result.conversationId, deleted: result.deleted };
-      realtimePayload = { event: "conversation_updated", conversationId: result.conversationId };
+      realtimePayload = { event: "conversation_updated", conversationId: result.conversationId, deleted: true };
       realtimeRecipients = result.memberIds;
     } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}$/i.test(path) && request.method === "PATCH") {
       const result = await service.updateGroup(path.split("/")[4]!, await readJsonBody(request));
@@ -393,7 +393,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       const parts = path.split("/");
       const result = await service.removeGroupMember(parts[4]!, parts[6]!);
       data = { conversationId: result.conversationId, removedUserId: result.removedUserId, left: result.left };
-      realtimePayload = { event: "conversation_updated", conversationId: result.conversationId };
+      realtimePayload = { event: "conversation_updated", conversationId: result.conversationId, removedUserId: result.removedUserId };
       realtimeRecipients = [...result.memberIds, result.removedUserId];
     } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}\/members\/[0-9a-f-]{36}$/i.test(path) && request.method === "PATCH") {
       const parts = path.split("/");
