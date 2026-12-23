@@ -1693,9 +1693,20 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const kind = attachments.length
         ? (attachments[0].mimeType?.startsWith('image/') ? 'IMAGE' : attachments[0].mimeType?.startsWith('video/') ? 'VIDEO' : attachments[0].mimeType?.startsWith('audio/') ? 'VOICE' : 'FILE')
         : 'TEXT'
+      if (!attachments.length) {
+        const forwarded = await sendSallamMessageRealtime({
+          conversationId: targetId, text, clientMessageId: crypto.randomUUID(), isForwarded: true,
+        })
+        const mapped = mapSallamMessageToMessage(forwarded, readSallamSession()?.userId || "")
+        set((state) => ({
+          messages: { ...state.messages, [targetId]: [...(state.messages[targetId] || []).filter((item) => item.id !== mapped.id), mapped] },
+          chats: state.chats.map((chat) => chat.id === targetId ? { ...chat, lastMessage: mapped.text || "↪️ Переслано", lastMessageTs: mapped.ts } : chat),
+        }))
+        return
+      }
       await sendSallamMessage({
         conversationId: targetId, text, kind, isForwarded: true,
-        ...(attachments.length ? { sourceAttachmentIds: attachments.map((item) => item.id) } : {}),
+        sourceAttachmentIds: attachments.map((item) => item.id),
       })
       const preview = attachments.length ? '↪️ Переслано' : (text || '↪️ Переслано')
       set((state) => ({ chats: state.chats.map((chat) => chat.id === targetId ? { ...chat, lastMessage: preview, lastMessageTs: new Date() } : chat) }))
