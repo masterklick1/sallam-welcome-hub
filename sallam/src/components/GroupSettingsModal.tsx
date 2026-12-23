@@ -27,6 +27,7 @@ export default function GroupSettingsModal() {
   const [copied, setCopied] = useState(false)
   const [groupName, setGroupName] = useState('')
   const [groupDescription, setGroupDescription] = useState('')
+  const [groupType, setGroupType] = useState<'private' | 'public'>('private')
   const [memberSearch, setMemberSearch] = useState('')
   const [transferUserId, setTransferUserId] = useState('')
   const [avatarBusy, setAvatarBusy] = useState(false)
@@ -92,6 +93,7 @@ export default function GroupSettingsModal() {
     if (!group) return
     setGroupName(group.name || '')
     setGroupDescription(group.description || '')
+    setGroupType(groupSettings[group.id]?.groupType || 'private')
     setMemberSearch('')
   }, [group?.id])
 
@@ -117,7 +119,7 @@ export default function GroupSettingsModal() {
     setProfileSaving(true)
     setProfileSaved(false)
     try {
-      await updateGroupProfile(group.id, { name: groupName, description: groupDescription })
+      await updateGroupProfile(group.id, { name: groupName, description: groupDescription, groupType })
       setProfileSaved(true)
       window.setTimeout(() => setProfileSaved(false), 2500)
     } catch (error) {
@@ -225,6 +227,14 @@ export default function GroupSettingsModal() {
               placeholder={t('group.description')}
               className="w-full h-11 rounded-xl px-3 bg-gray-50 dark:bg-surface-variant-dark border border-gray-200/60 dark:border-gray-700/40 text-sm text-gray-800 dark:text-gray-100"
             />
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" disabled={myRole !== 'OWNER' && myRole !== 'ADMIN'} onClick={() => setGroupType('private')} className={'rounded-xl border px-3 py-2 text-left text-xs ' + (groupType === 'private' ? 'border-brand bg-brand/10 text-brand' : 'border-gray-200 dark:border-gray-700')}>
+                🔒 Приватная — по приглашению
+              </button>
+              <button type="button" disabled={myRole !== 'OWNER' && myRole !== 'ADMIN'} onClick={() => setGroupType('public')} className={'rounded-xl border px-3 py-2 text-left text-xs ' + (groupType === 'public' ? 'border-brand bg-brand/10 text-brand' : 'border-gray-200 dark:border-gray-700')}>
+                🌐 Открытая — в каталоге
+              </button>
+            </div>
             <button
               onClick={handleSaveProfile}
               disabled={(myRole !== 'OWNER' && myRole !== 'ADMIN') || profileSaving}
