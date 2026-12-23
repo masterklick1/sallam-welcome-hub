@@ -487,7 +487,7 @@ export class ChatService {
     }
   }
 
-  async sendMessage(value: unknown, realtimeContext?: { sender: RealtimeSender }, preparedMedia?: { storageKey: string; fileName: string; mimeType: string; sizeBytes: number } | Array<{ storageKey: string; fileName: string; mimeType: string; sizeBytes: number }>) {
+  async sendMessage(value: unknown, realtimeContext?: { sender: RealtimeSender }, preparedMedia?: { storageKey: string; fileName: string; mimeType: string; sizeBytes: number; width?: number; height?: number; durationMs?: number } | Array<{ storageKey: string; fileName: string; mimeType: string; sizeBytes: number; width?: number; height?: number; durationMs?: number }>) {
     if (!isRecord(value)) throw new ApiError(422, "VALIDATION_FAILED", "Message details are invalid.");
     const conversationId = cleanString(value.conversationId, 64);
     const clientMessageId = cleanString(value.clientMessageId, 128);
@@ -644,7 +644,7 @@ export class ChatService {
           ? await tx.attachment.createManyAndReturn({
               data: preparedAttachments.map((item) => ({
                 messageId: fullMessage.id, storageKey: item.storageKey, fileName: item.fileName,
-                mimeType: item.mimeType, sizeBytes: BigInt(item.sizeBytes),
+                mimeType: item.mimeType, sizeBytes: BigInt(item.sizeBytes), width: item.width, height: item.height, durationMs: item.durationMs,
               })),
               select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true },
             })
