@@ -104,14 +104,14 @@ export class MediaService {
     const finalKey = `attachments/${uploadId}`;
     const staged = await this.bucket.head(stagingKey);
     if (!staged) {
-      const existing = await this.db.attachment.findUnique({
-        where: { storageKey: finalKey },
-        select: {
-          fileName: true, mimeType: true, sizeBytes: true,
-          message: { select: { senderId: true } },
+      const existing = await this.db.attachment.findFirst({
+        where: {
+          storageKey: finalKey,
+          message: { senderId: this.userId },
         },
+        select: { fileName: true, mimeType: true, sizeBytes: true },
       });
-      if (existing?.message.senderId === this.userId) return {
+      if (existing) return {
         uploadId, stagingKey, storageKey: finalKey, fileName: existing.fileName,
         mimeType: existing.mimeType, sizeBytes: Number(existing.sizeBytes), alreadyCommitted: true,
       };
@@ -209,12 +209,11 @@ export class MediaService {
     });
     if (!member) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
     const finalKey = `attachments/${uploadId}`;
-    const existing = await this.db.attachment.findUnique({
-      where: { storageKey: finalKey },
+    const existing = await this.db.attachment.findFirst({
+      where: { storageKey: finalKey, messageId },
       select: { id: true, messageId: true, fileName: true, mimeType: true, sizeBytes: true },
     });
     if (existing) {
-      if (existing.messageId !== messageId) throw new ApiError(409, "CONFLICT", "Upload has already been attached to another message.");
       return { id: existing.id, fileName: existing.fileName, mimeType: existing.mimeType, sizeBytes: Number(existing.sizeBytes) };
     }
     const storageKey = `staging/${this.userId}/${uploadId}`;
@@ -246,16 +245,15 @@ export class MediaService {
         return created;
       });
     } catch (error) {
-      const concurrent = await this.db.attachment.findUnique({
-        where: { storageKey: finalKey },
+      const concurrent = await this.db.attachment.findFirst({
+        where: { storageKey: finalKey, messageId },
         select: { id: true, messageId: true, fileName: true, mimeType: true, sizeBytes: true },
       });
-      if (concurrent?.messageId === messageId) {
+      if (concurrent) {
         await this.bucket.delete(storageKey);
         return { id: concurrent.id, fileName: concurrent.fileName, mimeType: concurrent.mimeType, sizeBytes: Number(concurrent.sizeBytes) };
       }
-      if (!concurrent) await this.bucket.delete(finalKey);
-      if (concurrent) throw new ApiError(409, "CONFLICT", "Upload has already been attached to another message.");
+      await this.bucket.delete(finalKey);
       throw error;
     }
     await this.bucket.delete(storageKey);
