@@ -1153,7 +1153,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         // response omits it (for example, duplicate legacy direct conversations).
         const preserveActiveChat = !!activeSallamChat && !serverConversationIds.has(activeSallamChat.id)
         const serverDirectPeerIds = new Set(
-          mappedChats.filter((chat) => !chat.isGroup).map((chat) => chat.sallamPeerId || chat.peerId).filter(Boolean),
+          mappedChats.filter((chat) => !chat.isGroup).map((chat) => chat.peerId).filter(Boolean),
         )
         // Cached SALLAM rows may have been loaded before sallamConversationIds
         // was restored. Never append a cached row already represented by the
@@ -1165,7 +1165,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         )
         const mergedChats = [
           ...mappedChats,
-          ...(preserveActiveChat && activeSallamChat && !serverConversationIds.has(activeSallamChat.id) && !(activeSallamChat.sallamPeerId || activeSallamChat.peerId ? serverDirectPeerIds.has(activeSallamChat.sallamPeerId || activeSallamChat.peerId || '') : false) ? [activeSallamChat] : []),
+          ...(preserveActiveChat && activeSallamChat && !serverConversationIds.has(activeSallamChat.id) && !(activeSallamChat.peerId ? serverDirectPeerIds.has(activeSallamChat.sallamPeerId || activeSallamChat.peerId || '') : false) ? [activeSallamChat] : []),
           ...preservedChats,
         ]
         return {
