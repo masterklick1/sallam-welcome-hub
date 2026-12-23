@@ -3,9 +3,10 @@ import { formatLastSeen, useT } from '@/lib/i18n'
 import { useUserSettingsStore } from '@/store/userSettingsStore'
 import { useChatStore } from '@/store/chatStore'
 import { isRealtimeConnected, watchSallamPresence } from '@/lib/sallam-realtime'
-import { ArrowLeft, EyeOff, Forward, Lock, MoreVertical, Search, Share2, Trash2, Users, X } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronUp, EyeOff, Forward, Lock, MoreVertical, Search, Share2, Trash2, Users, X } from 'lucide-react'
 import MessageBubble, { ReactionsBar, QUICK_REACTIONS } from './MessageBubble'
 import MessageInput from './MessageInput'
+import ChatProfileModal from './ChatProfileModal'
 import GroupSettingsModal from './GroupSettingsModal'
 import { blockSallamUser, downloadSallamAttachment, unblockSallamUser, setSallamDisappearing, type TranslationLanguage } from '@/lib/sallam-api'
 import { appLock } from '@/lib/app-lock'
@@ -91,6 +92,8 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   }, [activeChatId, isSallamChat, loadSallamMessages])
 
   const [searchOpen, setSearchOpen] = useState(false)
+  const [showProfileModal, setShowProfileModal] = useState(false)
+  const searchInputRef = useRef<HTMLInputElement>(null)
   const [chatMenuOpen, setChatMenuOpen] = useState(false)
   const [disappearBusy, setDisappearBusy] = useState(false)
   const [e2eeBusy, setE2eeBusy] = useState(false)
@@ -124,6 +127,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
     } catch { /* Keep the current UI state if storage is unavailable. */ }
   }
   const [searchQuery, setSearchQuery] = useState('')
+  const [currentMatchIndex, setCurrentMatchIndex] = useState(0)
   const [contextMenu, setContextMenu] = useState<{ messageId: string; x: number; y: number } | null>(null)
   const [forwardMessageId, setForwardMessageId] = useState<string | null>(null)
   const [forwardBusy, setForwardBusy] = useState(false)
@@ -226,16 +230,39 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
     [messages, activeChatId]
   )
   const pinnedMessage = chat?.pinnedMessageId ? (chatMessages.find((message) => message.id === chat.pinnedMessageId) || chat.pinnedMessage) : undefined
-  const visibleMessages = useMemo(() => {
-    const ordered = [...chatMessages].filter((message) => !message.expiresAt || message.expiresAt.getTime() > Date.now()).sort((a, b) => a.ts.getTime() - b.ts.getTime())
-    const q = searchQuery.trim().toLowerCase()
-    if (!q) return ordered
-    return ordered.filter((msg) => {
-      const text = (msg.text || '').toLowerCase()
-      const sender = (msg.senderName || '').toLowerCase()
-      return text.includes(q) || sender.includes(q)
-    })
-  }, [chatMessages, searchQuery])
+  // Keep the complete chronological conversation visible while search only indexes matches.
+  const visibleMessages = useMemo(
+    () => [...chatMessages]
+      .filter((message) => !message.expiresAt || message.expiresAt.getTime() > Date.now())
+      .sort((a, b) => a.ts.getTime() - b.ts.getTime()),
+    [chatMessages]
+  )
+  const matchedMessageIds = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase()
+    if (!query) return []
+    return visibleMessages.filter((message) => (message.text || '').toLowerCase().includes(query)).map((message) => message.id)
+  }, [visibleMessages, searchQuery])
+
+  const goToMatch = (direction: -1 | 1) => {
+    if (!matchedMessageIds.length) return
+    setCurrentMatchIndex((index) => (index + direction + matchedMessageIds.length) % matchedMessageIds.length)
+  }
+  const closeSearch = () => {
+    setSearchOpen(false)
+    setSearchQuery('')
+    setCurrentMatchIndex(0)
+    setHighlightedMessageId(null)
+  }
+
+  useEffect(() => {
+    if (!searchOpen || !matchedMessageIds.length) return
+    const targetId = matchedMessageIds[Math.min(currentMatchIndex, matchedMessageIds.length - 1)]
+    if (!targetId) return
+    document.getElementById(`msg-${targetId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    setHighlightedMessageId(targetId)
+    const timeout = window.setTimeout(() => setHighlightedMessageId((current) => current === targetId ? null : current), 1600)
+    return () => window.clearTimeout(timeout)
+  }, [searchOpen, matchedMessageIds, currentMatchIndex])
 
   const formatDayLabel = (date: Date) => {
     const day = new Date(date.getFullYear(), date.getMonth(), date.getDate())
@@ -302,38 +329,21 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
           </button>
         )}
 
-        <div
-          className="w-10 h-10 rounded-full flex items-center justify-center text-white font-semibold text-sm flex-shrink-0"
-          style={{ background: chat.avatar ? undefined : avatarColor }}
-        >
-          {chat.avatar ? (
-            <img src={chat.avatar} alt="" className="w-full h-full rounded-full object-cover" />
-          ) : (
-            initials
-          )}
-        </div>
-
-        <div className="flex-1 min-w-0">
-          <h2 className="font-semibold text-[16px] text-gray-900 dark:text-gray-100 truncate">
-            {chat.name}
-          </h2>
-          <p className="text-[12px] text-gray-500 dark:text-gray-400 truncate">
-            {chat.typing ? (
-              <span className="text-brand font-medium">{t('chat.typing')}</span>
-            ) : chat.presenceHidden ? (
-              <span>{t('chat.lastSeenRecently')}</span>
-            ) : chat.online ? (
-              <span className="text-online">{t('chat.online')}</span>
-            ) : chat.isGroup ? (
-              <span className="flex items-center gap-1">
-                <Users size={11} />
-                {t('chat.members', { n: chat.membersCount ?? 0 })}
-              </span>
-            ) : (
-              chat.lastSeenAt ? formatLastSeen(language, chat.lastSeenAt) : (chat.lastSeenText || t('chat.offline'))
-            )}
-          </p>
-        </div>
+        <button type="button" onClick={() => setShowProfileModal(true)} aria-label={t('chat.profile.open')} className="flex flex-1 min-w-0 items-center gap-3 rounded-xl text-left transition-opacity hover:opacity-80">
+          <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center overflow-hidden rounded-full text-sm font-semibold text-white" style={{ background: chat.avatar ? undefined : avatarColor }}>
+            {chat.avatar ? <img src={chat.avatar} alt="" className="h-full w-full object-cover" /> : initials}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[16px] font-semibold text-gray-900 dark:text-gray-100">{chat.name}</span>
+            <span className="block truncate text-[12px] text-gray-500 dark:text-gray-400">
+              {chat.typing ? <span className="font-medium text-brand">{t('chat.typing')}</span>
+                : chat.presenceHidden ? <span>{t('chat.lastSeenRecently')}</span>
+                : chat.online ? <span className="text-online">{t('chat.online')}</span>
+                : chat.isGroup ? <span className="inline-flex items-center gap-1"><Users size={11} />{t('chat.members', { n: chat.membersCount ?? 0 })}</span>
+                : chat.lastSeenAt ? formatLastSeen(language, chat.lastSeenAt) : (chat.lastSeenText || t('chat.offline'))}
+            </span>
+          </span>
+        </button>
 
         <button
           onClick={() => setSearchOpen((prev) => !prev)}
@@ -570,28 +580,27 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
       )}
 
       {searchOpen && (
-        <div className="px-3 pb-2">
-          <div className="flex items-center gap-2 rounded-xl bg-white/80 dark:bg-surface-variant-dark/80 border border-gray-200/60 dark:border-gray-700/40 px-3 h-10">
-            <Search size={16} className="text-gray-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder={t('chat.search.placeholder')}
-              className="flex-1 bg-transparent text-sm text-gray-900 dark:text-gray-100 placeholder-gray-400 outline-none"
+        <div className="sticky top-0 z-20 border-b border-black/5 px-3 py-2 glass-strong dark:glass-strong-dark">
+          <div className="flex h-10 items-center gap-2">
+            <Search size={16} className="shrink-0 text-gray-400" />
+            <input ref={searchInputRef} type="text" value={searchQuery} autoFocus
+              onChange={(event) => { setSearchQuery(event.target.value); setCurrentMatchIndex(0) }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') { event.preventDefault(); goToMatch(event.shiftKey ? -1 : 1) }
+                else if (event.key === 'Escape') closeSearch()
+              }}
+              placeholder={t('chat.searchInConversation')}
+              className="min-w-0 flex-1 bg-transparent text-[14px] text-gray-900 outline-none placeholder:text-gray-400 dark:text-gray-100"
             />
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery('')}
-                className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
-              >
-                <X size={14} className="text-gray-500" />
-              </button>
-            )}
+            <span className="whitespace-nowrap text-[12px] font-medium text-gray-500 dark:text-gray-400">
+              {searchQuery.trim() ? matchedMessageIds.length ? t('chat.searchCount', { current: currentMatchIndex + 1, total: matchedMessageIds.length }) : t('chat.searchNoMatches') : ''}
+            </span>
+            <div className="flex items-center gap-0.5 border-l border-gray-300 pl-1 dark:border-gray-700">
+              <button type="button" onClick={() => goToMatch(-1)} disabled={!matchedMessageIds.length} aria-label={t('chat.searchPrevious')} className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-black/5 disabled:opacity-30 dark:hover:bg-white/10"><ChevronUp size={18} /></button>
+              <button type="button" onClick={() => goToMatch(1)} disabled={!matchedMessageIds.length} aria-label={t('chat.searchNext')} className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-black/5 disabled:opacity-30 dark:hover:bg-white/10"><ChevronDown size={18} /></button>
+            </div>
+            <button type="button" onClick={closeSearch} aria-label={t('common.cancel')} className="flex h-8 w-8 items-center justify-center rounded-lg text-gray-500 hover:bg-black/5 dark:hover:bg-white/10"><X size={16} /></button>
           </div>
-          <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 px-1">
-            {t('chat.found', { n: visibleMessages.length })}
-          </p>
         </div>
       )}
 
@@ -626,6 +635,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
 
               <MessageBubble
                 message={msg}
+                highlightQuery={searchOpen ? searchQuery : ''}
                 highlighted={highlightedMessageId === msg.id}
                 isOwn={isOwn}
                 showTail={showTail}
@@ -792,6 +802,22 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
             <button type="button" disabled={forwardBusy || !selectedForwardChatIds.length} onClick={() => { void forwardMessage() }} className="mt-3 w-full rounded-xl bg-brand px-4 py-3 text-sm font-semibold text-white disabled:opacity-40">{forwardBusy ? 'Отправка…' : `Отправить (${selectedForwardChatIds.length})`}</button>
           </div>
         </div>
+      )}
+
+      {showProfileModal && (
+        <ChatProfileModal
+          chat={chat}
+          messages={chatMessages}
+          onClose={() => setShowProfileModal(false)}
+          onSearch={() => { setShowProfileModal(false); setSearchOpen(true); window.setTimeout(() => searchInputRef.current?.focus(), 50) }}
+          onToggleMute={() => useChatStore.setState((state) => ({ chats: state.chats.map((item) => item.id === chat.id ? { ...item, muted: !item.muted } : item) }))}
+          onBlock={async () => {
+            if (!chat.peerId) return
+            if (!window.confirm(t('privacy.blockConfirm', { name: chat.name }))) return
+            await blockSallamUser(chat.peerId)
+            useChatStore.setState((state) => ({ chats: state.chats.map((item) => item.id === chat.id ? { ...item, blockedByMe: true } : item) }))
+          }}
+        />
       )}
 
       {isSallamChat ? (
