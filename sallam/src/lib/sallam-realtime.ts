@@ -294,12 +294,13 @@ async function connect(currentGeneration: number): Promise<void> {
         return
       }
       if (frame.event === 'conversation_updated') {
-        if (typeof frame.conversationId === 'string' && (frame.encryptionMode === 'E2EE' || frame.encryptionMode === 'PLAINTEXT')) {
+        if (typeof frame.conversationId === 'string' && (frame.encryptionMode === 'E2EE' || frame.encryptionMode === 'PLAINTEXT' || frame.pinnedMessageId !== undefined)) {
           useChatStore.setState((current) => ({
             chats: current.chats.map((chat) => chat.id === frame.conversationId
               ? {
                   ...chat,
-                  encryptionMode: frame.encryptionMode,
+                  ...(frame.encryptionMode ? { encryptionMode: frame.encryptionMode } : {}),
+                  ...(frame.pinnedMessageId !== undefined ? { pinnedMessageId: frame.pinnedMessageId } : {}),
                   ...(frame.encryptionMode === 'PLAINTEXT'
                     ? { e2eeAcceptedByMe: false, e2eeConsentRequestedBy: undefined }
                     : {}),
