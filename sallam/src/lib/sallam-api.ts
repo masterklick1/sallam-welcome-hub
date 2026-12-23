@@ -537,7 +537,7 @@ export async function uploadSallamFile(file: File, onProgress?: (progress: numbe
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${API_BASE}/api/v1/media/upload`);
     xhr.setRequestHeader('authorization', `Bearer ${accessToken}`);
-    xhr.setRequestHeader('content-type', file.type);
+    xhr.setRequestHeader('content-type', file.type || 'application/octet-stream');
     xhr.setRequestHeader('x-file-name', encodeURIComponent(file.name));
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && event.total > 0) onProgress?.(Math.min(99, Math.round(event.loaded / event.total * 100)));
