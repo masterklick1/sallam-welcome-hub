@@ -1,4 +1,4 @@
-import { API_BASE, markSallamConversationRead, readSallamSession, requestSallamRealtimeTicket, setSallamTyping } from '@/lib/sallam-api'
+import { API_BASE, downloadSallamGroupAvatar, markSallamConversationRead, readSallamSession, requestSallamRealtimeTicket, setSallamTyping } from '@/lib/sallam-api'
 import type { SallamMessage, TranslationLanguage } from '@/lib/sallam-api'
 import { useChatStore } from '@/store/chatStore'
 import { mapSallamMessageToMessage } from '@/lib/sallam-chat-adapter'
@@ -315,6 +315,18 @@ async function connect(currentGeneration: number): Promise<void> {
                 }
               : chat),
           }));
+          if (frame.avatarKey) {
+            void downloadSallamGroupAvatar(frame.conversationId).then((blob) => {
+              const avatarUrl = URL.createObjectURL(blob);
+              useChatStore.setState((current) => ({
+                chats: current.chats.map((chat) => chat.id === frame.conversationId ? { ...chat, avatar: avatarUrl } : chat),
+                groupSettings: current.groupSettings[frame.conversationId] ? {
+                  ...current.groupSettings,
+                  [frame.conversationId]: { ...current.groupSettings[frame.conversationId], avatarUrl },
+                } : current.groupSettings,
+              }));
+            }).catch((error) => console.warn('SALLAM group avatar refresh failed:', error));
+          }
           void useChatStore.getState().initFromSallam().catch((error) => console.warn('SALLAM conversation refresh failed:', error));
           if (useChatStore.getState().activeChatId === frame.conversationId) {
             void useChatStore.getState().loadSallamMessages(frame.conversationId);
