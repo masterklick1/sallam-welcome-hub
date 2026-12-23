@@ -36,6 +36,7 @@ export type SallamMessage = {
   kind: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE' | 'FILE';
   text?: string | null;
   encryptionVersion?: number | null;
+  isForwarded?: boolean;
   createdAt: string;
   editedAt?: string | null;
   deletedAt?: string | null;
@@ -82,6 +83,7 @@ export type SallamConversation = {
   /** Lifetime of new messages in seconds; null or absent keeps them forever. */
   disappearAfterSeconds?: number | null;
   encryptionMode?: 'PLAINTEXT' | 'E2EE';
+  pinnedMessageId?: string | null;
   e2eeAcceptedByMe?: boolean;
   members: SallamUser[];
   lastMessage: Pick<SallamMessage, 'id' | 'senderId' | 'kind' | 'text' | 'encryptionVersion' | 'createdAt'> | null;
@@ -356,13 +358,21 @@ export function translateSallamText(text: string, sourceLanguage: TranslationLan
 
 export function sendSallamMessage(input: {
   conversationId: string; text: string; kind?: SallamMessage['kind']; uploadId?: string; replyToId?: string;
-  clientMessageId?: string; translateFrom?: TranslationLanguage; translateTo?: TranslationLanguage;
+  clientMessageId?: string; translateFrom?: TranslationLanguage; translateTo?: TranslationLanguage; isForwarded?: boolean;
 }): Promise<SallamMessage & { duplicate: boolean }> {
   return request('/api/v1/messages', {
     ...input,
     clientMessageId: input.clientMessageId || crypto.randomUUID(),
     kind: input.kind || 'TEXT',
   }, requireAccessToken());
+}
+
+export function pinSallamConversationMessage(conversationId: string, messageId: string): Promise<{ conversationId: string; pinnedMessageId: string }> {
+  return request(`/api/v1/conversations/${encodeURIComponent(conversationId)}/pin`, { messageId }, requireAccessToken());
+}
+
+export function unpinSallamConversationMessage(conversationId: string): Promise<{ conversationId: string; pinnedMessageId: null }> {
+  return request(`/api/v1/conversations/${encodeURIComponent(conversationId)}/pin`, {}, requireAccessToken(), 'DELETE');
 }
 
 export function editSallamMessage(messageId: string, text: string): Promise<{ id: string; conversationId: string; senderId: string; kind: 'TEXT'; text: string; editedAt: string | null; deletedAt: string | null; createdAt: string; updatedAt: string }> {
