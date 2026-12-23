@@ -766,7 +766,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
                 setIsFocused(false)
               }, 0)
             }}
-            className="rich-editor flex-1 min-h-[24px] max-h-[120px] overflow-y-auto bg-transparent text-[15px] text-gray-900 dark:text-gray-100 outline-none leading-relaxed whitespace-pre-wrap break-words"
+            className="rich-editor flex-1 min-w-0 min-h-[24px] max-h-[120px] overflow-y-auto bg-transparent text-[15px] text-gray-900 dark:text-gray-100 outline-none leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
           />
         </div>
 
