@@ -92,6 +92,7 @@ export interface Chat {
   blockedByMe?: boolean
   encryptionMode?: 'PLAINTEXT' | 'E2EE'
   pinnedMessageId?: string | null
+  pinnedMessage?: Message
   e2eeAcceptedByMe?: boolean
   e2eeConsentRequestedBy?: string
 }
