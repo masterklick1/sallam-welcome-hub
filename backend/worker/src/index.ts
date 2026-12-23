@@ -357,6 +357,13 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       data = { conversationId: result.conversationId, inviteCode: result.inviteCode };
       realtimePayload = { event: "conversation_created", conversationId: result.conversationId };
       realtimeRecipients = result.memberIds;
+    } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}\/avatar$/i.test(path) && request.method === "GET" && media) {
+      return await media.downloadGroupAvatar(path.split("/")[4]!);
+    } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}\/avatar$/i.test(path) && request.method === "POST" && media) {
+      const result = await media.uploadGroupAvatar(path.split("/")[4]!, request);
+      data = { conversationId: result.conversationId, avatarKey: result.avatarKey };
+      realtimePayload = { event: "conversation_updated", conversationId: result.conversationId, avatarKey: result.avatarKey };
+      realtimeRecipients = result.memberIds;
     } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}$/i.test(path) && request.method === "GET") {
       data = await service.getGroupDetails(path.split("/")[4]!);
     } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}\/owner$/i.test(path) && request.method === "PATCH") {
