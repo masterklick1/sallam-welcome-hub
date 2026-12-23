@@ -103,10 +103,14 @@ export class MediaService {
       select: { id: true },
     });
     if (!member) throw new ApiError(403, "FORBIDDEN", "Only group administrators can change the group avatar.");
-    const group = await this.db.conversation.findFirst({ where: { id: conversationId, type: "GROUP" }, select: { id: true } });
+    const group = await this.db.conversation.findFirst({ where: { id: conversationId, type: "GROUP" }, select: { id: true, avatarKey: true } });
     if (!group) throw new ApiError(404, "NOT_FOUND", "Group not found.");
     const uploaded = await this.upload(request);
     const stagingKey = `staging/${this.userId}/${uploaded.uploadId}`;
+    if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(uploaded.mimeType)) {
+      await this.bucket.delete(stagingKey);
+      throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Group avatar must be a JPEG, PNG, WebP or GIF image.");
+    }
     const avatarKey = `group-avatars/${conversationId}/${uploaded.uploadId}`;
     const staged = await this.bucket.get(stagingKey);
     if (!staged) throw new ApiError(404, "NOT_FOUND", "Uploaded avatar was not found.");
@@ -116,6 +120,7 @@ export class MediaService {
     });
     await this.bucket.delete(stagingKey);
     await this.db.conversation.update({ where: { id: conversationId }, data: { avatarKey } });
+    if (group.avatarKey?.startsWith(`group-avatars/${conversationId}/`)) await this.bucket.delete(group.avatarKey);
     const memberIds = (await this.db.conversationMember.findMany({ where: { conversationId, leftAt: null }, select: { userId: true } })).map((item) => item.userId);
     return { conversationId, avatarKey, memberIds };
   }
