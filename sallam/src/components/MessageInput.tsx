@@ -398,8 +398,8 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
   // в”Ђв”Ђ Image в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
   const handlePickImage = () => imageInputRef.current?.click()
 
-  const handleAttachmentSend = async (file: File) => {
-    if (uploadState && !uploadState.error) return
+  const handleAttachmentSend = async (file: File, allowConcurrent = false) => {
+    if (!allowConcurrent && uploadState && !uploadState.error) return
     const isVoice = file.type.startsWith('audio/')
     const localPreviewUrl = isVoice ? URL.createObjectURL(file) : undefined
     if (!isVoice) setUploadState({ file, progress: 0, error: false })
@@ -420,22 +420,34 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
   }
 
   const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
+    const files = Array.from(e.target.files || [])
+    if (!files.length) return
+
+    const maxFiles = 10
     const maxFileSize = 20 * 1024 * 1024
-    if (file.size > maxFileSize) {
-      window.alert('Файл превышает лимит 20 МБ')
+    if (files.length > maxFiles) {
+      window.alert('За одну отправку можно выбрать не более 10 файлов')
       e.target.value = ''
       return
     }
-    const allowed = sallamMode || file.type.startsWith('image/')
-    if (!allowed) {
-      window.alert(t('input.unsupported'))
-      e.target.value = ''
-      return
-    }
-    void handleAttachmentSend(file)
+
+    const validFiles = files.filter((file) => {
+      if (file.size > maxFileSize) {
+        window.alert(`Файл «${file.name}» превышает лимит 20 МБ`)
+        return false
+      }
+      if (!sallamMode && !file.type.startsWith('image/')) {
+        window.alert(`Формат файла «${file.name}» не поддерживается`)
+        return false
+      }
+      return true
+    })
+
     e.target.value = ''
+    if (!validFiles.length) return
+
+    // Start all selected uploads together; each attachment keeps its own send lifecycle.
+    await Promise.all(validFiles.map((file) => handleAttachmentSend(file, validFiles.length > 1)))
   }
 
   // в”Ђв”Ђ Paste в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
@@ -700,7 +712,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
 
       {/* Input row */}
       <div className={`flex items-end gap-2 px-2 py-2 ${sallamMode ? "bg-transparent" : "glass-strong dark:glass-strong-dark border-t border-gray-200/30 dark:border-gray-700/20"}`}>
-        <input ref={imageInputRef} type="file" accept={sallamMode ? '*/*' : 'image/*'} className="hidden" onChange={handleImageChange} />
+        <input ref={imageInputRef} type="file" accept={sallamMode ? '*/*' : 'image/*'} multiple={sallamMode} className="hidden" onChange={handleImageChange} />
 
         {!sallamMode && <button type="button" onClick={() => setShowEmojiPicker(!showEmojiPicker)}
           className={`w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200 tap-target shadow-sm ${
