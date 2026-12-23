@@ -1,6 +1,6 @@
 generator client {
   provider = "prisma-client"
-  runtime  = "cloudflare"
+  runtime  = "workerd"
   output   = "../backend/worker/src/generated/prisma"
 }
 
