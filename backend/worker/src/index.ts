@@ -172,7 +172,7 @@ async function handleAuth(request: Request, env: Env, ctx?: ExecutionContext): P
 }
 type RealtimePayload =
   | { event: "message_created" | "message_updated"; conversationId: string; message: unknown }
-  | { event: "conversation_updated"; conversationId: string; disappearAfterSeconds: number | null }
+  | { event: "conversation_updated"; conversationId: string; disappearAfterSeconds?: number | null; encryptionMode?: "PLAINTEXT" | "E2EE"; pinnedMessageId?: string | null }
   | { event: "receipts_updated"; conversationId: string; userId: string; readAt: string; receiptUpdates: Array<{ messageId: string; senderId: string; receipts: Array<{ userId: string; status: string; deliveredAt: Date | string | null; readAt: Date | string | null }> }> };
 type MessageReceiptView = { userId: string; status: string; deliveredAt: Date | string | null; readAt: Date | string | null };
 
