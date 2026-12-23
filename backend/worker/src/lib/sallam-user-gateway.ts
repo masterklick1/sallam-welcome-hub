@@ -303,7 +303,9 @@ export class SallamUserGateway {
     const accessKey = this.accessKey(identity.sessionId, command.conversationId);
     const startedAt = performance.now();
     const priorSnapshot = await this.readAccess(accessKey);
-    const result = await database.sendE2EEEnvelopes(identity.userId, identity.sessionId, command, {
+    let result: Awaited<ReturnType<NonNullable<GatewayDatabase["sendE2EEEnvelopes"]>>>;
+    try {
+      result = await database.sendE2EEEnvelopes(identity.userId, identity.sessionId, command, {
       deliver: async (envelopes: E2EEPreparedEnvelope[]) => {
         await Promise.all(envelopes.map(async (envelope) => {
           const payload: RealtimeEvent = {
@@ -337,7 +339,14 @@ export class SallamUserGateway {
           if (snapshot?.recipientIds.length) await this.relay(snapshot.recipientIds, event);
         }).catch((error) => console.error("[SALLAM_E2EE] realtime background persistence failed", String(error))));
       },
-    }, priorSnapshot?.e2ee ?? null);
+      }, priorSnapshot?.e2ee ?? null);
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (priorSnapshot?.e2ee && code === "E2EE_DEVICE_SET_CHANGED") {
+        await this.writeAccess(accessKey, { ...priorSnapshot, e2ee: undefined, at: 0 });
+      }
+      throw error;
+    }
     if (result.accessSnapshot) {
       await this.writeAccess(accessKey, {
         ...(priorSnapshot?.sender ? { sender: priorSnapshot.sender } : {}),
