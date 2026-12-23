@@ -161,12 +161,12 @@ export default function MessageBubble({
   const [copiedCodeIndex, setCopiedCodeIndex] = useState<number | null>(null)
   const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({})
   const [attachmentLoadErrors, setAttachmentLoadErrors] = useState<Record<string, boolean>>({})
-  const attachmentIdsKey = (message.attachments || []).filter((item) => item.mimeType.startsWith('image/')).map((item) => item.id).join('|')
+  const attachmentIdsKey = (message.attachments || []).filter((item) => item.mimeType.startsWith('image/') || item.mimeType.startsWith('video/')).map((item) => item.id).join('|')
 
   useEffect(() => {
     let cancelled = false
     const created: string[] = []
-    const imageAttachments = (message.attachments || []).filter((item) => item.mimeType.startsWith('image/'))
+    const imageAttachments = (message.attachments || []).filter((item) => item.mimeType.startsWith('image/') || item.mimeType.startsWith('video/'))
     setAttachmentUrls({})
     setAttachmentLoadErrors({})
     void Promise.all(imageAttachments.map(async (item) => {
@@ -368,7 +368,13 @@ export default function MessageBubble({
           const mimeType = typeof attachment.mimeType === 'string' ? attachment.mimeType : ''
           const imageUrl = attachmentUrls[attachment.id]
           if (mimeType.startsWith('audio/')) {
-            return <VoicePlayer key={attachment.id} attachmentId={attachment.id} isOwn={isOwn} />
+            return <VoicePlayer key={attachment.id} attachmentId={attachment.id.startsWith('local:') ? undefined : attachment.id} directUrl={attachment.localUrl} isOwn={isOwn} />
+          }
+          if (mimeType.startsWith('video/')) {
+            const videoUrl = attachment.localUrl || attachmentUrls[attachment.id]
+            return videoUrl
+              ? <video key={attachment.id} src={videoUrl} controls preload="metadata" playsInline className="mb-2 max-w-[260px] max-h-[260px] rounded-xl" />
+              : <div key={attachment.id} className="mb-2 flex items-center gap-2 rounded-xl bg-black/5 px-3 py-2 text-xs text-gray-500"><LoaderCircle size={14} className="animate-spin" /> Загружается видео</div>
           }
           if (mimeType.startsWith('image/')) {
             if (!imageUrl) return (
@@ -403,9 +409,9 @@ export default function MessageBubble({
           return (
             <a
               key={attachment.id}
-              href={imageUrl || undefined}
+              href={attachment.localUrl || imageUrl || undefined}
               onClick={async (event) => {
-                if (imageUrl) return
+                if (imageUrl || attachment.localUrl) return
                 event.preventDefault()
                 try {
                   const blob = await downloadSallamAttachment(attachment.id)
@@ -510,7 +516,13 @@ export default function MessageBubble({
           </span>
           {isOwn && (
             <span className={clsx('transition-colors', message.deliveryStatus === 'READ' ? 'text-brand' : 'text-gray-300 dark:text-gray-600')}>
-              {message.deliveryStatus === 'READ' || message.deliveryStatus === 'DELIVERED' ? <CheckCheck size={15} /> : <Check size={15} />}
+              {message.deliveryStatus === 'SENDING'
+                ? <LoaderCircle size={14} className="animate-spin" />
+                : message.deliveryStatus === 'FAILED'
+                  ? <RefreshCw size={14} className="text-red-500" />
+                  : message.deliveryStatus === 'READ' || message.deliveryStatus === 'DELIVERED'
+                    ? <CheckCheck size={15} />
+                    : <Check size={15} />}
             </span>
           )}
         </div>
