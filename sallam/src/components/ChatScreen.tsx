@@ -511,7 +511,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
               setChatMenuOpen(false)
             }} className="block w-full rounded-xl px-3 py-2 text-left text-sm text-red-500 hover:bg-red-500/10">{t(chat.blockedByMe ? 'privacy.unblock' : 'privacy.block')}</button>
           </>}
-          {!isSallamChat && chat.isGroup && <button onClick={() => { openGroupSettingsModal(chat.id); setChatMenuOpen(false) }} className="block w-full rounded-xl px-3 py-2 text-left text-sm">{t('chat.groupSettings')}</button>}
+          {chat.isGroup && <button onClick={() => { openGroupSettingsModal(chat.id); setChatMenuOpen(false) }} className="block w-full rounded-xl px-3 py-2 text-left text-sm">{t('chat.groupSettings')}</button>}
           <div className="my-1 border-t border-black/10 dark:border-white/10" />
           {hiddenChats.isChatHidden(chat.id) ? (
             hiddenState.unlocked && <button onClick={() => {
@@ -823,14 +823,8 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
         />
       )}
 
-      {isSallamChat ? (
-        <MessageInput sallamMode />
-      ) : (
-        <>
-          <MessageInput />
-          <GroupSettingsModal />
-        </>
-      )}
+      {isSallamChat ? <MessageInput sallamMode /> : <MessageInput />}
+      <GroupSettingsModal />
     </div>
   )
 }
