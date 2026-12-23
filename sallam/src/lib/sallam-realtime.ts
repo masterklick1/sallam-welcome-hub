@@ -114,6 +114,7 @@ export function sendSallamE2EEEnvelopesRealtime(input: {
   clientEnvelopeId: string;
   protocolVersion: 1;
   envelopes: Array<{ recipientDeviceId: string; ciphertext: string }>;
+  isForwarded?: boolean;
 }): Promise<{ messageId: string; accepted: number; envelopeIds: string[] }> {
   return sendRealtimeCommand({ type: "send_e2ee_envelopes", ...input })
 }
