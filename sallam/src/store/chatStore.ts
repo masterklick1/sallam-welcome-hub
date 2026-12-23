@@ -31,6 +31,9 @@ const e2eeMessageCacheKey = (conversationId: string, messageId: string) => `${co
 
 const CONTACTS_CACHE_KEY = 'sallam.contacts.v1'
 
+// Share one inbox request across auth bootstrap, app initialization and fallback polling.
+let sallamInboxLoadInFlight: Promise<void> | null = null
+
 function readContactsCache(): Chat[] {
   try {
     const userId = readSallamSession()?.userId
@@ -1100,95 +1103,105 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   setEmojiStyle: (style) => set({ emojiStyle: style }),
 
-  initFromSallam: async () => {
-    const session = readSallamSession()
-    if (!session?.userId || !session.accessToken) {
-      throw new Error(t('err.session'))
-    }
+  initFromSallam: () => {
+    if (sallamInboxLoadInFlight) return sallamInboxLoadInFlight
 
-    const conversations = await listSallamConversations()
-    // Do not repopulate chats if the user signed out or switched to a different account while loading.
-    const currentSession = readSallamSession()
-    if (!currentSession?.userId || currentSession.userId !== session.userId) return
-
-    // A direct conversation is unique per pair of users. If legacy data already
-    // contains duplicates, show only the most recently active one without deleting history.
-    const seenDirectPeers = new Set<string>()
-    const uniqueConversations = conversations.filter((conversation) => {
-      if (conversation.type !== 'DIRECT') return true
-      const peerId = conversation.members.find((member) => member.id !== session.userId)?.id
-      if (!peerId) return true
-      if (seenDirectPeers.has(peerId)) return false
-      seenDirectPeers.add(peerId)
-      return true
-    })
-    const mappedChats = uniqueConversations.map((conversation) => {
-      const peerId = conversation.type === 'DIRECT'
-        ? conversation.members.find((member) => member.id !== session.userId)?.id
-        : undefined
-      return {
-        ...mapSallamConversationToChat(conversation, session.userId),
-        ...(peerId ? { sallamPeerId: peerId } : {}),
-      } as Chat
-    })
-    const conversationIds = uniqueConversations.map((conversation) => conversation.id)
-
-    set((state) => {
-      const serverConversationIds = new Set(conversationIds)
-      const activeSallamChat = state.activeChatId
-        ? state.chats.find((chat) => chat.id === state.activeChatId && state.sallamConversationIds.includes(chat.id))
-        : undefined
-      // Keep the currently open conversation mounted if a bounded/filtered inbox
-      // response omits it (for example, duplicate legacy direct conversations).
-      const preserveActiveChat = !!activeSallamChat && !serverConversationIds.has(activeSallamChat.id)
-      const preservedChats = state.chats.filter((chat) => !state.sallamConversationIds.includes(chat.id))
-      const mergedChats = [
-        ...mappedChats,
-        ...(preserveActiveChat && activeSallamChat ? [activeSallamChat] : []),
-        ...preservedChats,
-      ]
-      return {
-        sallamConversationIds: preserveActiveChat && activeSallamChat
-          ? [...conversationIds, activeSallamChat.id]
-          : conversationIds,
-        chats: sortChatsByPinnedAndTime(mergedChats),
+    const load = (async () => {
+      const session = readSallamSession()
+      if (!session?.userId || !session.accessToken) {
+        throw new Error(t('err.session'))
       }
-    })
-
-    // Persist the authenticated inbox after the first successful server response.
-    // On the next reload readContactsCache() can render it immediately while the
-    // server refresh runs in the background. Keep the cache scoped to this user.
-    writeContactsCache(get().chats)
-
-    // Group avatars are stored in private R2 and represented in the UI by
-    // temporary blob URLs. Rehydrate them from the authenticated avatar endpoint
-    // after every app start so refreshes and other members see the same photo.
-    const groupIds = uniqueConversations
-      .filter((conversation) => conversation.type === 'GROUP')
-      .map((conversation) => conversation.id)
-    await Promise.allSettled(groupIds.map(async (groupId) => {
-      const details = await getSallamGroupDetails(groupId)
-      if (!details.avatarKey) return
-      const blob = await downloadSallamGroupAvatar(groupId)
-      const avatarUrl = URL.createObjectURL(blob)
-      const latestSession = readSallamSession()
-      if (!latestSession?.userId || latestSession.userId !== session.userId) {
-        URL.revokeObjectURL(avatarUrl)
-        return
-      }
-      set((state) => ({
-        chats: state.chats.map((chat) => chat.id === groupId ? { ...chat, avatar: avatarUrl, name: details.title, description: details.description || undefined } : chat),
-        groupSettings: {
-          ...state.groupSettings,
-          [groupId]: {
-            ...(state.groupSettings[groupId] || { icon: '👥', groupType: 'private' as const }),
-            avatarUrl,
-            inviteLink: details.inviteLink || '',
-            members: details.members.map((member) => ({ id: member.id, name: member.displayName, role: member.role })),
+  
+      const conversations = await listSallamConversations()
+      // Do not repopulate chats if the user signed out or switched to a different account while loading.
+      const currentSession = readSallamSession()
+      if (!currentSession?.userId || currentSession.userId !== session.userId) return
+  
+      // A direct conversation is unique per pair of users. If legacy data already
+      // contains duplicates, show only the most recently active one without deleting history.
+      const seenDirectPeers = new Set<string>()
+      const uniqueConversations = conversations.filter((conversation) => {
+        if (conversation.type !== 'DIRECT') return true
+        const peerId = conversation.members.find((member) => member.id !== session.userId)?.id
+        if (!peerId) return true
+        if (seenDirectPeers.has(peerId)) return false
+        seenDirectPeers.add(peerId)
+        return true
+      })
+      const mappedChats = uniqueConversations.map((conversation) => {
+        const peerId = conversation.type === 'DIRECT'
+          ? conversation.members.find((member) => member.id !== session.userId)?.id
+          : undefined
+        return {
+          ...mapSallamConversationToChat(conversation, session.userId),
+          ...(peerId ? { sallamPeerId: peerId } : {}),
+        } as Chat
+      })
+      const conversationIds = uniqueConversations.map((conversation) => conversation.id)
+  
+      set((state) => {
+        const serverConversationIds = new Set(conversationIds)
+        const activeSallamChat = state.activeChatId
+          ? state.chats.find((chat) => chat.id === state.activeChatId && state.sallamConversationIds.includes(chat.id))
+          : undefined
+        // Keep the currently open conversation mounted if a bounded/filtered inbox
+        // response omits it (for example, duplicate legacy direct conversations).
+        const preserveActiveChat = !!activeSallamChat && !serverConversationIds.has(activeSallamChat.id)
+        const preservedChats = state.chats.filter((chat) => !state.sallamConversationIds.includes(chat.id))
+        const mergedChats = [
+          ...mappedChats,
+          ...(preserveActiveChat && activeSallamChat ? [activeSallamChat] : []),
+          ...preservedChats,
+        ]
+        return {
+          sallamConversationIds: preserveActiveChat && activeSallamChat
+            ? [...conversationIds, activeSallamChat.id]
+            : conversationIds,
+          chats: sortChatsByPinnedAndTime(mergedChats),
+        }
+      })
+  
+      // Persist the authenticated inbox after the first successful server response.
+      // On the next reload readContactsCache() can render it immediately while the
+      // server refresh runs in the background. Keep the cache scoped to this user.
+      writeContactsCache(get().chats)
+  
+      // Group avatars are stored in private R2 and represented in the UI by
+      // temporary blob URLs. Rehydrate them from the authenticated avatar endpoint
+      // after every app start so refreshes and other members see the same photo.
+      const groupIds = uniqueConversations
+        .filter((conversation) => conversation.type === 'GROUP')
+        .map((conversation) => conversation.id)
+      await Promise.allSettled(groupIds.map(async (groupId) => {
+        const details = await getSallamGroupDetails(groupId)
+        if (!details.avatarKey) return
+        const blob = await downloadSallamGroupAvatar(groupId)
+        const avatarUrl = URL.createObjectURL(blob)
+        const latestSession = readSallamSession()
+        if (!latestSession?.userId || latestSession.userId !== session.userId) {
+          URL.revokeObjectURL(avatarUrl)
+          return
+        }
+        set((state) => ({
+          chats: state.chats.map((chat) => chat.id === groupId ? { ...chat, avatar: avatarUrl, name: details.title, description: details.description || undefined } : chat),
+          groupSettings: {
+            ...state.groupSettings,
+            [groupId]: {
+              ...(state.groupSettings[groupId] || { icon: '👥', groupType: 'private' as const }),
+              avatarUrl,
+              inviteLink: details.inviteLink || '',
+              members: details.members.map((member) => ({ id: member.id, name: member.displayName, role: member.role })),
+            },
           },
-        },
+        }))
       }))
-    }))
+  
+    })()
+    sallamInboxLoadInFlight = load
+    void load.finally(() => {
+      if (sallamInboxLoadInFlight === load) sallamInboxLoadInFlight = null
+    }).catch(() => undefined)
+    return load
   },
 
   enableSallamConversationE2EE: async (conversationId) => {
