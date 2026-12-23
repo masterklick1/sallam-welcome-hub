@@ -4,7 +4,7 @@ import type { Chat, Message, Reaction, StickerPack } from '@/types'
 import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createImageDrafty, uploadFile, getFileUrl } from '@/lib/tinode-client'
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
 import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
-import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, discardSallamUpload, pinSallamConversationMessage, unpinSallamConversationMessage, acceptSallamConversationE2EE, disableSallamConversationE2EE, declineSallamConversationE2EE } from '@/lib/sallam-api'
+import { createSallamGroup, getSallamGroupDetails, updateSallamGroup, addSallamGroupMember, removeSallamGroupMember, regenerateSallamGroupInvite, createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, discardSallamUpload, pinSallamConversationMessage, unpinSallamConversationMessage, acceptSallamConversationE2EE, disableSallamConversationE2EE, declineSallamConversationE2EE } from '@/lib/sallam-api'
 import type { SallamMessage, SallamE2EEAcceptance, TranslationLanguage } from '@/lib/sallam-api'
 import { mapSallamConversationToChat, mapSallamMessageToMessage, mapSallamReactions } from '@/lib/sallam-chat-adapter'
 import { markSallamConversationReadRealtime, sendSallamE2EEEnvelopesRealtime, sendSallamMessageRealtime } from '@/lib/sallam-realtime'
@@ -475,7 +475,7 @@ interface ChatState {
   openBots: () => void
   openCreateGroupModal: () => void
   closeCreateGroupModal: () => void
-  createGroup: (name: string, memberIds: string[]) => void
+  createGroup: (name: string, memberIds: string[]) => Promise<void>
   openGroupSettingsModal: (groupId: string) => void
   closeGroupSettingsModal: () => void
   updateGroupSettings: (groupId: string, patch: Partial<GroupSettings>) => void
@@ -537,6 +537,7 @@ type GroupType = 'public' | 'private'
 interface GroupMemberLite {
   id: string
   name: string
+  role?: 'OWNER' | 'ADMIN' | 'MEMBER'
 }
 
 interface GroupSettings {
@@ -757,145 +758,104 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   closeCreateGroupModal: () => set({ showCreateGroupModal: false }),
 
-  createGroup: (name, memberIds) => set((state) => {
-    const cleanName = name.trim()
-    if (!cleanName) return state
-
-    const groupId = `grp_${Date.now()}`
-    const nowTs = new Date()
-    const uniqueMembers = Array.from(new Set(memberIds.filter(Boolean)))
-
-    const newGroup: Chat = {
-      id: groupId,
-      name: cleanName,
-      isGroup: true,
-      membersCount: uniqueMembers.length + 1, // + current user
-      online: false,
-      unread: 0,
-      pinned: false,
-      muted: false,
-      lastMessage: t('group.created'),
-      lastMessageTs: nowTs,
-    }
-
-    const createdMessage: Message = {
-      id: `msg_created_${Date.now()}`,
-      chatId: groupId,
-      senderId: CURRENT_USER_ID,
-      senderName: t('common.you'),
-      text: t('group.createdNamed', { name: cleanName }),
-      ts: nowTs,
-      read: true,
-    }
-
-    const groupMembers: GroupMemberLite[] = [
-      { id: CURRENT_USER_ID, name: t('common.you') },
-      ...uniqueMembers.map((memberId) => {
-        const user = state.chats.find((chat) => chat.id === memberId)
-        return { id: memberId, name: user?.name || memberId }
-      }),
-    ]
-
-    return {
-      chats: [newGroup, ...state.chats],
-      messages: {
-        ...state.messages,
-        [groupId]: [createdMessage],
-      },
-      activeChatId: groupId,
-      view: 'chat',
-      showCreateGroupModal: false,
-      groupSettings: {
-        ...state.groupSettings,
-        [groupId]: {
-          icon: 'рџ‘Ґ',
-          groupType: 'private',
-          inviteLink: `https://sallam-go.lovable.app/invite/${groupId}`,
-          members: groupMembers,
+  createGroup: async (name, memberIds) => {
+    const title = name.trim();
+    const uniqueMembers = [...new Set(memberIds.filter(Boolean))];
+    if (title.length < 1 || title.length > 100 || uniqueMembers.length < 1) throw new Error("Укажите название группы и хотя бы одного участника.");
+    const created = await createSallamGroup({ title, memberIds: uniqueMembers });
+    await get().initFromSallam();
+    set({ activeChatId: created.conversationId, view: 'chat', showCreateGroupModal: false, showEmojiPicker: false, showStickerPicker: false });
+    await get().loadSallamMessages(created.conversationId);
+    void getSallamGroupDetails(created.conversationId).then((details) => {
+      set((state) => ({
+        groupSettings: {
+          ...state.groupSettings,
+          [created.conversationId]: {
+            ...(state.groupSettings[created.conversationId] || { icon: '👥', groupType: 'private' as const }),
+            inviteLink: details.inviteLink || '',
+            members: details.members.map((member) => ({ id: member.id, name: member.displayName, role: member.role })),
+          },
         },
-      },
-      showEmojiPicker: false,
-      showStickerPicker: false,
-    }
-  }),
+      }));
+    }).catch((error) => console.warn('Could not load new group details:', error));
+  },
 
-  openGroupSettingsModal: (groupId) => set((state) => {
-    const chat = state.chats.find((item) => item.id === groupId)
-    if (!chat?.isGroup) return state
-    return {
-      showGroupSettingsModal: true,
-      activeGroupSettingsId: groupId,
+  openGroupSettingsModal: async (groupId) => {
+    const chat = get().chats.find((item) => item.id === groupId);
+    if (!chat?.isGroup || !get().sallamConversationIds.includes(groupId)) return;
+    set({ showGroupSettingsModal: true, activeGroupSettingsId: groupId });
+    try {
+      const details = await getSallamGroupDetails(groupId);
+      set((state) => ({
+        groupSettings: {
+          ...state.groupSettings,
+          [groupId]: {
+            ...(state.groupSettings[groupId] || { icon: '👥', groupType: 'private' as const }),
+            inviteLink: details.inviteLink || '',
+            members: details.members.map((member) => ({ id: member.id, name: member.displayName, role: member.role })),
+          },
+        },
+        chats: state.chats.map((item) => item.id === groupId ? { ...item, name: details.title, description: details.description || undefined, avatar: details.avatarKey || item.avatar } : item),
+      }));
+    } catch (error) {
+      console.error('Failed to load group details:', error);
     }
-  }),
+  },
 
-  closeGroupSettingsModal: () => set({
-    showGroupSettingsModal: false,
-    activeGroupSettingsId: null,
-  }),
+  closeGroupSettingsModal: () => set({ showGroupSettingsModal: false, activeGroupSettingsId: null }),
 
   updateGroupSettings: (groupId, patch) => set((state) => ({
     groupSettings: {
       ...state.groupSettings,
-      [groupId]: {
-        ...state.groupSettings[groupId],
-        ...patch,
-      },
+      [groupId]: { ...state.groupSettings[groupId], ...patch },
     },
   })),
 
-  addGroupMember: (groupId, userId) => set((state) => {
-    const current = state.groupSettings[groupId]
-    if (!current) return state
-    if (current.members.some((member) => member.id === userId)) return state
+  addGroupMember: async (groupId, userId) => {
+    await addSallamGroupMember(groupId, userId);
+    const details = await getSallamGroupDetails(groupId);
+    set((state) => ({
+      groupSettings: { ...state.groupSettings, [groupId]: {
+        ...(state.groupSettings[groupId] || { icon: '👥', groupType: 'private' as const }),
+        inviteLink: details.inviteLink || '',
+        members: details.members.map((member) => ({ id: member.id, name: member.displayName, role: member.role })),
+      } },
+      chats: state.chats.map((chat) => chat.id === groupId ? { ...chat, membersCount: details.members.length } : chat),
+    }));
+  },
 
-    const user = state.chats.find((chat) => chat.id === userId)
-    const nextMembers = [...current.members, { id: userId, name: user?.name || userId }]
+  removeGroupMember: async (groupId, userId) => {
+    await removeSallamGroupMember(groupId, userId);
+    if (userId === readSallamSession()?.userId) {
+      set((state) => ({
+        chats: state.chats.filter((chat) => chat.id !== groupId),
+        sallamConversationIds: state.sallamConversationIds.filter((id) => id !== groupId),
+        activeChatId: state.activeChatId === groupId ? null : state.activeChatId,
+        showGroupSettingsModal: false,
+        activeGroupSettingsId: null,
+      }));
+      return;
+    }
+    const details = await getSallamGroupDetails(groupId);
+    set((state) => ({
+      groupSettings: { ...state.groupSettings, [groupId]: {
+        ...(state.groupSettings[groupId] || { icon: '👥', groupType: 'private' as const }),
+        inviteLink: details.inviteLink || '',
+        members: details.members.map((member) => ({ id: member.id, name: member.displayName, role: member.role })),
+      } },
+      chats: state.chats.map((chat) => chat.id === groupId ? { ...chat, membersCount: details.members.length } : chat),
+    }));
+  },
 
-    return {
+  regenerateGroupInviteLink: async (groupId) => {
+    const invite = await regenerateSallamGroupInvite(groupId);
+    set((state) => ({
       groupSettings: {
         ...state.groupSettings,
-        [groupId]: {
-          ...current,
-          members: nextMembers,
-        },
+        [groupId]: { ...state.groupSettings[groupId], inviteLink: invite.inviteLink },
       },
-      chats: state.chats.map((chat) =>
-        chat.id === groupId ? { ...chat, membersCount: nextMembers.length } : chat,
-      ),
-    }
-  }),
-
-  removeGroupMember: (groupId, userId) => set((state) => {
-    const current = state.groupSettings[groupId]
-    if (!current) return state
-    if (userId === CURRENT_USER_ID) return state
-
-    const nextMembers = current.members.filter((member) => member.id !== userId)
-    if (nextMembers.length === current.members.length) return state
-
-    return {
-      groupSettings: {
-        ...state.groupSettings,
-        [groupId]: {
-          ...current,
-          members: nextMembers,
-        },
-      },
-      chats: state.chats.map((chat) =>
-        chat.id === groupId ? { ...chat, membersCount: nextMembers.length } : chat,
-      ),
-    }
-  }),
-
-  regenerateGroupInviteLink: (groupId) => set((state) => ({
-    groupSettings: {
-      ...state.groupSettings,
-      [groupId]: {
-        ...state.groupSettings[groupId],
-        inviteLink: `https://sallam-go.lovable.app/invite/${groupId}?t=${Date.now().toString(36)}`,
-      },
-    },
-  })),
+    }));
+  },
 
   setSearchQuery: (query) => {
     searchRequestSequence += 1
@@ -1021,38 +981,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   updateGroupProfile: async (groupId, profile) => {
-    const { name, description } = profile
-    const nextName = name?.trim()
-    const nextDescription = description?.trim()
-
+    const title = profile.name?.trim();
+    const description = profile.description?.trim();
+    const updated = await updateSallamGroup(groupId, {
+      ...(title ? { title } : {}),
+      ...(profile.description !== undefined ? { description: description || null } : {}),
+    });
     set((state) => ({
-      chats: state.chats.map((chat) =>
-        chat.id === groupId
-          ? {
-              ...chat,
-              ...(typeof nextName === 'string' && nextName.length > 0 ? { name: nextName } : {}),
-              ...(typeof nextDescription === 'string' ? { description: nextDescription } : {}),
-            }
-          : chat,
-      ),
-    }))
-
-    try {
-      const tn = getTinode()
-      const topic = tn.getTopic(groupId)
-      if (topic?.isSubscribed()) {
-        await topic.setMeta({
-          desc: {
-            public: {
-              ...(typeof nextName === 'string' && nextName.length > 0 ? { fn: nextName } : {}),
-              ...(typeof nextDescription === 'string' ? { note: nextDescription } : {}),
-            },
-          },
-        })
-      }
-    } catch (err) {
-      console.error('Failed to update group profile:', err)
-    }
+      chats: state.chats.map((chat) => chat.id === groupId ? {
+        ...chat,
+        name: updated.title,
+        description: updated.description || undefined,
+      } : chat),
+    }));
   },
 
   toggleMute: (chatId) => {
