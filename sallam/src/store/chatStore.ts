@@ -1161,7 +1161,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         const preservedChats = state.chats.filter((chat) =>
           !state.sallamConversationIds.includes(chat.id) &&
           !serverConversationIds.has(chat.id) &&
-          !(chat.sallamPeerId || chat.peerId ? serverDirectPeerIds.has(chat.peerId || '') : false),
+          !(chat.peerId ? serverDirectPeerIds.has(chat.peerId) : false),
         )
         const mergedChats = [
           ...mappedChats,
