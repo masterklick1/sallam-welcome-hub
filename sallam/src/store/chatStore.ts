@@ -1119,8 +1119,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
   
       // A direct conversation is unique per pair of users. If legacy data already
       // contains duplicates, show only the most recently active one without deleting history.
+      const seenConversationIds = new Set<string>()
       const seenDirectPeers = new Set<string>()
       const uniqueConversations = conversations.filter((conversation) => {
+        // The API is authoritative. Ignore repeated rows even if a retry or
+        // realtime refresh returns the same conversation more than once.
+        if (seenConversationIds.has(conversation.id)) return false
+        seenConversationIds.add(conversation.id)
         if (conversation.type !== 'DIRECT') return true
         const peerId = conversation.members.find((member) => member.id !== session.userId)?.id
         if (!peerId) return true
@@ -1147,10 +1152,20 @@ export const useChatStore = create<ChatState>((set, get) => ({
         // Keep the currently open conversation mounted if a bounded/filtered inbox
         // response omits it (for example, duplicate legacy direct conversations).
         const preserveActiveChat = !!activeSallamChat && !serverConversationIds.has(activeSallamChat.id)
-        const preservedChats = state.chats.filter((chat) => !state.sallamConversationIds.includes(chat.id))
+        const serverDirectPeerIds = new Set(
+          mappedChats.filter((chat) => !chat.isGroup).map((chat) => chat.sallamPeerId || chat.peerId).filter(Boolean),
+        )
+        // Cached SALLAM rows may have been loaded before sallamConversationIds
+        // was restored. Never append a cached row already represented by the
+        // authoritative server inbox (including legacy direct-chat IDs).
+        const preservedChats = state.chats.filter((chat) =>
+          !state.sallamConversationIds.includes(chat.id) &&
+          !serverConversationIds.has(chat.id) &&
+          !(chat.sallamPeerId || chat.peerId ? serverDirectPeerIds.has(chat.sallamPeerId || chat.peerId || '') : false),
+        )
         const mergedChats = [
           ...mappedChats,
-          ...(preserveActiveChat && activeSallamChat ? [activeSallamChat] : []),
+          ...(preserveActiveChat && activeSallamChat && !serverConversationIds.has(activeSallamChat.id) ? [activeSallamChat] : []),
           ...preservedChats,
         ]
         return {
