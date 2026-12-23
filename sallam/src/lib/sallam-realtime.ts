@@ -18,7 +18,7 @@ type RealtimeFrame =
   | { event: 'typing'; conversationId: string; userId: string; typing: boolean }
   | { event: 'presence'; userId: string; online: boolean; lastSeenAt: string | null; presenceHidden?: boolean }
   | { event: 'conversation_created'; conversationId: string }
-  | { event: 'conversation_updated'; conversationId: string; encryptionMode?: 'PLAINTEXT' | 'E2EE'; disappearAfterSeconds?: number | null; pinnedMessageId?: string | null; title?: string | null; description?: string | null; avatarKey?: string | null }
+  | { event: 'conversation_updated'; conversationId: string; encryptionMode?: 'PLAINTEXT' | 'E2EE'; disappearAfterSeconds?: number | null; pinnedMessageId?: string | null; title?: string | null; description?: string | null; avatarKey?: string | null; removedUserId?: string; deleted?: boolean }
   | { event: 'e2ee_consent_requested'; conversationId: string; requesterUserId: string }
   | { event: 'e2ee_consent_declined'; conversationId: string; userId: string }
   | { event: 'e2ee_envelope'; id: string; messageId: string; conversationId: string; senderUserId: string; senderDeviceId: string; senderProtocolDeviceId: number; protocolVersion: 1; ciphertext: string; createdAt: string; targetDeviceId?: string }
@@ -301,6 +301,17 @@ async function connect(currentGeneration: number): Promise<void> {
       }
       if (frame.event === 'conversation_updated') {
         if (typeof frame.conversationId === 'string') {
+          if (frame.deleted === true || frame.removedUserId === session.userId) {
+            useChatStore.setState((current) => ({
+              chats: current.chats.filter((chat) => chat.id !== frame.conversationId),
+              sallamConversationIds: current.sallamConversationIds.filter((id) => id !== frame.conversationId),
+              messages: Object.fromEntries(Object.entries(current.messages).filter(([id]) => id !== frame.conversationId)),
+              activeChatId: current.activeChatId === frame.conversationId ? null : current.activeChatId,
+              showGroupSettingsModal: current.activeGroupSettingsId === frame.conversationId ? false : current.showGroupSettingsModal,
+              activeGroupSettingsId: current.activeGroupSettingsId === frame.conversationId ? null : current.activeGroupSettingsId,
+            }));
+            return;
+          }
           useChatStore.setState((current) => ({
             chats: current.chats.map((chat) => chat.id === frame.conversationId
               ? {
