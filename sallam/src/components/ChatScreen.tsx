@@ -7,7 +7,7 @@ import { ArrowLeft, EyeOff, Forward, Lock, MoreVertical, Search, Share2, Trash2,
 import MessageBubble, { ReactionsBar, QUICK_REACTIONS } from './MessageBubble'
 import MessageInput from './MessageInput'
 import GroupSettingsModal from './GroupSettingsModal'
-import { blockSallamUser, downloadSallamAttachment, sendSallamMessage, unblockSallamUser, setSallamDisappearing, type TranslationLanguage } from '@/lib/sallam-api'
+import { blockSallamUser, downloadSallamAttachment, unblockSallamUser, setSallamDisappearing, type TranslationLanguage } from '@/lib/sallam-api'
 import { appLock } from '@/lib/app-lock'
 import { hiddenChats, useHiddenChatsState } from '@/lib/hidden-chats'
 
@@ -175,6 +175,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   const forwardMessage = async () => {
     const source = messages[activeChatId || '']?.find((item) => item.id === forwardMessageId)
     if (!source || !activeChatId || !selectedForwardChatIds.length) return
+    if (source.isEncrypted && source.text === t('msg.encrypted')) { window.alert('Сначала дождитесь расшифровки сообщения на этом устройстве.'); return }
     if (source.isEncrypted && !window.confirm('Переслать расшифрованный текст в обычные чаты? В целевых чатах сообщение будет обычным, не E2EE.')) return
     setForwardBusy(true)
     try {
@@ -717,7 +718,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
             )}
             {isSallamChat && menuMessage && !menuMessage.deleted && (
               <>
-                <button type="button" onClick={() => { setForwardMessageId(menuMessage.id); setContextMenu(null) }} className="w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark flex items-center gap-3">
+                <button type="button" onClick={() => { setForwardMessageId(menuMessage.id); setSelectedForwardChatIds([]); setForwardSearchQuery(''); setContextMenu(null) }} className="w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark flex items-center gap-3">
                   <Forward size={17} /> Переслать
                 </button>
                 <button type="button" onClick={() => { void shareMessage(menuMessage) }} className="w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark flex items-center gap-3">
