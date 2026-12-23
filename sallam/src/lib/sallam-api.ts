@@ -50,7 +50,7 @@ export type SallamMessage = {
     id: string;
     conversationId: string;
     senderId: string;
-    kind: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE' | 'FILE';
+    kind: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE' | 'FILE' | 'SYSTEM';
     text?: string | null;
     deletedAt?: string | null;
     sender: Pick<SallamUser, 'id' | 'username' | 'displayName'>;
