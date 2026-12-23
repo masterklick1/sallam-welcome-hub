@@ -38,7 +38,7 @@ async function analyse(blob: Blob): Promise<{ peaks: number[]; duration: number 
   }
 }
 
-export default function VoicePlayer({ attachmentId, isOwn }: { attachmentId: string; isOwn: boolean }) {
+export default function VoicePlayer({ attachmentId, directUrl, isOwn }: { attachmentId?: string; directUrl?: string; isOwn: boolean }) {
   const t = useT()
   const audioRef = useRef<HTMLAudioElement>(null)
   const [url, setUrl] = useState<string | null>(null)
@@ -53,12 +53,20 @@ export default function VoicePlayer({ attachmentId, isOwn }: { attachmentId: str
     let cancelled = false
     let objectUrl: string | null = null
     setFailed(false)
+    setUrl(directUrl || null)
     void (async () => {
       try {
-        const blob = await downloadSallamAttachment(attachmentId)
-        if (cancelled) return
-        objectUrl = URL.createObjectURL(blob)
-        setUrl(objectUrl)
+        const blob = directUrl
+          ? await fetch(directUrl).then((response) => {
+              if (!response.ok) throw new Error('Local voice preview is unavailable')
+              return response.blob()
+            })
+          : attachmentId ? await downloadSallamAttachment(attachmentId) : null
+        if (!blob || cancelled) return
+        if (!directUrl) {
+          objectUrl = URL.createObjectURL(blob)
+          setUrl(objectUrl)
+        }
         const analysed = await analyse(blob)
         if (cancelled || !analysed) return
         setPeaks(analysed.peaks)
@@ -72,7 +80,7 @@ export default function VoicePlayer({ attachmentId, isOwn }: { attachmentId: str
       cancelled = true
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [attachmentId])
+  }, [attachmentId, directUrl])
 
   const speed = SPEEDS[speedIndex] ?? 1
   useEffect(() => {
