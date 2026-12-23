@@ -344,12 +344,12 @@ export function createSallamDirectConversation(userId: string): Promise<{ id: st
 
 export type SallamGroupMember = SallamUser & { role: 'OWNER' | 'ADMIN' | 'MEMBER'; joinedAt: string };
 export type SallamGroupDetails = {
-  id: string; title: string; description: string | null; avatarKey: string | null;
+  id: string; title: string; description: string | null; visibility: "PRIVATE" | "PUBLIC"; avatarKey: string | null;
   inviteCode: string | null; inviteLink: string | null; createdAt: string;
   members: SallamGroupMember[];
 };
 
-export function createSallamGroup(input: { title: string; memberIds: string[]; description?: string }): Promise<{ conversationId: string; inviteCode: string }> {
+export function createSallamGroup(input: { title: string; memberIds: string[]; description?: string; visibility?: "PRIVATE" | "PUBLIC" }): Promise<{ conversationId: string; inviteCode: string }> {
   return request('/api/v1/groups', input, requireAccessToken());
 }
 export async function uploadSallamGroupAvatar(groupId: string, file: File): Promise<{ conversationId: string; avatarKey: string }> {
@@ -369,7 +369,7 @@ export async function downloadSallamGroupAvatar(groupId: string): Promise<Blob> 
 export function getSallamGroupDetails(groupId: string): Promise<SallamGroupDetails> {
   return get(`/api/v1/groups/${encodeURIComponent(groupId)}`, requireAccessToken());
 }
-export function updateSallamGroup(groupId: string, input: { title?: string; description?: string | null }): Promise<{ id: string; title: string; description: string | null; avatarKey: string | null }> {
+export function updateSallamGroup(groupId: string, input: { title?: string; description?: string | null; visibility?: "PRIVATE" | "PUBLIC" }): Promise<{ id: string; title: string; description: string | null; visibility: "PRIVATE" | "PUBLIC"; avatarKey: string | null }> {
   return request(`/api/v1/groups/${encodeURIComponent(groupId)}`, input, requireAccessToken(), 'PATCH');
 }
 export function addSallamGroupMember(groupId: string, userId: string): Promise<{ conversationId: string; addedUserId: string }> {
@@ -389,6 +389,14 @@ export function deleteSallamGroup(groupId: string): Promise<{ conversationId: st
 }
 export function regenerateSallamGroupInvite(groupId: string): Promise<{ inviteCode: string; inviteLink: string }> {
   return request(`/api/v1/groups/${encodeURIComponent(groupId)}/invite/regenerate`, {}, requireAccessToken());
+}
+export type SallamPublicGroup = { id: string; title: string; description: string | null; avatarKey: string | null; createdAt: string; memberCount: number };
+export function discoverSallamPublicGroups(query?: string): Promise<SallamPublicGroup[]> {
+  const suffix = query?.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
+  return get(`/api/v1/groups/discover${suffix}`, requireAccessToken());
+}
+export function joinSallamPublicGroup(groupId: string): Promise<{ conversationId: string; joined: boolean }> {
+  return request(`/api/v1/groups/${encodeURIComponent(groupId)}/join`, {}, requireAccessToken());
 }
 export function joinSallamGroupByInvite(inviteCode: string): Promise<{ conversationId: string; joined: boolean }> {
   return request(`/api/v1/groups/join/${encodeURIComponent(inviteCode)}`, {}, requireAccessToken());

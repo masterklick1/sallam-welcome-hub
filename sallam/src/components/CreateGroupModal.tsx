@@ -14,6 +14,7 @@ export default function CreateGroupModal() {
   } = useChatStore()
   const t = useT()
   const [groupName, setGroupName] = useState('')
+  const [groupType, setGroupType] = useState<'private' | 'public'>('private')
   const [selectedMembers, setSelectedMembers] = useState<string[]>([])
   const [memberSearch, setMemberSearch] = useState('')
   const [creating, setCreating] = useState(false)
@@ -46,8 +47,9 @@ export default function CreateGroupModal() {
     setCreating(true)
     setError(null)
     try {
-      await createGroup(groupName, selectedMembers)
+      await createGroup(groupName, selectedMembers, groupType)
       setGroupName('')
+      setGroupType('private')
       setSelectedMembers([])
       setMemberSearch('')
     } catch (cause) {
@@ -101,6 +103,18 @@ export default function CreateGroupModal() {
               placeholder={t('group.name.placeholder')}
               className="w-full h-11 rounded-xl px-3.5 bg-gray-50 dark:bg-surface-variant-dark border border-gray-200/70 dark:border-gray-600/40 text-gray-900 dark:text-gray-100 placeholder-gray-400 outline-none focus:ring-2 focus:ring-brand/25"
             />
+          </div>
+
+          <div>
+            <label className="block text-[13px] font-medium text-gray-600 dark:text-gray-300 mb-2">Тип группы</label>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setGroupType('private')} className={'rounded-xl border px-3 py-3 text-left text-sm ' + (groupType === 'private' ? 'border-brand bg-brand/10 text-brand' : 'border-gray-200 dark:border-gray-700')}>
+                <span className="block font-semibold">🔒 Приватная</span><span className="text-xs opacity-75">Только по приглашению</span>
+              </button>
+              <button type="button" onClick={() => setGroupType('public')} className={'rounded-xl border px-3 py-3 text-left text-sm ' + (groupType === 'public' ? 'border-brand bg-brand/10 text-brand' : 'border-gray-200 dark:border-gray-700')}>
+                <span className="block font-semibold">🌐 Открытая</span><span className="text-xs opacity-75">Можно найти в каталоге</span>
+              </button>
+            </div>
           </div>
 
           <div>

@@ -321,6 +321,8 @@ export class ChatService {
     if (!isRecord(value)) throw new ApiError(422, "VALIDATION_FAILED", "Group details are invalid.");
     const title = typeof value.title === "string" ? value.title.trim() : "";
     const description = typeof value.description === "string" ? value.description.trim().slice(0, 500) : null;
+    const visibility = value.visibility === undefined ? "PRIVATE" : value.visibility;
+    if (visibility !== "PRIVATE" && visibility !== "PUBLIC") throw new ApiError(422, "VALIDATION_FAILED", "Group visibility is invalid.");
     if (!Array.isArray(value.memberIds)) throw new ApiError(422, "VALIDATION_FAILED", "Select at least one invited member.");
     const rawIds = value.memberIds;
     if (rawIds.some((id) => typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id) || id === this.userId)) {
@@ -340,7 +342,7 @@ export class ChatService {
     const created = await this.db.$transaction(async (tx) => {
       const conversation = await tx.conversation.create({
         data: {
-          type: "GROUP", title, description, inviteCode,
+          type: "GROUP", title, description, visibility, inviteCode,
           members: { create: [
             { userId: this.userId, role: "OWNER" },
             ...memberIds.map((userId) => ({ userId, role: "MEMBER" as const })),
@@ -362,7 +364,7 @@ export class ChatService {
     const group = await this.db.conversation.findFirst({
       where: { id: conversationId, type: "GROUP" },
       select: {
-        id: true, title: true, description: true, avatarKey: true, inviteCode: true, createdAt: true,
+        id: true, title: true, description: true, visibility: true, avatarKey: true, inviteCode: true, createdAt: true,
         members: { where: { leftAt: null }, select: { role: true, joinedAt: true, user: {
           select: {
             id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, showOnlineTo: true,
@@ -398,7 +400,7 @@ export class ChatService {
   async updateGroup(conversationId: string, value: unknown) {
     await this.requireGroupAdmin(conversationId);
     if (!isRecord(value)) throw new ApiError(422, "VALIDATION_FAILED", "Group details are invalid.");
-    const data: { title?: string; description?: string | null } = {};
+    const data: { title?: string; description?: string | null; visibility?: string } = {};
     if ("title" in value) {
       const title = typeof value.title === "string" ? value.title.trim() : "";
       if (title.length < 1 || title.length > 100) throw new ApiError(422, "VALIDATION_FAILED", "Group name must contain 1–100 characters.");
@@ -408,8 +410,12 @@ export class ChatService {
       if (value.description !== null && typeof value.description !== "string") throw new ApiError(422, "VALIDATION_FAILED", "Description must be text.");
       data.description = typeof value.description === "string" ? value.description.trim().slice(0, 500) || null : null;
     }
+    if ("visibility" in value) {
+      if (value.visibility !== "PRIVATE" && value.visibility !== "PUBLIC") throw new ApiError(422, "VALIDATION_FAILED", "Group visibility is invalid.");
+      data.visibility = value.visibility;
+    }
     if (!Object.keys(data).length) throw new ApiError(422, "VALIDATION_FAILED", "No group changes were supplied.");
-    const group = await this.db.conversation.update({ where: { id: conversationId }, data, select: { id: true, title: true, description: true, avatarKey: true } });
+    const group = await this.db.conversation.update({ where: { id: conversationId }, data, select: { id: true, title: true, description: true, visibility: true, avatarKey: true } });
     const memberIds = (await this.db.conversationMember.findMany({ where: { conversationId, leftAt: null }, select: { userId: true } })).map((item) => item.userId);
     return { ...group, memberIds };
   }
@@ -496,6 +502,53 @@ export class ChatService {
     await this.db.conversation.update({ where: { id: conversationId }, data: { inviteCode } });
     const memberIds = (await this.db.conversationMember.findMany({ where: { conversationId, leftAt: null }, select: { userId: true } })).map((item) => item.userId);
     return { conversationId, memberIds, inviteCode, inviteLink: `https://sallam-go.lovable.app/invite/${inviteCode}` };
+  }
+
+  async discoverPublicGroups(queryValue?: unknown) {
+    const query = typeof queryValue === "string" ? queryValue.trim().slice(0, 80) : "";
+    const groups = await this.db.conversation.findMany({
+      where: {
+        type: "GROUP", visibility: "PUBLIC",
+      },
+      select: { id: true, title: true, description: true, avatarKey: true, createdAt: true,
+        _count: { select: { members: { where: { leftAt: null } } } } },
+      orderBy: [{ lastMessageAt: "desc" }, { createdAt: "desc" }],
+      take: 50,
+    });
+    const visible = groups.filter((group) => group._count.members > 0 &&
+      (!query || (group.title ?? "").toLocaleLowerCase().includes(query.toLocaleLowerCase()) ||
+       (group.description ?? "").toLocaleLowerCase().includes(query.toLocaleLowerCase())));
+    return visible.map(({ _count, ...group }) => ({ ...group, memberCount: _count.members }));
+  }
+
+  async joinPublicGroup(conversationIdValue: unknown) {
+    const conversationId = cleanString(conversationIdValue, 64);
+    if (!/^[0-9a-f-]{36}$/i.test(conversationId)) throw new ApiError(422, "VALIDATION_FAILED", "Group ID is invalid.");
+    const group = await this.db.conversation.findFirst({
+      where: { id: conversationId, type: "GROUP", visibility: "PUBLIC" },
+      select: { id: true, title: true },
+    });
+    if (!group) throw new ApiError(404, "NOT_FOUND", "Public group not found.");
+    const memberIdsNow = (await this.db.conversationMember.findMany({ where: { conversationId, leftAt: null }, select: { userId: true } })).map((member) => member.userId);
+    const blocked = await this.db.userBlock.findFirst({
+      where: { OR: [
+        { actorId: this.userId, targetUserId: { in: memberIdsNow } },
+        { actorId: { in: memberIdsNow }, targetUserId: this.userId },
+      ] },
+      select: { id: true },
+    });
+    if (blocked) throw new ApiError(403, "FORBIDDEN", "You cannot join this group.");
+    const existing = await this.db.conversationMember.findUnique({ where: { conversationId_userId: { conversationId, userId: this.userId } }, select: { leftAt: true } });
+    if (existing?.leftAt === null) return { conversationId, memberIds: [this.userId], joined: false };
+    await this.db.conversationMember.upsert({
+      where: { conversationId_userId: { conversationId, userId: this.userId } },
+      create: { conversationId, userId: this.userId, role: "MEMBER" },
+      update: { leftAt: null, joinedAt: new Date(), role: "MEMBER" },
+    });
+    const user = await this.db.user.findUnique({ where: { id: this.userId }, select: { displayName: true } });
+    await this.createGroupSystemMessage(conversationId, `${user?.displayName || "Участник"} присоединился(ась) к открытой группе`);
+    const memberIds = (await this.db.conversationMember.findMany({ where: { conversationId, leftAt: null }, select: { userId: true } })).map((item) => item.userId);
+    return { conversationId, memberIds, joined: true };
   }
 
   async joinGroupByInvite(inviteCodeValue: string) {

@@ -352,6 +352,13 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       data = pinData;
       realtimePayload = { event: "conversation_updated", ...pinData };
       realtimeRecipients = memberIds;
+    } else if (path === "/api/v1/groups/discover" && request.method === "GET") {
+      data = await service.discoverPublicGroups(url.searchParams.get("q"));
+    } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}\/join$/i.test(path) && request.method === "POST") {
+      const result = await service.joinPublicGroup(path.split("/")[4]!);
+      data = { conversationId: result.conversationId, joined: result.joined };
+      realtimePayload = { event: "conversation_updated", conversationId: result.conversationId };
+      realtimeRecipients = result.memberIds;
     } else if (path === "/api/v1/groups" && request.method === "POST") {
       const result = await service.createGroup(await readJsonBody(request));
       data = { conversationId: result.conversationId, inviteCode: result.inviteCode };
