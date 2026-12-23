@@ -381,7 +381,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       const result = await service.updateGroup(path.split("/")[4]!, await readJsonBody(request));
       const { memberIds, ...group } = result;
       data = group;
-      realtimePayload = { event: "conversation_updated", ...group };
+      realtimePayload = { event: "conversation_updated", conversationId: group.id, title: group.title, description: group.description, avatarKey: group.avatarKey };
       realtimeRecipients = memberIds;
     } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}\/members$/i.test(path) && request.method === "POST") {
       const input = await readJsonBody(request) as Record<string, unknown>;
