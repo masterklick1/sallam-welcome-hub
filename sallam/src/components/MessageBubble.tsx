@@ -516,7 +516,13 @@ export default function MessageBubble({
           </span>
           {isOwn && (
             <span className={clsx('transition-colors', message.deliveryStatus === 'READ' ? 'text-brand' : 'text-gray-300 dark:text-gray-600')}>
-              {message.deliveryStatus === 'READ' || message.deliveryStatus === 'DELIVERED' ? <CheckCheck size={15} /> : <Check size={15} />}
+              {message.deliveryStatus === 'SENDING'
+                ? <LoaderCircle size={14} className="animate-spin" />
+                : message.deliveryStatus === 'FAILED'
+                  ? <RefreshCw size={14} className="text-red-500" />
+                  : message.deliveryStatus === 'READ' || message.deliveryStatus === 'DELIVERED'
+                    ? <CheckCheck size={15} />
+                    : <Check size={15} />}
             </span>
           )}
         </div>
