@@ -72,14 +72,35 @@ function parseMarkdown(input: string): Seg[] {
   return segs
 }
 
+function renderHighlightedText(value: string, query?: string) {
+  const needle = query?.trim()
+  if (!needle) return value
+  const lowerValue = value.toLowerCase()
+  const lowerNeedle = needle.toLowerCase()
+  const parts: React.ReactNode[] = []
+  let cursor = 0
+  let matchIndex = 0
+  while (cursor < value.length) {
+    const found = lowerValue.indexOf(lowerNeedle, cursor)
+    if (found < 0) break
+    if (found > cursor) parts.push(value.slice(cursor, found))
+    parts.push(<mark key={matchIndex++} className="rounded bg-amber-300/60 px-0.5 font-medium text-inherit dark:bg-amber-500/40">{value.slice(found, found + needle.length)}</mark>)
+    cursor = found + needle.length
+  }
+  if (cursor < value.length) parts.push(value.slice(cursor))
+  return parts
+}
+
 function MarkdownText({
   text,
   className,
+  highlightQuery,
   copiedCodeIndex,
   onCopyCode,
 }: {
   text: string
   className?: string
+  highlightQuery?: string
   copiedCodeIndex: number | null
   onCopyCode: (code: string, index: number) => void
 }) {
@@ -87,13 +108,13 @@ function MarkdownText({
   const hasFormatting = segs.some((s) => s.t !== 'text')
 
   if (!hasFormatting) {
-    return <p className={className}>{text}</p>
+    return <p className={className}>{renderHighlightedText(text, highlightQuery)}</p>
   }
 
   return (
     <div className={className}>
       {segs.map((seg, i) => {
-        if (seg.t === 'text')   return seg.v
+        if (seg.t === 'text')   return <span key={i}>{renderHighlightedText(seg.v, highlightQuery)}</span>
         if (seg.t === 'bold')   return <strong key={i}>{seg.v}</strong>
         if (seg.t === 'italic') return <em key={i}>{seg.v}</em>
         if (seg.t === 'strike') return <del key={i}>{seg.v}</del>
@@ -129,6 +150,7 @@ function MarkdownText({
 // в”Ђв”Ђв”Ђ Message Bubble в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
 interface MessageBubbleProps {
+  highlightQuery?: string
   message: Message
   isOwn: boolean
   showTail: boolean
@@ -152,6 +174,7 @@ export default function MessageBubble({
   onSwipeReply,
   menuOnTap = false,
   highlighted = false,
+  highlightQuery = '',
 }: MessageBubbleProps) {
   const { setFullscreenImage, emojiStyle } = useChatStore()
   const t = useT()
@@ -501,6 +524,7 @@ export default function MessageBubble({
                   : (showOriginal && message.originalText ? message.originalText : (translatedText ?? message.text))
               }
               className="text-[14px] leading-relaxed text-gray-900 dark:text-gray-100 break-words whitespace-pre-wrap"
+              highlightQuery={highlightQuery}
               copiedCodeIndex={copiedCodeIndex}
               onCopyCode={handleCopyCode}
             />
