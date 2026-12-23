@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Bell, BellOff, Download, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Search, ShieldBan, X } from 'lucide-react'
+import { Bell, BellOff, Download, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Search, ShieldBan, Users, X } from 'lucide-react'
 import type { Chat, Message } from '@/types'
 import { downloadSallamAttachment } from '@/lib/sallam-api'
 import { useT } from '@/lib/i18n'
@@ -19,12 +19,13 @@ function formatDate(date: Date) {
   return new Date(date).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-export default function ChatProfileModal({ chat, messages, onClose, onSearch, onToggleMute, onBlock }: {
+export default function ChatProfileModal({ chat, messages, onClose, onSearch, onToggleMute, onOpenGroupSettings, onBlock }: {
   chat: Chat
   messages: Message[]
   onClose: () => void
   onSearch: () => void
   onToggleMute: () => void
+  onOpenGroupSettings?: () => void
   onBlock: () => Promise<void>
 }) {
   const t = useT()
@@ -124,9 +125,11 @@ export default function ChatProfileModal({ chat, messages, onClose, onSearch, on
           <p className="mt-0.5 text-sm text-gray-500 dark:text-gray-400">{chat.login ? `@${chat.login.replace(/^@/, '')}` : chat.sallamGoNumber || t('chat.profile.noUsername')}</p>
           {chat.phone && <p className="mt-1 text-xs text-gray-500">{chat.phone}</p>}
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{chat.online ? t('chat.online') : chat.lastSeenText || t('chat.lastSeenRecently')}</p>
+          {chat.isGroup && onOpenGroupSettings && <button type="button" onClick={onOpenGroupSettings} className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-brand/10 px-3 py-1.5 text-xs font-medium text-brand hover:bg-brand/15"><Users size={14} />{t('group.members', { n: chat.membersCount || 0 })}</button>}
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             <button type="button" onClick={onSearch} className="flex items-center gap-2 rounded-xl border border-black/5 bg-white/45 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-white/70 dark:border-white/5 dark:bg-white/5 dark:text-gray-200"><Search size={15} />{t('chat.profile.search')}</button>
             <button type="button" onClick={onToggleMute} className="flex items-center gap-2 rounded-xl border border-black/5 bg-white/45 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-white/70 dark:border-white/5 dark:bg-white/5 dark:text-gray-200">{chat.muted ? <Bell size={15} /> : <BellOff size={15} />}{t(chat.muted ? 'chat.profile.notificationsOff' : 'chat.profile.notificationsOn')}</button>
+            {chat.isGroup && onOpenGroupSettings && <button type="button" onClick={onOpenGroupSettings} className="flex items-center gap-2 rounded-xl border border-brand/15 bg-brand/5 px-3 py-2 text-xs font-medium text-brand"><Users size={15} />{t('chat.groupSettings')}</button>}
             {!chat.isGroup && chat.peerId && <button type="button" disabled={blockBusy || chat.blockedByMe} onClick={() => { setBlockBusy(true); void onBlock().finally(() => setBlockBusy(false)) }} className="flex items-center gap-2 rounded-xl border border-red-500/15 bg-red-500/5 px-3 py-2 text-xs font-medium text-red-500 disabled:opacity-50"><ShieldBan size={15} />{t('chat.profile.block')}</button>}
           </div>
         </div>
