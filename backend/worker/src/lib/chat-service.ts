@@ -643,8 +643,14 @@ export class ChatService {
         const createdAttachments = preparedAttachments.length
           ? await tx.attachment.createManyAndReturn({
               data: preparedAttachments.map((item) => ({
-                messageId: fullMessage.id, storageKey: item.storageKey, fileName: item.fileName,
-                mimeType: item.mimeType, sizeBytes: BigInt(item.sizeBytes), width: item.width, height: item.height, durationMs: item.durationMs,
+                messageId: fullMessage.id,
+                storageKey: item.storageKey,
+                fileName: item.fileName,
+                mimeType: item.mimeType,
+                sizeBytes: BigInt(item.sizeBytes),
+                ...(item.width !== undefined ? { width: item.width } : {}),
+                ...(item.height !== undefined ? { height: item.height } : {}),
+                ...(item.durationMs !== undefined ? { durationMs: item.durationMs } : {}),
               })),
               select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true },
             })
