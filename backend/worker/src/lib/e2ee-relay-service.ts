@@ -700,6 +700,20 @@ export class E2EERelayService {
             "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))::text AS locked",
             userId + ":" + clientEnvelopeId,
           );
+          // Cached access is only a relay hint. Revalidate session, membership and block
+          // state inside the persistence transaction; failed validation retracts early delivery.
+          const [activeSession, activeMembership, activeBlock] = await Promise.all([
+            tx.session.findFirst({ where: { id: sessionId, userId, revokedAt: null, expiresAt: { gt: now } }, select: { id: true } }),
+            tx.conversationMember.findFirst({ where: { conversationId, userId, leftAt: null }, select: { id: true } }),
+            tx.userBlock.findFirst({ where: { OR: [
+              { actorId: userId, targetUserId: { in: [...new Set(prepared.map((item) => item.recipientUserId))] } },
+              { targetUserId: userId, actorId: { in: [...new Set(prepared.map((item) => item.recipientUserId))] } },
+            ] }, select: { id: true } }),
+          ]);
+          if (!activeSession) throw new ApiError(401, "UNAUTHORIZED", "Session is no longer active.");
+          if (!activeMembership) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
+          if (activeBlock) throw new ApiError(403, "FORBIDDEN", "Encrypted delivery is unavailable for this conversation.");
+
           const existing = await tx.message.findUnique({
             where: { senderId_clientMessageId: { senderId: userId, clientMessageId: clientEnvelopeId } },
             select: { id: true, conversationId: true, encryptionVersion: true, text: true },
@@ -757,7 +771,17 @@ export class E2EERelayService {
     const task = persist();
     if (hooks.schedulePersistence) hooks.schedulePersistence(task, messageId);
     else await task;
-    return { messageId, accepted: prepared.length, inserted: prepared.length, envelopes: prepared };
+    return {
+      messageId, accepted: prepared.length, inserted: prepared.length, envelopes: prepared,
+      accessSnapshot: {
+        conversationId, senderUserId: userId, senderDeviceId,
+        senderProtocolDeviceId: first.sender_protocol_device_id!,
+        disappearAfterSeconds: first.disappear_after_seconds,
+        activeDevices: activeDevices.map((device) => ({
+          id: device.id, userId: device.userId, protocolDeviceId: device.protocolDeviceId!, hasBundle: true as const,
+        })),
+      } satisfies E2EECachedAccessSnapshot,
+    };
   }
 
   async sendEnvelopes(userId: string, senderDeviceId: string, value: unknown, hooks?: E2EEEarlyDeliveryHooks) {
