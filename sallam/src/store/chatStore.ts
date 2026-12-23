@@ -1640,10 +1640,55 @@ export const useChatStore = create<ChatState>((set, get) => ({
     for (const targetId of targets) {
       const target = get().chats.find((chat) => chat.id === targetId)
       if (!target || !get().sallamConversationIds.includes(targetId)) throw new Error('Выбранный чат недоступен.')
-      if (target.encryptionMode === 'E2EE') throw new Error('Пересылка в E2EE-чат пока недоступна: нельзя отправлять открытый текст без повторного шифрования.')
     }
     const text = source.originalText || source.text || ''
     for (const targetId of targets) {
+      const target = get().chats.find((chat) => chat.id === targetId)
+      if (target?.encryptionMode === 'E2EE') {
+        if (source.attachments?.length) throw new Error('Пересылка вложений в E2EE-чат пока не поддерживается.')
+        if (!text.trim()) throw new Error('У сообщения нет расшифрованного текста для пересылки.')
+        const client = await getSallamE2EEClient()
+        const clientEnvelopeId = crypto.randomUUID()
+        const prepared = await client.prepareEncryptedMessage(targetId, text, clientEnvelopeId)
+        if (!prepared.envelopes.length) throw new Error('Нет активных устройств E2EE для выбранного чата.')
+        let encrypted: Awaited<ReturnType<typeof client.submitPreparedMessage>>
+        try {
+          encrypted = await sendSallamE2EEEnvelopesRealtime({
+            conversationId: targetId,
+            clientEnvelopeId: prepared.clientEnvelopeId,
+            protocolVersion: 1,
+            envelopes: prepared.envelopes,
+            isForwarded: true,
+          })
+        } catch (realtimeError) {
+          try {
+            encrypted = await client.submitPreparedMessage(targetId, prepared, true)
+          } catch (httpError) {
+            throw httpError || realtimeError
+          }
+        }
+        const session = readSallamSession()
+        void cacheSallamE2EEMessage(session?.userId || '', targetId, encrypted.messageId, text).catch((error) => {
+          console.warn('Forwarded E2EE message was sent but local cache failed:', error)
+        })
+        const forwardedMessage: Message = {
+          id: encrypted.messageId,
+          chatId: targetId,
+          senderId: CURRENT_USER_ID,
+          senderName: t('common.you'),
+          text,
+          isEncrypted: true,
+          isForwarded: true,
+          ts: new Date(),
+          read: false,
+          deliveryStatus: 'SENT',
+        }
+        set((state) => ({
+          messages: { ...state.messages, [targetId]: [...(state.messages[targetId] || []).filter((item) => item.id !== encrypted.messageId), forwardedMessage] },
+          chats: state.chats.map((chat) => chat.id === targetId ? { ...chat, lastMessage: '↪️ Переслано', lastMessageTs: forwardedMessage.ts } : chat),
+        }))
+        continue
+      }
       if (source.attachments?.length) {
         for (let index = 0; index < source.attachments.length; index++) {
           const item = source.attachments[index]
