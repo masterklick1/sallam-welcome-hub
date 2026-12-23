@@ -343,7 +343,8 @@ export class SallamUserGateway {
     } catch (error) {
       const code = (error as { code?: string }).code;
       if (priorSnapshot?.e2ee && code === "E2EE_DEVICE_SET_CHANGED") {
-        await this.writeAccess(accessKey, { ...priorSnapshot, e2ee: undefined, at: 0 });
+        const { e2ee: _cachedE2EE, ...withoutE2EE } = priorSnapshot;
+        await this.writeAccess(accessKey, { ...withoutE2EE, at: 0 });
       }
       throw error;
     }
@@ -432,7 +433,7 @@ export class SallamUserGateway {
     if (snapshot) {
       timing.path = "relay_first";
       lifetime = snapshot.disappearAfterSeconds ?? null;
-      relayed = await publish(snapshot.sender, snapshot.recipientIds, null);
+      relayed = await publish(snapshot.sender!, snapshot.recipientIds, null);
     } else {
       timing.path = "store_first";
     }
