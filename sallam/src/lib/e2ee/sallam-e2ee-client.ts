@@ -60,6 +60,7 @@ export interface SallamE2EERelayApi {
     conversationId: string,
     clientEnvelopeId: string,
     envelopes: Array<{ recipientDeviceId: string; ciphertext: string }>,
+    isForwarded?: boolean,
   ): Promise<{ messageId: string; accepted: number; envelopeIds: string[] }>;
   listPendingEnvelopes(): Promise<RelayEnvelope[]>;
   listConversationEnvelopes(conversationId: string): Promise<RelayEnvelope[]>;
