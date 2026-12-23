@@ -14,6 +14,7 @@ export type PersistMessageInput = {
   sessionId: string; userId: string; conversationId: string; messageId: string;
   clientMessageId: string; text: string; originalText: string | null; translatedFrom: string | null; translatedTo: string | null; replyToId: string | null; createdAt: string;
   deliveredUserIds: string[];
+  isForwarded?: boolean;
 };
 
 export type PersistMessageResult = {
@@ -75,9 +76,9 @@ WITH ${ACCESS_CTES},
     WHERE "senderId" = $2::uuid AND "clientMessageId" = $5::text
   ),
   ins AS (
-    INSERT INTO "Message" (id, "conversationId", "senderId", "clientMessageId", "replyToId", kind, text, "originalText", "translatedFrom", "translatedTo", "createdAt", "updatedAt", "expiresAt")
+    INSERT INTO "Message" (id, "conversationId", "senderId", "clientMessageId", "replyToId", kind, text, "originalText", "translatedFrom", "translatedTo", "createdAt", "updatedAt", "expiresAt", "isForwarded")
     SELECT $4::uuid, conv.id, $2::uuid, $5::text, $7::uuid, 'TEXT', $6::text, $10::text, $11::text, $12::text, $8::timestamp, $8::timestamp,
-      $8::timestamp + (conv."disappearAfterSeconds" * interval '1 second')
+      $8::timestamp + (conv."disappearAfterSeconds" * interval '1 second'), $13::boolean
     FROM conv
     WHERE NOT EXISTS (SELECT 1 FROM blocked) AND NOT EXISTS (SELECT 1 FROM existing)
       AND ($7::text IS NULL OR EXISTS (SELECT 1 FROM reply))
@@ -124,7 +125,7 @@ export async function persistRealtimeMessage(query: RawQuery, input: PersistMess
   const rows = await query(PERSIST_MESSAGE_SQL, [
     input.sessionId, input.userId, input.conversationId, input.messageId, input.clientMessageId,
     input.text, input.replyToId, input.createdAt, JSON.stringify(input.deliveredUserIds),
-    input.originalText, input.translatedFrom, input.translatedTo,
+    input.originalText, input.translatedFrom, input.translatedTo, input.isForwarded === true,
   ]);
   const row = rows[0] ?? {};
   return {

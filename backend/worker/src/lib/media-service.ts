@@ -104,14 +104,14 @@ export class MediaService {
     const finalKey = `attachments/${uploadId}`;
     const staged = await this.bucket.head(stagingKey);
     if (!staged) {
-      const existing = await this.db.attachment.findUnique({
-        where: { storageKey: finalKey },
-        select: {
-          fileName: true, mimeType: true, sizeBytes: true,
-          message: { select: { senderId: true } },
+      const existing = await this.db.attachment.findFirst({
+        where: {
+          storageKey: finalKey,
+          message: { senderId: this.userId },
         },
+        select: { fileName: true, mimeType: true, sizeBytes: true },
       });
-      if (existing?.message.senderId === this.userId) return {
+      if (existing) return {
         uploadId, stagingKey, storageKey: finalKey, fileName: existing.fileName,
         mimeType: existing.mimeType, sizeBytes: Number(existing.sizeBytes), alreadyCommitted: true,
       };
@@ -142,31 +142,29 @@ export class MediaService {
     const sourceIds = [...new Set(sourceAttachmentIdsValue as string[])];
     if (sourceIds.length !== sourceAttachmentIdsValue.length) throw new ApiError(422, "VALIDATION_FAILED", "Duplicate attachment IDs are not allowed.");
     const sources = await this.db.attachment.findMany({
-      where: { id: { in: sourceIds }, message: { deletedAt: null, conversation: { members: { some: { userId: this.userId, leftAt: null } } } } },
-      select: { id: true, storageKey: true, fileName: true, mimeType: true, sizeBytes: true },
+      where: {
+        id: { in: sourceIds },
+        message: {
+          deletedAt: null,
+          conversation: { members: { some: { userId: this.userId, leftAt: null } } },
+        },
+      },
+      select: { id: true, storageKey: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true },
     });
     if (sources.length !== sourceIds.length) throw new ApiError(403, "FORBIDDEN", "You cannot forward one or more attachments.");
-    const prepared: Array<{ storageKey: string; fileName: string; mimeType: string; sizeBytes: number }> = [];
-    try {
-      for (const source of sources) {
-        const object = await this.bucket.get(source.storageKey);
-        if (!object) throw new ApiError(404, "NOT_FOUND", "A source attachment is missing.");
-        const storageKey = `attachments/${crypto.randomUUID()}`;
-        await this.bucket.put(storageKey, object.body, {
-          httpMetadata: { contentType: source.mimeType, cacheControl: "private, no-store" },
-          customMetadata: { ownerId: this.userId, fileName: source.fileName, mimeType: source.mimeType, sizeBytes: String(source.sizeBytes) },
-        });
-        prepared.push({ storageKey, fileName: source.fileName, mimeType: source.mimeType, sizeBytes: Number(source.sizeBytes) });
-      }
-      return prepared;
-    } catch (error) {
-      await Promise.all(prepared.map((item) => this.bucket.delete(item.storageKey).catch(() => undefined)));
-      throw error;
-    }
+    return sources.map((source) => ({
+      storageKey: source.storageKey,
+      fileName: source.fileName,
+      mimeType: source.mimeType,
+      sizeBytes: Number(source.sizeBytes),
+      ...(source.width !== null ? { width: source.width } : {}),
+      ...(source.height !== null ? { height: source.height } : {}),
+      ...(source.durationMs !== null ? { durationMs: source.durationMs } : {}),
+    }));
   }
 
-  async rollbackForwardAttachments(items: Array<{ storageKey: string }>) {
-    await Promise.all(items.map((item) => this.bucket.delete(item.storageKey).catch(() => undefined)));
+  async rollbackForwardAttachments(_items: Array<{ storageKey: string }>) {
+    // Forwarding reuses an existing R2 object; there is nothing to roll back.
   }
 
   async finalizeMessageAttachment(prepared: { stagingKey: string }) {
@@ -211,12 +209,11 @@ export class MediaService {
     });
     if (!member) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
     const finalKey = `attachments/${uploadId}`;
-    const existing = await this.db.attachment.findUnique({
-      where: { storageKey: finalKey },
+    const existing = await this.db.attachment.findFirst({
+      where: { storageKey: finalKey, messageId },
       select: { id: true, messageId: true, fileName: true, mimeType: true, sizeBytes: true },
     });
     if (existing) {
-      if (existing.messageId !== messageId) throw new ApiError(409, "CONFLICT", "Upload has already been attached to another message.");
       return { id: existing.id, fileName: existing.fileName, mimeType: existing.mimeType, sizeBytes: Number(existing.sizeBytes) };
     }
     const storageKey = `staging/${this.userId}/${uploadId}`;
@@ -248,16 +245,15 @@ export class MediaService {
         return created;
       });
     } catch (error) {
-      const concurrent = await this.db.attachment.findUnique({
-        where: { storageKey: finalKey },
+      const concurrent = await this.db.attachment.findFirst({
+        where: { storageKey: finalKey, messageId },
         select: { id: true, messageId: true, fileName: true, mimeType: true, sizeBytes: true },
       });
-      if (concurrent?.messageId === messageId) {
+      if (concurrent) {
         await this.bucket.delete(storageKey);
         return { id: concurrent.id, fileName: concurrent.fileName, mimeType: concurrent.mimeType, sizeBytes: Number(concurrent.sizeBytes) };
       }
-      if (!concurrent) await this.bucket.delete(finalKey);
-      if (concurrent) throw new ApiError(409, "CONFLICT", "Upload has already been attached to another message.");
+      await this.bucket.delete(finalKey);
       throw error;
     }
     await this.bucket.delete(storageKey);

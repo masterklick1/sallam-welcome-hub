@@ -104,7 +104,7 @@ function sendRealtimeCommand<T>(command: Record<string, unknown>): Promise<T> {
 }
 
 export function sendSallamMessageRealtime(input: {
-  conversationId: string; text: string; clientMessageId: string; replyToId?: string; translateFrom?: TranslationLanguage; translateTo?: TranslationLanguage
+  conversationId: string; text: string; clientMessageId: string; replyToId?: string; translateFrom?: TranslationLanguage; translateTo?: TranslationLanguage; isForwarded?: boolean
 }): Promise<SallamMessage & { duplicate: boolean }> {
   return sendRealtimeCommand({ type: 'send_message', ...input })
 }
