@@ -293,7 +293,7 @@ export default function GroupSettingsModal() {
               className="w-full h-10 rounded-xl px-3 mb-2.5 bg-gray-50 dark:bg-surface-variant-dark border border-gray-200/60 dark:border-gray-700/40 text-sm text-gray-800 dark:text-gray-100"
             />
             <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
-              {availableUsers.length === 0 && (
+              {availableUsers.length === 0 && remoteUsers.length === 0 && !remoteSearchBusy && (
                 <div className="px-3 py-2 rounded-lg bg-gray-50 dark:bg-surface-variant-dark text-sm text-gray-500 dark:text-gray-400">
                   {t('group.noUsers')}
                 </div>
