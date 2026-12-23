@@ -34,6 +34,9 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
     deleteMessage,
     reactSallamMessage,
     hideSallamMessageForMe,
+    forwardMessage: forwardSallamMessage,
+    pinSallamMessage,
+    unpinSallamMessage,
     enableSallamConversationE2EE,
     disableSallamConversationE2EE,
     declineSallamConversationE2EE,
@@ -124,7 +127,10 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   const [contextMenu, setContextMenu] = useState<{ messageId: string; x: number; y: number } | null>(null)
   const [forwardMessageId, setForwardMessageId] = useState<string | null>(null)
   const [forwardBusy, setForwardBusy] = useState(false)
-  const forwardTargets = chats.filter((item) => sallamConversationIds.includes(item.id) && item.id !== activeChatId)
+  const [selectedForwardChatIds, setSelectedForwardChatIds] = useState<string[]>([])
+  const [forwardSearchQuery, setForwardSearchQuery] = useState('')
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null)
+  const forwardTargets = chats.filter((item) => sallamConversationIds.includes(item.id) && item.id !== activeChatId && item.encryptionMode !== 'E2EE' && item.name.toLowerCase().includes(forwardSearchQuery.trim().toLowerCase()))
   const menuMessage = contextMenu && activeChatId
     ? messages[activeChatId]?.find((m) => m.id === contextMenu.messageId)
     : undefined
@@ -166,40 +172,36 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
     }
   }
 
-  const forwardMessage = async (targetId: string) => {
+  const forwardMessage = async () => {
     const source = messages[activeChatId || '']?.find((item) => item.id === forwardMessageId)
-    if (!source || !activeChatId || !targetId || source.deleted || source.expiresAt && source.expiresAt.getTime() <= Date.now()) return
+    if (!source || !activeChatId || !selectedForwardChatIds.length) return
+    if (source.isEncrypted && !window.confirm('Переслать расшифрованный текст в обычные чаты? В целевых чатах сообщение будет обычным, не E2EE.')) return
     setForwardBusy(true)
     try {
-      const text = source.originalText || source.text || ''
-      if (source.attachments?.length) {
-        // Forward each private attachment through the authenticated download/upload flow.
-        const { uploadSallamFile, attachSallamFile, discardSallamUpload } = await import('@/lib/sallam-api')
-        for (let index = 0; index < source.attachments.length; index++) {
-          const attachment = source.attachments[index]
-          const blob = await downloadSallamAttachment(attachment.id)
-          const file = new File([blob], attachment.fileName || 'attachment', { type: attachment.mimeType || blob.type || 'application/octet-stream' })
-          const staged = await uploadSallamFile(file)
-          try {
-            const sent = await sendSallamMessage({ conversationId: targetId, text: index === 0 ? text : '', kind: attachment.mimeType?.startsWith('image/') ? 'IMAGE' : attachment.mimeType?.startsWith('audio/') ? 'AUDIO' : 'FILE' })
-            await attachSallamFile(sent.id, staged.uploadId)
-          } catch (error) {
-            await discardSallamUpload(staged.uploadId).catch(() => {})
-            throw error
-          }
-        }
-      } else {
-        await sendSallamMessage({ conversationId: targetId, text, kind: 'TEXT' })
-      }
+      await forwardSallamMessage(selectedForwardChatIds, source.id)
       setForwardMessageId(null)
+      setSelectedForwardChatIds([])
+      setForwardSearchQuery('')
       setContextMenu(null)
       window.alert('Сообщение переслано.')
     } catch (error) {
       console.error('SALLAM forward failed:', error)
-      window.alert('Не удалось переслать сообщение.')
+      window.alert(error instanceof Error ? error.message : 'Не удалось переслать сообщение.')
     } finally {
       setForwardBusy(false)
     }
+  }
+
+  const scrollToPinnedMessage = (messageId: string) => {
+    const scroll = () => {
+      const element = document.getElementById(`msg-${messageId}`)
+      if (!element) return false
+      element.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      setHighlightedMessageId(messageId)
+      window.setTimeout(() => setHighlightedMessageId((current) => current === messageId ? null : current), 1500)
+      return true
+    }
+    if (!scroll()) void loadSallamMessages(activeChatId || '').then(() => window.setTimeout(scroll, 120))
   }
 
   // Ask for the other person's online state when the chat opens, and keep asking
@@ -225,6 +227,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
     () => messages[activeChatId || ''] || [],
     [messages, activeChatId]
   )
+  const pinnedMessage = chat?.pinnedMessageId ? chatMessages.find((message) => message.id === chat.pinnedMessageId) : undefined
   const visibleMessages = useMemo(() => {
     const ordered = [...chatMessages].filter((message) => !message.expiresAt || message.expiresAt.getTime() > Date.now()).sort((a, b) => a.ts.getTime() - b.ts.getTime())
     const q = searchQuery.trim().toLowerCase()
@@ -362,6 +365,16 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
           <MoreVertical size={20} className="text-gray-700 dark:text-gray-300" />
         </button>
       </header>
+
+      {isSallamChat && chat?.pinnedMessageId && (
+        <div className="mx-2 my-1 flex items-center justify-between gap-3 rounded-xl border border-white/20 bg-white/70 px-3 py-1.5 shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-black/50">
+          <button type="button" onClick={() => scrollToPinnedMessage(chat.pinnedMessageId!)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+            <span className="text-sm text-brand">📌</span>
+            <span className="min-w-0 flex-1"><span className="block text-[11px] font-semibold text-brand">Закреплённое сообщение</span><span className="block truncate text-[12px] text-gray-700 dark:text-gray-200">{pinnedMessage?.text || (pinnedMessage?.attachments?.[0]?.mimeType.startsWith('audio/') ? '🎤 Голосовое сообщение' : pinnedMessage?.attachments?.[0]?.fileName || 'Сообщение')}</span></span>
+          </button>
+          <button type="button" onClick={() => { void unpinSallamMessage().catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось открепить сообщение.')) }} className="rounded-full p-1 text-gray-400 hover:bg-black/5 hover:text-gray-600 dark:hover:bg-white/10" title="Открепить" aria-label="Открепить"><X size={15} /></button>
+        </div>
+      )}
 
       {isSallamChat && !chat?.isGroup && chat?.e2eeConsentRequestedBy && chat.encryptionMode !== 'E2EE' && (
         <div className="mx-3 mt-2 flex flex-wrap items-center gap-2 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-3 text-sm">
@@ -615,6 +628,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
 
               <MessageBubble
                 message={msg}
+                highlighted={highlightedMessageId === msg.id}
                 isOwn={isOwn}
                 showTail={showTail}
                 onLongPress={() => {
@@ -701,7 +715,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
                 })}
               </div>
             )}
-            {isSallamChat && menuMessage && !menuMessage.deleted && chat?.encryptionMode !== 'E2EE' && (
+            {isSallamChat && menuMessage && !menuMessage.deleted && (
               <>
                 <button type="button" onClick={() => { setForwardMessageId(menuMessage.id); setContextMenu(null) }} className="w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark flex items-center gap-3">
                   <Forward size={17} /> Переслать
@@ -744,6 +758,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
               <span className="text-lg">🗑️</span>
               {isSallamChat ? t('chat.deleteForAll') : t('chat.remove')}
             </button>}
+            {isSallamChat && menuMessage && !menuMessage.deleted && <button type="button" onClick={() => { void pinSallamMessage(menuMessage.id).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось закрепить сообщение.')); setContextMenu(null) }} className="w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark flex items-center gap-3"><span className="text-lg">📌</span>Закрепить</button>}
             {isSallamChat && <button
               onClick={() => {
                 void hideSallamMessageForMe(contextMenu.messageId)
@@ -762,16 +777,21 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm" onClick={() => { if (!forwardBusy) setForwardMessageId(null) }}>
           <div className="w-full max-w-sm rounded-2xl border border-gray-200/60 bg-white p-4 shadow-2xl dark:border-gray-700/60 dark:bg-surface-dark" onClick={(event) => event.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">Переслать в чат</h3>
-              <button type="button" disabled={forwardBusy} onClick={() => setForwardMessageId(null)} aria-label="Закрыть"><X size={20} /></button>
+              <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">Переслать сообщение</h3>
+              <button type="button" disabled={forwardBusy} onClick={() => { setForwardMessageId(null); setSelectedForwardChatIds([]) }} aria-label="Закрыть"><X size={20} /></button>
             </div>
-            {forwardTargets.length ? forwardTargets.map((target) => (
-              <button key={target.id} type="button" disabled={forwardBusy} onClick={() => { void forwardMessage(target.id) }} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm text-gray-900 hover:bg-gray-100 disabled:opacity-50 dark:text-gray-100 dark:hover:bg-white/10">
-                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand/15 font-semibold text-brand">{target.name.slice(0, 1).toUpperCase()}</span>
-                <span className="min-w-0 flex-1 truncate">{target.name}</span>
-                {forwardBusy && <span className="text-xs text-gray-500">Отправка…</span>}
-              </button>
-            )) : <p className="py-5 text-center text-sm text-gray-500">Нет других чатов SALLAM для пересылки.</p>}
+            <input value={forwardSearchQuery} onChange={(event) => setForwardSearchQuery(event.target.value)} placeholder="Поиск чата" className="mb-2 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm outline-none focus:border-brand dark:border-gray-700 dark:bg-white/5 dark:text-white" />
+            <div className="max-h-[48vh] overflow-y-auto">
+              {forwardTargets.length ? forwardTargets.map((target) => {
+                const checked = selectedForwardChatIds.includes(target.id)
+                return <label key={target.id} className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-3 text-sm text-gray-900 hover:bg-gray-100 dark:text-gray-100 dark:hover:bg-white/10">
+                  <input type="checkbox" checked={checked} disabled={forwardBusy} onChange={(event) => setSelectedForwardChatIds((current) => event.target.checked ? [...current, target.id] : current.filter((id) => id !== target.id))} className="h-4 w-4 accent-[var(--brand)]" />
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand/15 font-semibold text-brand">{target.name.slice(0, 1).toUpperCase()}</span>
+                  <span className="min-w-0 flex-1 truncate">{target.name}</span>
+                </label>
+              }) : <p className="py-5 text-center text-sm text-gray-500">Нет доступных обычных чатов для пересылки.</p>}
+            </div>
+            <button type="button" disabled={forwardBusy || !selectedForwardChatIds.length} onClick={() => { void forwardMessage() }} className="mt-3 w-full rounded-xl bg-brand px-4 py-3 text-sm font-semibold text-white disabled:opacity-40">{forwardBusy ? 'Отправка…' : `Отправить (${selectedForwardChatIds.length})`}</button>
           </div>
         </div>
       )}
