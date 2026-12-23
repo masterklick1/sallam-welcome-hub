@@ -789,16 +789,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set({ showGroupSettingsModal: true, activeGroupSettingsId: groupId });
     try {
       const details = await getSallamGroupDetails(groupId);
+      let avatarUrl: string | undefined;
+      if (details.avatarKey) {
+        try { avatarUrl = URL.createObjectURL(await downloadSallamGroupAvatar(groupId)); } catch { /* Keep the current avatar if media is unavailable. */ }
+      }
       set((state) => ({
         groupSettings: {
           ...state.groupSettings,
           [groupId]: {
             ...(state.groupSettings[groupId] || { icon: '👥', groupType: 'private' as const }),
             inviteLink: details.inviteLink || '',
+            ...(avatarUrl ? { avatarUrl } : {}),
             members: details.members.map((member) => ({ id: member.id, name: member.displayName, role: member.role })),
           },
         },
-        chats: state.chats.map((item) => item.id === groupId ? { ...item, name: details.title, description: details.description || undefined } : item),
+        chats: state.chats.map((item) => item.id === groupId ? { ...item, name: details.title, description: details.description || undefined, ...(avatarUrl ? { avatar: avatarUrl } : {}) } : item),
       }));
     } catch (error) {
       console.error('Failed to load group details:', error);
