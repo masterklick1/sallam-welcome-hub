@@ -535,7 +535,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
     throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Encrypted delivery is not configured.");
   }
   const path = new URL(request.url).pathname;
-  const prisma = createDatabase(env);
+  const prisma = createReusableDatabase(env);
   let disconnectDeferred = false;
   try {
     const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
@@ -656,7 +656,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
               .catch((error) => {
                 console.error("[SALLAM_E2EE] background persistence task failed", String(error));
               })
-              .finally(() => prisma.$disconnect()));
+              ));
           },
         } : {}),
       });
@@ -677,8 +677,6 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
       return json({ success: true, data: await service.acknowledgeEnvelopes(session.deviceId, await readJsonBody(request)), error: null });
     }
     throw new ApiError(404, "NOT_FOUND", "Route not found.");
-  } finally {
-    if (!disconnectDeferred) await prisma.$disconnect();
   }
 }
 
