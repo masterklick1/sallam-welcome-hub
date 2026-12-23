@@ -17,6 +17,15 @@ export type E2EEPreparedEnvelope = {
   senderProtocolDeviceId: number; recipientUserId: string; recipientDeviceId: string; protocolVersion: number;
   ciphertext: string; createdAt: Date;
 };
+export type E2EECachedAccessSnapshot = {
+  conversationId: string;
+  senderUserId: string;
+  senderDeviceId: string;
+  senderProtocolDeviceId: number;
+  disappearAfterSeconds: number | null;
+  activeDevices: Array<{ id: string; userId: string; protocolDeviceId: number; hasBundle: true }>;
+};
+
 export type E2EEEarlyDeliveryHooks = {
   deliver: (envelopes: E2EEPreparedEnvelope[]) => Promise<void>;
   retract: (messageId: string, userIds: string[]) => Promise<void>;
@@ -474,7 +483,7 @@ export class E2EERelayService {
    * block state and complete active device set. Realtime relay is awaited
    * before persistence is scheduled in the Worker background context.
    */
-  async sendEnvelopesRelayFirst(userId: string, sessionId: string, value: unknown, hooks: E2EEEarlyDeliveryHooks) {
+  async sendEnvelopesRelayFirst(userId: string, sessionId: string, value: unknown, hooks: E2EEEarlyDeliveryHooks, cachedAccess?: E2EECachedAccessSnapshot | null) {
     if (!isRecord(value) || Object.keys(value).some((key) => !["conversationId", "clientEnvelopeId", "protocolVersion", "envelopes"].includes(key)) ||
         !UUID.test(String(value.conversationId ?? "")) ||
         !ID_PATTERN.test(String(value.clientEnvelopeId ?? "")) || value.protocolVersion !== PROTOCOL_VERSION ||
@@ -519,7 +528,25 @@ export class E2EERelayService {
     const startedAt = performance.now();
     const preflightStartedAt = startedAt;
     const now = this.now();
-    const rows = await this.db.$queryRawUnsafe<PreflightRow[]>(`
+    const cacheHit = !!cachedAccess && cachedAccess.conversationId === conversationId &&
+      cachedAccess.senderUserId === userId && cachedAccess.activeDevices.some((device) => device.id === cachedAccess.senderDeviceId);
+    const rows: PreflightRow[] = cacheHit
+      ? [{
+          conversation_id: conversationId, conversation_type: "DIRECT", sender_device_id: cachedAccess!.senderDeviceId,
+          sender_is_member: true, encryption_mode: "E2EE", disappear_after_seconds: cachedAccess!.disappearAfterSeconds,
+          sender_protocol_device_id: cachedAccess!.senderProtocolDeviceId, blocked: false,
+          active_device_id: null, active_user_id: null, active_protocol_device_id: null, has_bundle: null,
+          existing_message_id: null, existing_conversation_id: null, existing_encryption_version: null, existing_text: null,
+          existing_envelopes: [],
+        }, ...cachedAccess!.activeDevices.map((device) => ({
+          conversation_id: conversationId, conversation_type: "DIRECT", sender_device_id: cachedAccess!.senderDeviceId,
+          sender_is_member: true, encryption_mode: "E2EE", disappear_after_seconds: cachedAccess!.disappearAfterSeconds,
+          sender_protocol_device_id: cachedAccess!.senderProtocolDeviceId, blocked: false,
+          active_device_id: device.id, active_user_id: device.userId, active_protocol_device_id: device.protocolDeviceId, has_bundle: true,
+          existing_message_id: null, existing_conversation_id: null, existing_encryption_version: null, existing_text: null,
+          existing_envelopes: [],
+        }))]
+      : await this.db.$queryRawUnsafe<PreflightRow[]>(`
       WITH access AS (
         SELECT c."id"::text AS conversation_id, c."type"::text AS conversation_type,
           c."encryptionMode"::text AS encryption_mode, c."disappearAfterSeconds" AS disappear_after_seconds,
@@ -577,7 +604,7 @@ export class E2EERelayService {
       SELECT access.*, active_devices.active_device_id, active_devices.active_user_id,
         active_devices.active_protocol_device_id, active_devices.has_bundle
       FROM access LEFT JOIN active_devices ON TRUE
-    `, userId, sessionId, conversationId, clientEnvelopeId, now);
+    `, userId, sessionId, conversationId, clientEnvelopeId, now), userId, sessionId, conversationId, clientEnvelopeId, now);
 
     const preflightMs = performance.now() - preflightStartedAt;
     if (!rows.length) throw new ApiError(401, "UNAUTHORIZED", "Session is no longer active.");
