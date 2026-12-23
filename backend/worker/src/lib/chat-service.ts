@@ -509,7 +509,6 @@ export class ChatService {
     const groups = await this.db.conversation.findMany({
       where: {
         type: "GROUP", visibility: "PUBLIC",
-        members: { some: { userId: this.userId, leftAt: null } },
       },
       select: { id: true, title: true, description: true, avatarKey: true, createdAt: true,
         _count: { select: { members: { where: { leftAt: null } } } } },
@@ -530,8 +529,12 @@ export class ChatService {
       select: { id: true, title: true },
     });
     if (!group) throw new ApiError(404, "NOT_FOUND", "Public group not found.");
+    const memberIdsNow = (await this.db.conversationMember.findMany({ where: { conversationId, leftAt: null }, select: { userId: true } })).map((member) => member.userId);
     const blocked = await this.db.userBlock.findFirst({
-      where: { OR: [{ actorId: this.userId, targetUserId: { in: (await this.db.conversationMember.findMany({ where: { conversationId, leftAt: null }, select: { userId: true } })).map((m) => m.userId) } }, { actorId: { in: (await this.db.conversationMember.findMany({ where: { conversationId, leftAt: null }, select: { userId: true } })).map((m) => m.userId) }, targetUserId: this.userId }] },
+      where: { OR: [
+        { actorId: this.userId, targetUserId: { in: memberIdsNow } },
+        { actorId: { in: memberIdsNow }, targetUserId: this.userId },
+      ] },
       select: { id: true },
     });
     if (blocked) throw new ApiError(403, "FORBIDDEN", "You cannot join this group.");
