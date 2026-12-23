@@ -54,13 +54,13 @@ function authenticated(userId: string, displayName: string | null) {
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
-  isAuthenticated: Boolean(savedSession?.accessToken),
+  isAuthenticated: false,
   userId: savedSession?.userId ?? null,
-  displayName: savedSession?.userId ?? null,
+  displayName: null,
   username: null,
   avatar: null,
   sallamGoNumber: null,
-  isLoading: false,
+  isLoading: Boolean(savedSession?.accessToken),
   error: null,
   emailForVerification: null,
   loginForVerification: null,
@@ -169,10 +169,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       try {
         if (session.expiresAt <= Date.now()) {
           const tokens = await refreshSallamSession(session.refreshToken)
-          authenticated(tokens.userId, session.userId)
+          authenticated(tokens.userId, null)
           void get().loadProfile()
         } else {
-          authenticated(session.userId, session.userId)
+          authenticated(session.userId, null)
           void get().loadProfile()
         }
         if (useChatStore.getState().chats.length === 0) {
