@@ -535,10 +535,8 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
     throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Encrypted delivery is not configured.");
   }
   const path = new URL(request.url).pathname;
-  const prisma = createDatabase(env);
-  let disconnectDeferred = false;
-  try {
-    const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
+  const prisma = createReusableDatabase(env);
+  const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
     const fastEnvelopeSend = request.method === "POST" &&
       /^\/api\/v1\/e2ee\/conversations\/[0-9a-f-]{36}\/envelopes$/i.test(path);
     const session = fastEnvelopeSend
@@ -646,7 +644,6 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
         },
         ...(ctx ? {
           schedulePersistence: (task: Promise<{ inserted: number }>, messageId: string) => {
-            disconnectDeferred = true;
             ctx.waitUntil(task
               .then(async (persisted) => {
                 if (persisted.inserted > 0) {
@@ -656,7 +653,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
               .catch((error) => {
                 console.error("[SALLAM_E2EE] background persistence task failed", String(error));
               })
-              .finally(() => prisma.$disconnect()));
+              );
           },
         } : {}),
       });
@@ -677,9 +674,6 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
       return json({ success: true, data: await service.acknowledgeEnvelopes(session.deviceId, await readJsonBody(request)), error: null });
     }
     throw new ApiError(404, "NOT_FOUND", "Route not found.");
-  } finally {
-    if (!disconnectDeferred) await prisma.$disconnect();
-  }
 }
 
 async function handlePasswordReset(request: Request, env: Env): Promise<Response> {
