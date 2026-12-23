@@ -307,6 +307,9 @@ describe("E2EERelayService encrypted envelopes", () => {
       events.push("persistence-started");
       return callback({
         $queryRawUnsafe: transactionLockQuery,
+        session: { findFirst: vi.fn().mockResolvedValue({ id: "active-session" }) },
+        conversationMember: { findFirst: vi.fn().mockResolvedValue({ id: "active-membership" }) },
+        userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
         message: { findUnique: vi.fn().mockResolvedValue(null), create: messageCreate },
         e2EEEnvelope: { findMany: vi.fn(), createMany: envelopeCreateMany },
       });

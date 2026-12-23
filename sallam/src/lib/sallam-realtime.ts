@@ -109,6 +109,15 @@ export function sendSallamMessageRealtime(input: {
   return sendRealtimeCommand({ type: 'send_message', ...input })
 }
 
+export function sendSallamE2EEEnvelopesRealtime(input: {
+  conversationId: string;
+  clientEnvelopeId: string;
+  protocolVersion: 1;
+  envelopes: Array<{ recipientDeviceId: string; ciphertext: string }>;
+}): Promise<{ messageId: string; accepted: number; envelopeIds: string[] }> {
+  return sendRealtimeCommand({ type: "send_e2ee_envelopes", ...input })
+}
+
 export function markSallamConversationReadRealtime(conversationId: string): Promise<{
   conversationId: string; readAt: string;
   receiptUpdates: Array<{ messageId: string; senderId: string; receipts: Array<{ userId: string; status: 'SENT' | 'DELIVERED' | 'READ'; deliveredAt?: string | null; readAt?: string | null }> }>;

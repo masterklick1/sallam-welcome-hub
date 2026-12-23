@@ -17,6 +17,15 @@ export type E2EEPreparedEnvelope = {
   senderProtocolDeviceId: number; recipientUserId: string; recipientDeviceId: string; protocolVersion: number;
   ciphertext: string; createdAt: Date;
 };
+export type E2EECachedAccessSnapshot = {
+  conversationId: string;
+  senderUserId: string;
+  senderDeviceId: string;
+  senderProtocolDeviceId: number;
+  disappearAfterSeconds: number | null;
+  activeDevices: Array<{ id: string; userId: string; protocolDeviceId: number; hasBundle: true }>;
+};
+
 export type E2EEEarlyDeliveryHooks = {
   deliver: (envelopes: E2EEPreparedEnvelope[]) => Promise<void>;
   retract: (messageId: string, userIds: string[]) => Promise<void>;
@@ -341,6 +350,7 @@ export class E2EERelayService {
         id: requestedDeviceIds ? { in: requestedDeviceIds.filter((id) => id !== deviceId), not: deviceId } : { not: deviceId },
         protocolDeviceId: { not: null },
         sessions: { some: { revokedAt: null, expiresAt: { gt: this.now() } } },
+        e2eeKeyBundle: { isNot: null },
       },
       select: { id: true, userId: true, protocolDeviceId: true },
     });
@@ -473,7 +483,7 @@ export class E2EERelayService {
    * block state and complete active device set. Realtime relay is awaited
    * before persistence is scheduled in the Worker background context.
    */
-  async sendEnvelopesRelayFirst(userId: string, sessionId: string, value: unknown, hooks: E2EEEarlyDeliveryHooks) {
+  async sendEnvelopesRelayFirst(userId: string, sessionId: string, value: unknown, hooks: E2EEEarlyDeliveryHooks, cachedAccess?: E2EECachedAccessSnapshot | null) {
     if (!isRecord(value) || Object.keys(value).some((key) => !["conversationId", "clientEnvelopeId", "protocolVersion", "envelopes"].includes(key)) ||
         !UUID.test(String(value.conversationId ?? "")) ||
         !ID_PATTERN.test(String(value.clientEnvelopeId ?? "")) || value.protocolVersion !== PROTOCOL_VERSION ||
@@ -518,7 +528,25 @@ export class E2EERelayService {
     const startedAt = performance.now();
     const preflightStartedAt = startedAt;
     const now = this.now();
-    const rows = await this.db.$queryRawUnsafe<PreflightRow[]>(`
+    const cacheHit = !!cachedAccess && cachedAccess.conversationId === conversationId &&
+      cachedAccess.senderUserId === userId && cachedAccess.activeDevices.some((device) => device.id === cachedAccess.senderDeviceId);
+    const rows: PreflightRow[] = cacheHit
+      ? [{
+          conversation_id: conversationId, conversation_type: "DIRECT", sender_device_id: cachedAccess!.senderDeviceId,
+          sender_is_member: true, encryption_mode: "E2EE", disappear_after_seconds: cachedAccess!.disappearAfterSeconds,
+          sender_protocol_device_id: cachedAccess!.senderProtocolDeviceId, blocked: false,
+          active_device_id: null, active_user_id: null, active_protocol_device_id: null, has_bundle: null,
+          existing_message_id: null, existing_conversation_id: null, existing_encryption_version: null, existing_text: null,
+          existing_envelopes: [],
+        }, ...cachedAccess!.activeDevices.map((device) => ({
+          conversation_id: conversationId, conversation_type: "DIRECT", sender_device_id: cachedAccess!.senderDeviceId,
+          sender_is_member: true, encryption_mode: "E2EE", disappear_after_seconds: cachedAccess!.disappearAfterSeconds,
+          sender_protocol_device_id: cachedAccess!.senderProtocolDeviceId, blocked: false,
+          active_device_id: device.id, active_user_id: device.userId, active_protocol_device_id: device.protocolDeviceId, has_bundle: true,
+          existing_message_id: null, existing_conversation_id: null, existing_encryption_version: null, existing_text: null,
+          existing_envelopes: [],
+        }))]
+      : await this.db.$queryRawUnsafe<PreflightRow[]>(`
       WITH access AS (
         SELECT c."id"::text AS conversation_id, c."type"::text AS conversation_type,
           c."encryptionMode"::text AS encryption_mode, c."disappearAfterSeconds" AS disappear_after_seconds,
@@ -565,6 +593,8 @@ export class E2EERelayService {
         FROM "ConversationMember" member
         JOIN "Device" d ON d."userId" = member."userId"
         WHERE member."conversationId" = $3::uuid AND member."leftAt" IS NULL
+          AND d."protocolDeviceId" IS NOT NULL
+          AND EXISTS (SELECT 1 FROM "DeviceKeyBundle" bundle WHERE bundle."deviceId" = d."id")
           AND EXISTS (
             SELECT 1 FROM "Session" session
             WHERE session."userId" = d."userId" AND session."deviceId" = d."id"
@@ -631,6 +661,14 @@ export class E2EERelayService {
           recipientUserId: item.recipient_user_id, recipientDeviceId: item.recipient_device_id,
           protocolVersion: PROTOCOL_VERSION, ciphertext: item.ciphertext, createdAt: new Date(item.created_at),
         })),
+        accessSnapshot: {
+          conversationId, senderUserId: userId, senderDeviceId,
+          senderProtocolDeviceId: first.sender_protocol_device_id!,
+          disappearAfterSeconds: first.disappear_after_seconds,
+          activeDevices: activeDevices.map((device) => ({
+            id: device.id, userId: device.userId, protocolDeviceId: device.protocolDeviceId!, hasBundle: true as const,
+          })),
+        } satisfies E2EECachedAccessSnapshot,
       };
     }
 
@@ -670,6 +708,20 @@ export class E2EERelayService {
             "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))::text AS locked",
             userId + ":" + clientEnvelopeId,
           );
+          // Cached access is only a relay hint. Revalidate session, membership and block
+          // state inside the persistence transaction; failed validation retracts early delivery.
+          const [activeSession, activeMembership, activeBlock] = await Promise.all([
+            tx.session.findFirst({ where: { id: sessionId, userId, revokedAt: null, expiresAt: { gt: now }, deviceId: senderDeviceId }, select: { id: true } }),
+            tx.conversationMember.findFirst({ where: { conversationId, userId, leftAt: null }, select: { id: true } }),
+            tx.userBlock.findFirst({ where: { OR: [
+              { actorId: userId, targetUserId: { in: [...new Set(prepared.map((item) => item.recipientUserId))] } },
+              { targetUserId: userId, actorId: { in: [...new Set(prepared.map((item) => item.recipientUserId))] } },
+            ] }, select: { id: true } }),
+          ]);
+          if (!activeSession) throw new ApiError(401, "UNAUTHORIZED", "Session is no longer active.");
+          if (!activeMembership) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
+          if (activeBlock) throw new ApiError(403, "FORBIDDEN", "Encrypted delivery is unavailable for this conversation.");
+
           const existing = await tx.message.findUnique({
             where: { senderId_clientMessageId: { senderId: userId, clientMessageId: clientEnvelopeId } },
             select: { id: true, conversationId: true, encryptionVersion: true, text: true },
@@ -727,7 +779,17 @@ export class E2EERelayService {
     const task = persist();
     if (hooks.schedulePersistence) hooks.schedulePersistence(task, messageId);
     else await task;
-    return { messageId, accepted: prepared.length, inserted: prepared.length, envelopes: prepared };
+    return {
+      messageId, accepted: prepared.length, inserted: prepared.length, envelopes: prepared,
+      accessSnapshot: {
+        conversationId, senderUserId: userId, senderDeviceId,
+        senderProtocolDeviceId: first.sender_protocol_device_id!,
+        disappearAfterSeconds: first.disappear_after_seconds,
+        activeDevices: activeDevices.map((device) => ({
+          id: device.id, userId: device.userId, protocolDeviceId: device.protocolDeviceId!, hasBundle: true as const,
+        })),
+      } satisfies E2EECachedAccessSnapshot,
+    };
   }
 
   async sendEnvelopes(userId: string, senderDeviceId: string, value: unknown, hooks?: E2EEEarlyDeliveryHooks) {
