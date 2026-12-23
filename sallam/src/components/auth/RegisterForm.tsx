@@ -60,7 +60,7 @@ export default function RegisterForm({ onSuccess }: RegisterFormProps) {
       <div>
         <label htmlFor="sallam-register-username" className={labelClass}>{t('reg.username')} <span className="text-rose-300">*</span></label>
         <input id="sallam-register-username" type="text" placeholder={t('reg.username.placeholder')} value={username}
-          onChange={(e) => { setUsername(e.target.value.replace(/\s/g, '').replace(/^@/, '').toLowerCase()); setFormError('') }}
+          onChange={(e) => { setUsername(e.target.value.replace(/\s/g, '').replace(/^@/, '').toLowerCase()); setFormError(''); clearFieldError('username') }}
           autoComplete="username" minLength={3} maxLength={32} required disabled={isLoading} aria-invalid={!!fieldErrors.username} aria-describedby={fieldErrors.username ? 'sallam-register-username-error' : 'sallam-register-username-hint'} className={inputClass} />
         <p id="sallam-register-username-hint" className="mt-1.5 text-xs text-white/40">{t('reg.username.hint')}</p>
         {fieldError('username')}
