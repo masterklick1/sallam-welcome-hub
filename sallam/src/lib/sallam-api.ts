@@ -359,7 +359,7 @@ export function translateSallamText(text: string, sourceLanguage: TranslationLan
 
 export function sendSallamMessage(input: {
   conversationId: string; text: string; kind?: SallamMessage['kind']; uploadId?: string; replyToId?: string;
-  clientMessageId?: string; translateFrom?: TranslationLanguage; translateTo?: TranslationLanguage; isForwarded?: boolean;
+  clientMessageId?: string; translateFrom?: TranslationLanguage; translateTo?: TranslationLanguage; isForwarded?: boolean; sourceAttachmentIds?: string[];
 }): Promise<SallamMessage & { duplicate: boolean }> {
   return request('/api/v1/messages', {
     ...input,
