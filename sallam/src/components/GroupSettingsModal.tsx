@@ -30,6 +30,10 @@ export default function GroupSettingsModal() {
   const [memberSearch, setMemberSearch] = useState('')
   const [transferUserId, setTransferUserId] = useState('')
   const [avatarBusy, setAvatarBusy] = useState(false)
+  const [profileSaving, setProfileSaving] = useState(false)
+  const [profileSaved, setProfileSaved] = useState(false)
+  const [addingUserId, setAddingUserId] = useState<string | null>(null)
+  const [leaving, setLeaving] = useState(false)
   const [remoteUsers, setRemoteUsers] = useState<SallamUser[]>([])
   const [remoteSearchBusy, setRemoteSearchBusy] = useState(false)
   const [remoteSearchError, setRemoteSearchError] = useState<string | null>(null)
@@ -108,10 +112,43 @@ export default function GroupSettingsModal() {
     }
   }
 
-  const handleSaveProfile = () => {
-    if (!group) return
-    void updateGroupProfile(group.id, { name: groupName, description: groupDescription })
-      .catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось сохранить профиль группы.'))
+  const handleSaveProfile = async () => {
+    if (!group || profileSaving) return
+    setProfileSaving(true)
+    setProfileSaved(false)
+    try {
+      await updateGroupProfile(group.id, { name: groupName, description: groupDescription })
+      setProfileSaved(true)
+      window.setTimeout(() => setProfileSaved(false), 2500)
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'Не удалось сохранить профиль группы.')
+    } finally {
+      setProfileSaving(false)
+    }
+  }
+
+  const handleAddMember = async (userId: string, name: string) => {
+    if (!group || addingUserId) return
+    setAddingUserId(userId)
+    try {
+      await addGroupMember(group.id, userId, name)
+      setRemoteUsers((current) => current.filter((item) => item.id !== userId))
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'Не удалось добавить участника.')
+    } finally {
+      setAddingUserId(null)
+    }
+  }
+
+  const handleLeaveGroup = async () => {
+    if (!group || !currentUserId || leaving) return
+    setLeaving(true)
+    try {
+      await removeGroupMember(group.id, currentUserId)
+    } catch (error) {
+      setLeaving(false)
+      window.alert(error instanceof Error ? error.message : 'Не удалось выйти из группы.')
+    }
   }
 
   return (
@@ -179,11 +216,12 @@ export default function GroupSettingsModal() {
             />
             <button
               onClick={handleSaveProfile}
-              disabled={myRole !== 'OWNER' && myRole !== 'ADMIN'}
-              className="h-10 px-4 rounded-xl bg-brand text-white text-sm font-medium"
+              disabled={(myRole !== 'OWNER' && myRole !== 'ADMIN') || profileSaving}
+              className="h-10 px-4 rounded-xl bg-brand text-white text-sm font-medium disabled:opacity-60"
             >
-              {t('profile.save')}
+              {profileSaving ? 'Сохраняем…' : profileSaved ? 'Сохранено ✓' : t('profile.save')}
             </button>
+            {profileSaved && <p role="status" className="text-xs font-medium text-emerald-600">Изменения профиля группы сохранены.</p>}
           </div>
 
           <div>
@@ -262,18 +300,19 @@ export default function GroupSettingsModal() {
                     {user.login && <div className="text-xs text-gray-500 dark:text-gray-400">@{user.login}</div>}
                   </div>
                   <button
-                    onClick={() => { void addGroupMember(group.id, user.peerId || user.id).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось добавить участника.')) }}
-                    className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-brand/15 text-brand"
+                    onClick={() => { void handleAddMember(user.peerId || user.id, user.name) }}
+                    disabled={addingUserId !== null}
+                    className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-brand/15 text-brand disabled:opacity-50"
                     title={t('group.addMember')}
                   >
-                    <Plus size={14} />
+                    {addingUserId === (user.peerId || user.id) ? <span className="text-[10px]">…</span> : <Plus size={14} />}
                   </button>
                 </div>
               ))}
               {remoteUsers.map((user) => (
                 <div key={user.id} className="px-3 py-2 rounded-lg bg-gray-50 dark:bg-surface-variant-dark text-sm text-gray-800 dark:text-gray-100 flex items-center justify-between gap-3">
                   <div><div>{user.displayName || user.username}</div><div className="text-xs text-gray-500 dark:text-gray-400">@{user.username}</div></div>
-                  <button onClick={() => { void addGroupMember(group.id, user.id).then(() => setRemoteUsers((current) => current.filter((item) => item.id !== user.id))).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось добавить участника.')) }} className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-brand/15 text-brand" title={t('group.addMember')}><Plus size={14} /></button>
+                  <button onClick={() => { void handleAddMember(user.id, user.displayName || user.username) }} disabled={addingUserId !== null} className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-brand/15 text-brand disabled:opacity-50" title={t('group.addMember')}>{addingUserId === user.id ? <span className="text-[10px]">…</span> : <Plus size={14} />}</button>
                 </div>
               ))}
             </div>
@@ -349,10 +388,11 @@ export default function GroupSettingsModal() {
 
           {myRole !== 'OWNER' && (
             <button
-              onClick={() => { void removeGroupMember(group.id, currentUserId || '').catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось выйти из группы.')) }}
-              className="w-full h-10 rounded-xl bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-300 text-sm font-medium"
+              onClick={() => { void handleLeaveGroup() }}
+              disabled={leaving}
+              className="w-full h-10 rounded-xl bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-300 text-sm font-medium disabled:opacity-60"
             >
-              {t('group.leave')}
+              {leaving ? 'Выходим…' : t('group.leave')}
             </button>
           )}
         </div>
