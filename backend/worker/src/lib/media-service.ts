@@ -97,6 +97,52 @@ export class MediaService {
     return { uploadId, fileName: originalName, mimeType: actualType, sizeBytes: raw.byteLength };
   }
 
+  async prepareMessageAttachment(uploadIdValue: unknown) {
+    const uploadId = typeof uploadIdValue === "string" ? uploadIdValue.trim() : "";
+    if (!/^[0-9a-f-]{36}$/i.test(uploadId)) throw new ApiError(422, "VALIDATION_FAILED", "Upload details are invalid.");
+    const stagingKey = `staging/${this.userId}/${uploadId}`;
+    const finalKey = `attachments/${uploadId}`;
+    const staged = await this.bucket.head(stagingKey);
+    if (!staged) {
+      const existing = await this.db.attachment.findUnique({
+        where: { storageKey: finalKey },
+        select: {
+          fileName: true, mimeType: true, sizeBytes: true,
+          message: { select: { senderId: true } },
+        },
+      });
+      if (existing?.message.senderId === this.userId) return {
+        uploadId, stagingKey, storageKey: finalKey, fileName: existing.fileName,
+        mimeType: existing.mimeType, sizeBytes: Number(existing.sizeBytes), alreadyCommitted: true,
+      };
+      throw new ApiError(404, "NOT_FOUND", "Uploaded file not found.");
+    }
+    if (staged.customMetadata?.ownerId !== this.userId) throw new ApiError(404, "NOT_FOUND", "Uploaded file not found.");
+    const mimeType = staged.customMetadata?.mimeType || "";
+    const fileName = safeFileName(staged.customMetadata?.fileName || "file");
+    const sizeBytes = Number(staged.customMetadata?.sizeBytes || staged.size);
+    const extension = fileName.includes(".") ? fileName.slice(fileName.lastIndexOf(".")).toLowerCase() : "";
+    if (!isAllowedType(mimeType) || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > MAX_FILE_BYTES || BLOCKED_EXTENSIONS.has(extension)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Uploaded file metadata is invalid.");
+    }
+    const stagedObject = await this.bucket.get(stagingKey);
+    if (!stagedObject) throw new ApiError(404, "NOT_FOUND", "Uploaded file not found.");
+    await this.bucket.put(finalKey, stagedObject.body, {
+      httpMetadata: { contentType: mimeType, cacheControl: "private, no-store" },
+      customMetadata: { ownerId: this.userId, fileName, mimeType, sizeBytes: String(sizeBytes) },
+    });
+    return { uploadId, stagingKey, storageKey: finalKey, fileName, mimeType, sizeBytes, alreadyCommitted: false };
+  }
+
+  async finalizeMessageAttachment(prepared: { stagingKey: string }) {
+    await this.bucket.delete(prepared.stagingKey);
+  }
+
+  async rollbackMessageAttachment(prepared: { storageKey: string; stagingKey: string; alreadyCommitted?: boolean }) {
+    if (prepared.alreadyCommitted) return;
+    await Promise.all([this.bucket.delete(prepared.storageKey), this.bucket.delete(prepared.stagingKey)]);
+  }
+
   async discardUpload(uploadIdValue: string) {
     if (!/^[0-9a-f-]{36}$/i.test(uploadIdValue)) {
       throw new ApiError(422, "VALIDATION_FAILED", "Upload details are invalid.");
