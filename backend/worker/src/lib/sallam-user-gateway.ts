@@ -316,10 +316,13 @@ export class SallamUserGateway {
             protocolVersion: 1, ciphertext: envelope.ciphertext, createdAt: envelope.createdAt.toISOString(),
           };
           if (envelope.recipientUserId === identity.userId) {
-            if (this.sendLocal(payload, undefined, envelope.recipientDeviceId) < 1) throw new Error("Recipient device is not connected.");
+            // Best-effort push: offline devices receive the persisted envelope on next sync.
+            this.sendLocal(payload, undefined, envelope.recipientDeviceId);
           } else {
-            const delivered = await this.relay([envelope.recipientUserId], payload);
-            if (!delivered.includes(envelope.recipientUserId)) throw new Error("Recipient device is not connected.");
+            // Do not turn a temporarily offline recipient into a failed send / HTTP fallback.
+            void this.relay([envelope.recipientUserId], payload).catch((error) => {
+              console.warn("[SALLAM_E2EE] realtime push deferred to pending-envelope sync", String(error));
+            });
           }
         }));
       },
@@ -487,8 +490,10 @@ export class SallamUserGateway {
       return;
     }
 
+    const priorAccess = await this.readAccess(accessKey);
     await this.writeAccess(accessKey, {
       sender: stored.sender, recipientIds: stored.recipientIds, at: Date.now(), disappearAfterSeconds: stored.disappearAfterSeconds,
+      ...(priorAccess?.e2ee ? { e2ee: priorAccess.e2ee } : {}),
     });
     const relayedLifetime = lifetime;
     lifetime = stored.disappearAfterSeconds;
@@ -542,8 +547,10 @@ export class SallamUserGateway {
       if (!stored.sender) { try { socket.close(1008, "Session expired"); } catch { /* already closing */ } }
       return;
     }
+    const priorAccess = await this.readAccess(accessKey);
     await this.writeAccess(accessKey, {
       sender: stored.sender, recipientIds: stored.recipientIds, at: Date.now(), disappearAfterSeconds: stored.disappearAfterSeconds,
+      ...(priorAccess?.e2ee ? { e2ee: priorAccess.e2ee } : {}),
     });
     const payload: RealtimeEvent = {
       event: "receipts_updated", conversationId, userId: identity.userId, readAt, receiptUpdates: stored.receiptUpdates,
