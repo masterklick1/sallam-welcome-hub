@@ -4,7 +4,7 @@ import type { Chat, Message, Reaction, StickerPack } from '@/types'
 import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createImageDrafty, uploadFile, getFileUrl } from '@/lib/tinode-client'
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
 import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
-import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, attachSallamFile, discardSallamUpload, acceptSallamConversationE2EE, disableSallamConversationE2EE, declineSallamConversationE2EE } from '@/lib/sallam-api'
+import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, discardSallamUpload, acceptSallamConversationE2EE, disableSallamConversationE2EE, declineSallamConversationE2EE } from '@/lib/sallam-api'
 import type { SallamMessage, SallamE2EEAcceptance, TranslationLanguage } from '@/lib/sallam-api'
 import { mapSallamConversationToChat, mapSallamMessageToMessage, mapSallamReactions } from '@/lib/sallam-chat-adapter'
 import { markSallamConversationReadRealtime, sendSallamE2EEEnvelopesRealtime, sendSallamMessageRealtime } from '@/lib/sallam-realtime'
@@ -1685,7 +1685,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       let sentMessageId: string | null = null
       try {
         let sent: Awaited<ReturnType<typeof sendSallamMessage>>
-        let attachment: Awaited<ReturnType<typeof attachSallamFile>> | null = null
+        let attachment: SallamMessage['attachments'] = undefined
         const activeSallamChat = get().chats.find((chat) => chat.id === activeChatId)
         if (activeSallamChat?.encryptionMode === 'E2EE') {
           if (imageFile || stickerId) throw new Error('Encrypted chats currently support text messages only.')
@@ -1764,12 +1764,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
           sent = await sendSallamMessage({
             conversationId: activeChatId,
             text: safeText,
-            kind: imageFile.type.startsWith('image/') ? 'IMAGE' : imageFile.type.startsWith('audio/') ? 'VOICE' : 'FILE',
+            kind: imageFile.type.startsWith('image/') ? 'IMAGE' : imageFile.type.startsWith('video/') ? 'VIDEO' : imageFile.type.startsWith('audio/') ? 'VOICE' : 'FILE',
             clientMessageId,
+            uploadId: uploaded.uploadId,
             ...translation,
           })
           sentMessageId = sent.id
-          attachment = await attachSallamFile(sent.id, uploaded.uploadId)
+          attachment = sent.attachments
         } else {
           try {
             sent = await sendSallamMessageRealtime({
@@ -1800,11 +1801,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
           ...(existingEcho || {}),
           id: sent.id,
           // Keep the author's source text locally; the translated copy remains metadata/text.
-          text: sent.text ?? (attachment ? '' : safeText),
+          text: sent.text ?? (attachment?.length ? '' : safeText),
           originalText: sentTranslation.originalText ?? (sent.text !== safeText ? safeText : null),
           translatedFrom: sentTranslation.translatedFrom ?? null,
           translatedTo: sentTranslation.translatedTo ?? null,
-          attachments: attachment ? [attachment] : existingEcho?.attachments,
+          attachments: attachment?.map((item) => ({ ...item, sizeBytes: Number(item.sizeBytes) })) ?? existingEcho?.attachments,
           ts: new Date(sent.createdAt),
           deliveryStatus: existingEcho?.deliveryStatus ?? 'SENT',
           read: existingEcho?.read ?? false,
