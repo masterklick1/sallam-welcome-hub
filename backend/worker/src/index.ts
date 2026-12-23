@@ -536,8 +536,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
   }
   const path = new URL(request.url).pathname;
   const prisma = createReusableDatabase(env);
-  try {
-    const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
+  const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
     const fastEnvelopeSend = request.method === "POST" &&
       /^\/api\/v1\/e2ee\/conversations\/[0-9a-f-]{36}\/envelopes$/i.test(path);
     const session = fastEnvelopeSend
@@ -675,7 +674,6 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
       return json({ success: true, data: await service.acknowledgeEnvelopes(session.deviceId, await readJsonBody(request)), error: null });
     }
     throw new ApiError(404, "NOT_FOUND", "Route not found.");
-  }
 }
 
 async function handlePasswordReset(request: Request, env: Env): Promise<Response> {
