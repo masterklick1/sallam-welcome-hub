@@ -217,6 +217,7 @@ model Conversation {
   type              ConversationType
   title             String?            @db.VarChar(120)
   description       String?            @db.VarChar(500)
+  visibility        String             @default("PRIVATE") @db.VarChar(10)
   inviteCode        String?            @unique @db.VarChar(64)
   avatarKey         String?
   createdAt         DateTime           @default(now())
