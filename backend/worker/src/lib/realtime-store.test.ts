@@ -55,7 +55,6 @@ async function setup() {
       order.push("database");
       return (await pg.query(sql, params as unknown[])).rows as Array<Record<string, unknown>>;
     },
-    close: async () => undefined,
     loadMessage: async (_userId, _sessionId, messageId) => {
       const { rows } = await pg.query(`SELECT id::text, "conversationId"::text, "senderId"::text, text FROM "Message" WHERE id = $1`, [messageId]);
       return (rows[0] as Record<string, unknown>) ?? null;

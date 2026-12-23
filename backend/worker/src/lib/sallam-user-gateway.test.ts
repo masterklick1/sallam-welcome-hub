@@ -202,3 +202,63 @@ describe("SallamUserGateway encrypted device delivery", () => {
     expect(response.status).toBe(400);
   });
 });
+
+
+describe("SallamUserGateway database connection reuse", () => {
+  it("reuses one database pool across successive WebSocket commands", async () => {
+    const userId = "00000000-0000-4000-8000-0000000000a1";
+    const sessionId = "00000000-0000-4000-8000-0000000000a2";
+    const conversationId = "00000000-0000-4000-8000-0000000000a3";
+    const send = vi.fn();
+    const socket = {
+      send,
+      close: vi.fn(),
+      deserializeAttachment: () => ({ userId, sessionId }),
+    } as unknown as WebSocket;
+    const storage = {
+      get: vi.fn(async () => undefined),
+      put: vi.fn(async () => undefined),
+      delete: vi.fn(async () => undefined),
+    };
+    const state = {
+      getWebSockets: () => [socket],
+      storage,
+    } as unknown as DurableObjectState;
+
+    const query = vi.fn(async (sql: string) => {
+      if (sql.includes('SELECT c."encryptionMode"')) return [{ encryptionMode: "PLAINTEXT" }];
+      return [{
+        sender: { id: userId, username: "alice", displayName: "Alice", sallamGoNumber: null, avatarKey: null },
+        member: true,
+        blocked: false,
+        replyOk: true,
+        existingId: null,
+        existingConversationId: null,
+        inserted: true,
+        recipients: [],
+        disappearAfterSeconds: null,
+      }];
+    });
+    const close = vi.fn(async () => undefined);
+    const openDatabase = vi.fn(async () => ({ query, close }));
+    const gateway = new SallamUserGateway(state, {}, openDatabase);
+
+    for (const suffix of ["0001", "0002"]) {
+      await gateway.webSocketMessage(socket, JSON.stringify({
+        type: "send_message",
+        requestId: `request-${suffix}`,
+        conversationId,
+        clientMessageId: `client-message-${suffix}`,
+        text: "Hello",
+      }));
+    }
+
+    expect(openDatabase).toHaveBeenCalledOnce();
+    expect(query).toHaveBeenCalledTimes(4);
+    expect(close).not.toHaveBeenCalled();
+    expect(send.mock.calls.map(([frame]) => JSON.parse(frame as string).type)).toEqual([
+      "command_ack",
+      "command_ack",
+    ]);
+  });
+});

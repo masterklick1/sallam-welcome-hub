@@ -35,8 +35,8 @@ type ClientCommand =
   | { type: "typing"; requestId: string; conversationId: string; typing: boolean }
   | { type: "watch_presence"; requestId: string; conversationId: string };
 
-/** One database round trip per call; `close` releases the connection. */
-export type GatewayDatabase = { query: RawQuery; close: () => Promise<void>; loadMessage?: (userId: string, sessionId: string, messageId: string, conversationId: string) => Promise<Record<string, unknown> | null> };
+/** Database client retained for the lifetime of this Durable Object instance. */
+export type GatewayDatabase = { query: RawQuery; loadMessage?: (userId: string, sessionId: string, messageId: string, conversationId: string) => Promise<Record<string, unknown> | null> };
 export type GatewayDatabaseFactory = (env: GatewayEnv) => Promise<GatewayDatabase>;
 
 // A sender/recipient snapshot confirmed by the database for this session and
@@ -62,7 +62,6 @@ const defaultDatabaseFactory: GatewayDatabaseFactory = async (env) => {
   const prisma = createDatabase(env);
   return {
     query: (sql, params) => prisma.$queryRawUnsafe(sql, ...params) as Promise<Array<Record<string, unknown>>>,
-    close: () => prisma.$disconnect().catch(() => undefined),
     loadMessage: (userId, sessionId, messageId, conversationId) =>
       (new ChatService(prisma, userId, sessionId) as unknown as {
         loadFullMessage(id: string, conversationId: string): Promise<Record<string, unknown> | null>;
@@ -74,6 +73,20 @@ const ms = (startedAt: number) => Math.round((performance.now() - startedAt) * 1
 
 export class SallamUserGateway {
   private readonly access = new Map<string, AccessSnapshot>();
+  // Reuse one small PostgreSQL pool for this Durable Object instead of
+  // opening and disconnecting a new pool for every WebSocket command.
+  private databasePromise: Promise<GatewayDatabase> | null = null;
+
+  private getDatabase(): Promise<GatewayDatabase> {
+    if (!this.databasePromise) {
+      const pending = this.openDatabase(this.env);
+      this.databasePromise = pending;
+      void pending.catch(() => {
+        if (this.databasePromise === pending) this.databasePromise = null;
+      });
+    }
+    return this.databasePromise;
+  }
 
   constructor(
     private readonly state: DurableObjectState,
@@ -246,12 +259,8 @@ export class SallamUserGateway {
 
     const startedAt = performance.now();
     const timing: Record<string, number | string> = { operation: command.type, outcome: "ok" };
-    let database: GatewayDatabase | null = null;
     try {
-      const databasePromise = this.openDatabase(this.env);
-      // Never leave a rejected connection attempt unhandled while relaying.
-      databasePromise.catch(() => undefined);
-      const open = async () => (database = await databasePromise);
+      const open = async () => this.getDatabase();
       if (command.type === "send_message") await this.handleSend(socket, identity, command, open, timing);
       else await this.handleRead(socket, identity, command, open, timing);
     } catch (error) {
@@ -260,7 +269,6 @@ export class SallamUserGateway {
       this.sendError(socket, command.requestId, candidate.code || "REQUEST_FAILED",
         candidate.status && candidate.status < 500 ? candidate.message || "Request failed." : "Realtime request failed.");
     } finally {
-      await (database as GatewayDatabase | null)?.close();
       timing.totalMs = ms(startedAt);
       console.log("[SALLAM_RT_TIMING]", JSON.stringify(timing));
     }
@@ -272,10 +280,12 @@ export class SallamUserGateway {
   ): Promise<void> {
     const { conversationId, clientMessageId } = command;
     const database = await open();
+    const modeCheckStartedAt = performance.now();
     const modeRows = await database.query(
       'SELECT c."encryptionMode" FROM "Conversation" c INNER JOIN "ConversationMember" m ON m."conversationId" = c."id" WHERE c."id" = $1::uuid AND m."userId" = $2::uuid AND m."leftAt" IS NULL LIMIT 1',
       [conversationId, identity.userId],
     );
+    timing.modeCheckMs = ms(modeCheckStartedAt);
     if (modeRows[0]?.encryptionMode === "E2EE") {
       this.sendError(socket, command.requestId, "E2EE_REQUIRED", "This conversation requires the encrypted message transport.");
       return;
@@ -347,10 +357,12 @@ export class SallamUserGateway {
     try {
       const database = await open();
       timing.connectMs = ms(storeStartedAt);
+      const persistStartedAt = performance.now();
       stored = await persistRealtimeMessage(database.query, {
         sessionId: identity.sessionId, userId: identity.userId, conversationId, messageId,
         clientMessageId, text, originalText: translatedFrom ? originalText : null, translatedFrom, translatedTo, replyToId, createdAt, deliveredUserIds: relayed ?? [],
       });
+      timing.persistQueryMs = ms(persistStartedAt);
       timing.storeMs = ms(storeStartedAt);
     } catch (error) {
       if (snapshot) { timing.outcome = "store_failed"; await retract(snapshot.recipientIds); return; }
@@ -425,9 +437,11 @@ export class SallamUserGateway {
     const storeStartedAt = performance.now();
     const database = await open();
     timing.connectMs = ms(storeStartedAt);
+    const persistStartedAt = performance.now();
     const stored = await persistRealtimeRead(database.query, {
       sessionId: identity.sessionId, userId: identity.userId, conversationId, readAt,
     });
+    timing.persistQueryMs = ms(persistStartedAt);
     timing.storeMs = ms(storeStartedAt);
     if (!stored.sender || !stored.member) {
       await this.forgetAccess(accessKey);
