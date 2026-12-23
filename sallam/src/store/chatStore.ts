@@ -4,7 +4,7 @@ import type { Chat, Message, Reaction, StickerPack } from '@/types'
 import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createImageDrafty, uploadFile, getFileUrl } from '@/lib/tinode-client'
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
 import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
-import { createSallamGroup, getSallamGroupDetails, updateSallamGroup, uploadSallamGroupAvatar, downloadSallamGroupAvatar, addSallamGroupMember, removeSallamGroupMember, changeSallamGroupMemberRole, regenerateSallamGroupInvite, transferSallamGroupOwnership, deleteSallamGroup, createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, discardSallamUpload, pinSallamConversationMessage, unpinSallamConversationMessage, acceptSallamConversationE2EE, disableSallamConversationE2EE, declineSallamConversationE2EE } from '@/lib/sallam-api'
+import { createSallamGroup, getSallamGroupDetails, updateSallamGroup, discoverSallamPublicGroups, joinSallamPublicGroup, uploadSallamGroupAvatar, downloadSallamGroupAvatar, addSallamGroupMember, removeSallamGroupMember, changeSallamGroupMemberRole, regenerateSallamGroupInvite, transferSallamGroupOwnership, deleteSallamGroup, createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, discardSallamUpload, pinSallamConversationMessage, unpinSallamConversationMessage, acceptSallamConversationE2EE, disableSallamConversationE2EE, declineSallamConversationE2EE } from '@/lib/sallam-api'
 import type { SallamMessage, SallamE2EEAcceptance, TranslationLanguage } from '@/lib/sallam-api'
 import { mapSallamConversationToChat, mapSallamMessageToMessage, mapSallamReactions } from '@/lib/sallam-chat-adapter'
 import { markSallamConversationReadRealtime, sendSallamE2EEEnvelopesRealtime, sendSallamMessageRealtime } from '@/lib/sallam-realtime'
@@ -475,7 +475,7 @@ interface ChatState {
   openBots: () => void
   openCreateGroupModal: () => void
   closeCreateGroupModal: () => void
-  createGroup: (name: string, memberIds: string[]) => Promise<void>
+  createGroup: (name: string, memberIds: string[], groupType?: GroupType) => Promise<void>
   openGroupSettingsModal: (groupId: string) => Promise<void>
   closeGroupSettingsModal: () => void
   updateGroupSettings: (groupId: string, patch: Partial<GroupSettings>) => void
@@ -489,7 +489,7 @@ interface ChatState {
   setSearchQuery: (query: string) => void
   searchUsers: (query: string) => Promise<void>
   openSallamUserChat: (userId: string) => Promise<void>
-  updateGroupProfile: (groupId: string, profile: { name?: string; description?: string }) => Promise<void>
+  updateGroupProfile: (groupId: string, profile: { name?: string; description?: string; groupType?: GroupType }) => Promise<void>
   toggleMute: (chatId: string) => void
   togglePin: (chatId: string) => void
   toggleDarkMode: () => void
@@ -763,11 +763,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   closeCreateGroupModal: () => set({ showCreateGroupModal: false }),
 
-  createGroup: async (name, memberIds) => {
+  createGroup: async (name, memberIds, groupType = "private") => {
     const title = name.trim();
     const uniqueMembers = [...new Set(memberIds.filter(Boolean))];
     if (title.length < 1 || title.length > 100 || uniqueMembers.length < 1) throw new Error("Укажите название группы и хотя бы одного участника.");
-    const created = await createSallamGroup({ title, memberIds: uniqueMembers });
+    const created = await createSallamGroup({ title, memberIds: uniqueMembers, visibility: groupType === "public" ? "PUBLIC" : "PRIVATE" });
     await get().initFromSallam();
     set({ activeChatId: created.conversationId, view: 'chat', showCreateGroupModal: false, showEmojiPicker: false, showStickerPicker: false });
     await get().loadSallamMessages(created.conversationId);
@@ -776,7 +776,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         groupSettings: {
           ...state.groupSettings,
           [created.conversationId]: {
-            ...(state.groupSettings[created.conversationId] || { icon: '👥', groupType: 'private' as const }),
+            ...(state.groupSettings[created.conversationId] || { icon: '👥', groupType: groupType as GroupType }),
             inviteLink: details.inviteLink || '',
             members: details.members.map((member) => ({ id: member.id, name: member.displayName, role: member.role })),
           },
@@ -801,6 +801,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           [groupId]: {
             ...(state.groupSettings[groupId] || { icon: '👥', groupType: 'private' as const }),
             inviteLink: details.inviteLink || '',
+            groupType: details.visibility === 'PUBLIC' ? 'public' : 'private',
             ...(avatarUrl ? { avatarUrl } : {}),
             members: details.members.map((member) => ({ id: member.id, name: member.displayName, role: member.role })),
           },
@@ -1058,6 +1059,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const updated = await updateSallamGroup(groupId, {
       ...(title ? { title } : {}),
       ...(profile.description !== undefined ? { description: description || null } : {}),
+      ...(profile.groupType !== undefined ? { visibility: profile.groupType === "public" ? "PUBLIC" : "PRIVATE" } : {}),
     });
     set((state) => ({
       chats: state.chats.map((chat) => chat.id === groupId ? {
@@ -1065,6 +1067,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         name: updated.title,
         description: updated.description || undefined,
       } : chat),
+      groupSettings: { ...state.groupSettings, [groupId]: { ...(state.groupSettings[groupId] || { icon: "👥", groupType: "private" as const, inviteLink: "", members: [] }), groupType: updated.visibility === "PUBLIC" ? "public" : "private" } },
     }));
   },
 
