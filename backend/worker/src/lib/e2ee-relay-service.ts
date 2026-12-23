@@ -341,6 +341,7 @@ export class E2EERelayService {
         id: requestedDeviceIds ? { in: requestedDeviceIds.filter((id) => id !== deviceId), not: deviceId } : { not: deviceId },
         protocolDeviceId: { not: null },
         sessions: { some: { revokedAt: null, expiresAt: { gt: this.now() } } },
+        e2eeKeyBundle: { isNot: null },
       },
       select: { id: true, userId: true, protocolDeviceId: true },
     });
@@ -565,6 +566,8 @@ export class E2EERelayService {
         FROM "ConversationMember" member
         JOIN "Device" d ON d."userId" = member."userId"
         WHERE member."conversationId" = $3::uuid AND member."leftAt" IS NULL
+          AND d."protocolDeviceId" IS NOT NULL
+          AND EXISTS (SELECT 1 FROM "DeviceKeyBundle" bundle WHERE bundle."deviceId" = d."id")
           AND EXISTS (
             SELECT 1 FROM "Session" session
             WHERE session."userId" = d."userId" AND session."deviceId" = d."id"
