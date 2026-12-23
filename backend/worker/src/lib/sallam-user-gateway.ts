@@ -316,10 +316,14 @@ export class SallamUserGateway {
             protocolVersion: 1, ciphertext: envelope.ciphertext, createdAt: envelope.createdAt.toISOString(),
           };
           if (envelope.recipientUserId === identity.userId) {
-            if (this.sendLocal(payload, undefined, envelope.recipientDeviceId) < 1) throw new Error("Recipient device is not connected.");
+            // Best-effort push: offline devices receive the persisted envelope on next sync.
+            this.sendLocal(payload, undefined, envelope.recipientDeviceId);
           } else {
-            const delivered = await this.relay([envelope.recipientUserId], payload);
-            if (!delivered.includes(envelope.recipientUserId)) throw new Error("Recipient device is not connected.");
+            // Do not turn a temporarily offline recipient into a failed send / HTTP fallback.
+            this.state.waitUntil(this.relay([envelope.recipientUserId], payload).catch((error) => {
+              console.warn("[SALLAM_E2EE] realtime push deferred to pending-envelope sync", String(error));
+              return [];
+            }));
           }
         }));
       },
@@ -489,6 +493,7 @@ export class SallamUserGateway {
 
     await this.writeAccess(accessKey, {
       sender: stored.sender, recipientIds: stored.recipientIds, at: Date.now(), disappearAfterSeconds: stored.disappearAfterSeconds,
+      ...(cachedSnapshot?.e2ee ? { e2ee: cachedSnapshot.e2ee } : {}),
     });
     const relayedLifetime = lifetime;
     lifetime = stored.disappearAfterSeconds;
@@ -544,6 +549,7 @@ export class SallamUserGateway {
     }
     await this.writeAccess(accessKey, {
       sender: stored.sender, recipientIds: stored.recipientIds, at: Date.now(), disappearAfterSeconds: stored.disappearAfterSeconds,
+      ...(snapshot?.e2ee ? { e2ee: snapshot.e2ee } : {}),
     });
     const payload: RealtimeEvent = {
       event: "receipts_updated", conversationId, userId: identity.userId, readAt, receiptUpdates: stored.receiptUpdates,
