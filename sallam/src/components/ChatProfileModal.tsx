@@ -60,7 +60,7 @@ export default function ChatProfileModal({ chat, messages, onClose, onSearch, on
     const created: string[] = []
     if (tab === 'media') {
       void Promise.all(media.map(async ({ attachment }) => {
-        if (attachment.localUrl) return [attachment.id, attachment.localUrl] as const
+        if (attachment.localUrl) return null
         if (!attachment.id || attachment.id.startsWith('local:')) return null
         try {
           const blob = await downloadSallamAttachment(attachment.id)
