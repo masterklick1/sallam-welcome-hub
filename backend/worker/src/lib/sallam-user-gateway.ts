@@ -491,10 +491,9 @@ export class SallamUserGateway {
       return;
     }
 
-    const priorAccess = await this.readAccess(accessKey);
     await this.writeAccess(accessKey, {
       sender: stored.sender, recipientIds: stored.recipientIds, at: Date.now(), disappearAfterSeconds: stored.disappearAfterSeconds,
-      ...(priorAccess?.e2ee ? { e2ee: priorAccess.e2ee } : {}),
+      ...(cachedSnapshot?.e2ee ? { e2ee: cachedSnapshot.e2ee } : {}),
     });
     const relayedLifetime = lifetime;
     lifetime = stored.disappearAfterSeconds;
@@ -548,10 +547,9 @@ export class SallamUserGateway {
       if (!stored.sender) { try { socket.close(1008, "Session expired"); } catch { /* already closing */ } }
       return;
     }
-    const priorAccess = await this.readAccess(accessKey);
     await this.writeAccess(accessKey, {
       sender: stored.sender, recipientIds: stored.recipientIds, at: Date.now(), disappearAfterSeconds: stored.disappearAfterSeconds,
-      ...(priorAccess?.e2ee ? { e2ee: priorAccess.e2ee } : {}),
+      ...(snapshot?.e2ee ? { e2ee: snapshot.e2ee } : {}),
     });
     const payload: RealtimeEvent = {
       event: "receipts_updated", conversationId, userId: identity.userId, readAt, receiptUpdates: stored.receiptUpdates,
