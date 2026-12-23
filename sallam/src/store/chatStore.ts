@@ -1161,11 +1161,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
         const preservedChats = state.chats.filter((chat) =>
           !state.sallamConversationIds.includes(chat.id) &&
           !serverConversationIds.has(chat.id) &&
-          !(chat.sallamPeerId || chat.peerId ? serverDirectPeerIds.has(chat.sallamPeerId || chat.peerId || '') : false),
+          !(chat.sallamPeerId || chat.peerId ? serverDirectPeerIds.has(chat.peerId || '') : false),
         )
         const mergedChats = [
           ...mappedChats,
-          ...(preserveActiveChat && activeSallamChat && !serverConversationIds.has(activeSallamChat.id) && !(activeSallamChat.peerId ? serverDirectPeerIds.has(activeSallamChat.sallamPeerId || activeSallamChat.peerId || '') : false) ? [activeSallamChat] : []),
+          ...(preserveActiveChat && activeSallamChat && !serverConversationIds.has(activeSallamChat.id) && !(activeSallamChat.peerId ? serverDirectPeerIds.has(activeSallamChat.peerId || '') : false) ? [activeSallamChat] : []),
           ...preservedChats,
         ]
         return {
