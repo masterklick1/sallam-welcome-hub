@@ -30,6 +30,7 @@ export interface Message {
   senderId: string
   senderName?: string
   text: string
+  kind?: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE' | 'FILE' | 'SYSTEM'
   originalText?: string | null
   translatedFrom?: string | null
   translatedTo?: string | null
