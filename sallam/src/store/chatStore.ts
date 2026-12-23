@@ -1709,7 +1709,75 @@ export const useChatStore = create<ChatState>((set, get) => ({
           }
         }
       } else {
-        await sendSallamMessage({ conversationId: targetId, text, kind: 'TEXT', isForwarded: true })
+        // Optimistic forward: render immediately and use the already-open
+        // Durable Object WebSocket, matching the normal plaintext send path.
+        const clientMessageId = crypto.randomUUID()
+        const optimisticId = `pending:${clientMessageId}`
+        const optimisticTs = new Date()
+        const optimisticForward: Message = {
+          id: optimisticId,
+          chatId: targetId,
+          senderId: CURRENT_USER_ID,
+          senderName: t('common.you'),
+          text,
+          isForwarded: true,
+          ts: optimisticTs,
+          read: false,
+          deliveryStatus: 'SENDING',
+        }
+        set((state) => ({
+          messages: {
+            ...state.messages,
+            [targetId]: [...(state.messages[targetId] || []), optimisticForward],
+          },
+          chats: state.chats.map((chat) => chat.id === targetId
+            ? { ...chat, lastMessage: '↪️ Переслано', lastMessageTs: optimisticTs }
+            : chat),
+        }))
+        try {
+          let sent: Awaited<ReturnType<typeof sendSallamMessageRealtime>>
+          try {
+            sent = await sendSallamMessageRealtime({
+              conversationId: targetId,
+              text,
+              clientMessageId,
+              isForwarded: true,
+            } as Parameters<typeof sendSallamMessageRealtime>[0] & { isForwarded: true })
+          } catch {
+            // Idempotent HTTP fallback reuses the same clientMessageId.
+            sent = await sendSallamMessage({
+              conversationId: targetId,
+              text,
+              kind: 'TEXT',
+              clientMessageId,
+              isForwarded: true,
+            })
+          }
+          const confirmed: Message = {
+            ...optimisticForward,
+            id: sent.id,
+            ts: sent.createdAt ? new Date(sent.createdAt) : optimisticTs,
+            deliveryStatus: 'SENT',
+          }
+          set((state) => ({
+            messages: {
+              ...state.messages,
+              [targetId]: (state.messages[targetId] || [])
+                .filter((item) => item.id !== optimisticId && item.id !== sent.id)
+                .concat(confirmed)
+                .sort((a, b) => a.ts.getTime() - b.ts.getTime()),
+            },
+          }))
+        } catch (error) {
+          set((state) => ({
+            messages: {
+              ...state.messages,
+              [targetId]: (state.messages[targetId] || []).map((item) =>
+                item.id === optimisticId ? { ...item, deliveryStatus: 'FAILED' } : item),
+            },
+          }))
+          throw error
+        }
       }
       void get().loadSallamMessages(targetId)
     }
