@@ -25,6 +25,7 @@ export default function ChatProfileModal({ chat, messages, onClose, onSearch, on
   onClose: () => void
   onSearch: () => void
   onToggleMute: () => void
+  onOpenGroupSettings?: () => void
   onBlock: () => Promise<void>
 }) {
   const t = useT()
@@ -127,6 +128,7 @@ export default function ChatProfileModal({ chat, messages, onClose, onSearch, on
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             <button type="button" onClick={onSearch} className="flex items-center gap-2 rounded-xl border border-black/5 bg-white/45 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-white/70 dark:border-white/5 dark:bg-white/5 dark:text-gray-200"><Search size={15} />{t('chat.profile.search')}</button>
             <button type="button" onClick={onToggleMute} className="flex items-center gap-2 rounded-xl border border-black/5 bg-white/45 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-white/70 dark:border-white/5 dark:bg-white/5 dark:text-gray-200">{chat.muted ? <Bell size={15} /> : <BellOff size={15} />}{t(chat.muted ? 'chat.profile.notificationsOff' : 'chat.profile.notificationsOn')}</button>
+            {chat.isGroup && onOpenGroupSettings && <button type="button" onClick={onOpenGroupSettings} className="flex items-center gap-2 rounded-xl border border-brand/15 bg-brand/5 px-3 py-2 text-xs font-medium text-brand"><Users size={15} />{t('chat.groupSettings')}</button>}
             {!chat.isGroup && chat.peerId && <button type="button" disabled={blockBusy || chat.blockedByMe} onClick={() => { setBlockBusy(true); void onBlock().finally(() => setBlockBusy(false)) }} className="flex items-center gap-2 rounded-xl border border-red-500/15 bg-red-500/5 px-3 py-2 text-xs font-medium text-red-500 disabled:opacity-50"><ShieldBan size={15} />{t('chat.profile.block')}</button>}
           </div>
         </div>
