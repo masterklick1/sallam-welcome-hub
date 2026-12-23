@@ -367,6 +367,12 @@ export function removeSallamGroupMember(groupId: string, userId: string): Promis
 export function changeSallamGroupMemberRole(groupId: string, userId: string, role: 'ADMIN' | 'MEMBER'): Promise<{ conversationId: string; userId: string; role: 'ADMIN' | 'MEMBER' }> {
   return request(`/api/v1/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}`, { role }, requireAccessToken(), 'PATCH');
 }
+export function transferSallamGroupOwnership(groupId: string, userId: string): Promise<{ conversationId: string; ownerUserId: string }> {
+  return request(`/api/v1/groups/${encodeURIComponent(groupId)}/owner`, { userId }, requireAccessToken(), 'PATCH');
+}
+export function deleteSallamGroup(groupId: string): Promise<{ conversationId: string; deleted: boolean }> {
+  return request(`/api/v1/groups/${encodeURIComponent(groupId)}`, {}, requireAccessToken(), 'DELETE');
+}
 export function regenerateSallamGroupInvite(groupId: string): Promise<{ inviteCode: string; inviteLink: string }> {
   return request(`/api/v1/groups/${encodeURIComponent(groupId)}/invite/regenerate`, {}, requireAccessToken());
 }
