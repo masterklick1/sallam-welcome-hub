@@ -150,12 +150,12 @@ function MarkdownText({
 // в”Ђв”Ђв”Ђ Message Bubble в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
 function extractGroupInvite(text: string): { code: string; url: string } | null {
-  const match = text.match(/https?:\\/\\/[^\\s<>"']+\\/invite\\/([A-Za-z0-9_-]{16,64})/i)
+  const match = text.match(/https?:\/\/[^\s<>"']+\/invite\/([A-Za-z0-9_-]{16,64})/i)
   if (!match) return null
   try {
     const url = new URL(match[0].replace(/[),.!?;]+$/, ''))
     if (!['sallam-go.lovable.app', 'sallam.lovable.app'].includes(url.hostname.toLowerCase())) return null
-    const code = url.pathname.match(/^\\/invite\\/([A-Za-z0-9_-]{16,64})\\/?$/)?.[1]
+    const code = url.pathname.match(/^\/invite\/([A-Za-z0-9_-]{16,64})\/?$/)?.[1]
     return code ? { code, url: url.toString() } : null
   } catch { return null }
 }
