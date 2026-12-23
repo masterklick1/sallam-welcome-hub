@@ -86,6 +86,7 @@ export function mapSallamMessageToMessage(message: SallamMessage, currentUserId:
     chatId: message.conversationId,
     senderId: isOwnMessage ? 'usr_me' : message.senderId,
     senderName: isOwnMessage ? t('common.you') : (message.sender?.displayName || message.sender?.username || t('common.user')),
+    kind: message.kind,
     text: message.deletedAt ? t('msg.deleted') : (message.encryptionVersion ? t('msg.encrypted') : (message.text?.trim() || (message.attachments?.length ? '' : (message.kind === 'TEXT' ? '' : messageKindLabel(message.kind))))),
     isEncrypted: message.encryptionVersion != null,
     isForwarded: message.isForwarded === true,
