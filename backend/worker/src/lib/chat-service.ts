@@ -451,9 +451,12 @@ export class ChatService {
   async changeGroupMemberRole(conversationId: string, targetUserId: string, roleValue: unknown) {
     await this.requireGroupAdmin(conversationId, true);
     if (roleValue !== "ADMIN" && roleValue !== "MEMBER") throw new ApiError(422, "VALIDATION_FAILED", "Role must be ADMIN or MEMBER.");
-    const target = await this.db.conversationMember.findFirst({ where: { conversationId, userId: targetUserId, leftAt: null }, select: { id: true, role: true } });
+    const target = await this.db.conversationMember.findFirst({ where: { conversationId, userId: targetUserId, leftAt: null }, select: { id: true, role: true, user: { select: { displayName: true } } } });
     if (!target || target.role === "OWNER") throw new ApiError(404, "NOT_FOUND", "Group member not found.");
     await this.db.conversationMember.update({ where: { id: target.id }, data: { role: roleValue } });
+    const actor = await this.db.user.findUnique({ where: { id: this.userId }, select: { displayName: true } });
+    const roleLabel = roleValue === "ADMIN" ? "администратором" : "участником";
+    await this.createGroupSystemMessage(conversationId, `${actor?.displayName || "Владелец"} изменил(а) роль пользователя ${target.user.displayName}: теперь он(а) ${roleLabel}`);
     const memberIds = (await this.db.conversationMember.findMany({ where: { conversationId, leftAt: null }, select: { userId: true } })).map((item) => item.userId);
     return { conversationId, memberIds, userId: targetUserId, role: roleValue };
   }
