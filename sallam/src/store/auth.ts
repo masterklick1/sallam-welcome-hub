@@ -183,11 +183,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           authenticated(session.userId, null)
           void get().loadProfile()
         }
-        if (useChatStore.getState().chats.length === 0) {
-          void useChatStore.getState().initFromSallam().catch((err) => {
-            console.warn('Auto-login chat initialization failed:', err)
-          })
-        }
+        // Always refresh the authenticated inbox after restoring a session.
+        // Cached chats may contain expired blob: avatar URLs after a hard reload;
+        // initFromSallam rehydrates persistent group avatars from private R2.
+        void useChatStore.getState().initFromSallam().catch((err) => {
+          console.warn('Auto-login chat initialization failed:', err)
+        })
       } catch (error) {
         // Only a definitive server rejection invalidates a saved login.
         // Network errors and 5xx responses must never sign the user out.
