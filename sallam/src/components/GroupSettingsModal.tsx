@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Copy, Link2, Plus, RefreshCcw, Users, X } from 'lucide-react'
 import { useChatStore } from '@/store/chatStore'
 import { useT } from '@/lib/i18n'
+import { readSallamSession } from '@/lib/sallam-api'
 
 const PRESET_ICONS = ['👥', '💼', '🚀', '❤️', '🎯', '🔥', '📌', '🕊️']
 
@@ -16,6 +17,7 @@ export default function GroupSettingsModal() {
     updateGroupProfile,
     addGroupMember,
     removeGroupMember,
+    changeGroupMemberRole,
     regenerateGroupInviteLink,
   } = useChatStore()
 
@@ -24,6 +26,8 @@ export default function GroupSettingsModal() {
   const [groupName, setGroupName] = useState('')
   const [groupDescription, setGroupDescription] = useState('')
   const [memberSearch, setMemberSearch] = useState('')
+  const currentUserId = readSallamSession()?.userId
+  const myRole = activeGroupSettingsId ? groupSettings[activeGroupSettingsId]?.members.find((member) => member.id === currentUserId)?.role : undefined
 
   const group = useMemo(
     () => chats.find((chat) => chat.id === activeGroupSettingsId),
@@ -177,16 +181,34 @@ export default function GroupSettingsModal() {
                   key={member.id}
                   className="px-3 py-2 rounded-lg bg-gray-50 dark:bg-surface-variant-dark text-sm text-gray-800 dark:text-gray-100 flex items-center justify-between gap-3"
                 >
-                  <span>{member.name}</span>
-                  {member.id !== 'usr_me' && (
-                    <button
-                      onClick={() => removeGroupMember(group.id, member.id)}
-                      className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-red-100 dark:hover:bg-red-900/30 text-red-600 dark:text-red-300"
-                      title={t('group.removeMember')}
-                    >
-                      <X size={14} />
-                    </button>
-                  )}
+                  <div className="min-w-0">
+                    <span className="block truncate">{member.name}</span>
+                    <span className="text-[11px] text-gray-500 dark:text-gray-400">
+                      {member.role === 'OWNER' ? 'Владелец' : member.role === 'ADMIN' ? 'Администратор' : 'Участник'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {myRole === 'OWNER' && member.id !== currentUserId && member.role !== 'OWNER' && (
+                      <select
+                        value={member.role || 'MEMBER'}
+                        onChange={(event) => { void changeGroupMemberRole(group.id, member.id, event.target.value as 'ADMIN' | 'MEMBER').catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось изменить роль.')) }}
+                        className="h-8 rounded-lg px-2 text-xs bg-white dark:bg-surface-dark border border-gray-200 dark:border-gray-700"
+                        aria-label="Роль участника"
+                      >
+                        <option value="MEMBER">Участник</option>
+                        <option value="ADMIN">Администратор</option>
+                      </select>
+                    )}
+                    {member.id !== currentUserId && (
+                      <button
+                        onClick={() => { void removeGroupMember(group.id, member.id).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось удалить участника.')) }}
+                        className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-red-100 dark:hover:bg-red-900/30 text-red-600 dark:text-red-300"
+                        title={t('group.removeMember')}
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -219,7 +241,7 @@ export default function GroupSettingsModal() {
                     {user.login && <div className="text-xs text-gray-500 dark:text-gray-400">@{user.login}</div>}
                   </div>
                   <button
-                    onClick={() => addGroupMember(group.id, user.id)}
+                    onClick={() => { void addGroupMember(group.id, user.id).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось добавить участника.')) }}
                     className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-brand/15 text-brand"
                     title={t('group.addMember')}
                   >
@@ -250,7 +272,7 @@ export default function GroupSettingsModal() {
                 <Copy size={16} />
               </button>
               <button
-                onClick={() => regenerateGroupInviteLink(group.id)}
+                onClick={() => { void regenerateGroupInviteLink(group.id).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось обновить ссылку.')) }}
                 className="h-11 px-3 rounded-xl bg-gray-100 dark:bg-surface-variant-dark text-gray-700 dark:text-gray-200"
                 title={t('group.refreshLink')}
               >
@@ -259,6 +281,14 @@ export default function GroupSettingsModal() {
             </div>
             {copied && <p className="text-xs text-brand mt-1.5">{t('group.copied')}</p>}
           </div>
+          {myRole !== 'OWNER' && (
+            <button
+              onClick={() => { void removeGroupMember(group.id, currentUserId || '').catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось выйти из группы.')) }}
+              className="w-full h-10 rounded-xl bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-300 text-sm font-medium"
+            >
+              Выйти из группы
+            </button>
+          )}
         </div>
       </div>
     </div>
