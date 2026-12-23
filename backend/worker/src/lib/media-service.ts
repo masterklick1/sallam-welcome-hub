@@ -97,6 +97,43 @@ export class MediaService {
     return { uploadId, fileName: originalName, mimeType: actualType, sizeBytes: raw.byteLength };
   }
 
+  async uploadUserAvatar(request: Request) {
+    const uploaded = await this.upload(request);
+    if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(uploaded.mimeType)) {
+      await this.bucket.delete(`staging/${this.userId}/${uploaded.uploadId}`);
+      throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Profile avatar must be a JPEG, PNG, WebP or GIF image.");
+    }
+    const user = await this.db.user.findFirst({ where: { id: this.userId, isActive: true }, select: { avatarKey: true } });
+    if (!user) throw new ApiError(404, "NOT_FOUND", "User profile not found.");
+    const stagingKey = `staging/${this.userId}/${uploaded.uploadId}`;
+    const avatarKey = `profile-avatars/${this.userId}/${uploaded.uploadId}`;
+    const staged = await this.bucket.get(stagingKey);
+    if (!staged) throw new ApiError(404, "NOT_FOUND", "Uploaded avatar was not found.");
+    await this.bucket.put(avatarKey, staged.body, {
+      httpMetadata: { contentType: uploaded.mimeType, cacheControl: "private, no-store" },
+      customMetadata: { ownerId: this.userId, fileName: uploaded.fileName },
+    });
+    await this.db.user.update({ where: { id: this.userId }, data: { avatarKey } });
+    await this.bucket.delete(stagingKey);
+    if (user.avatarKey?.startsWith(`profile-avatars/${this.userId}/`)) await this.bucket.delete(user.avatarKey);
+    return { avatarKey };
+  }
+
+  async downloadUserAvatar(): Promise<Response> {
+    const user = await this.db.user.findFirst({ where: { id: this.userId, isActive: true }, select: { avatarKey: true } });
+    if (!user?.avatarKey || !user.avatarKey.startsWith(`profile-avatars/${this.userId}/`)) {
+      throw new ApiError(404, "NOT_FOUND", "Profile avatar not found.");
+    }
+    const object = await this.bucket.get(user.avatarKey);
+    if (!object || object.customMetadata?.ownerId !== this.userId) throw new ApiError(404, "NOT_FOUND", "Profile avatar not found.");
+    return new Response(object.body, { status: 200, headers: {
+      "content-type": object.httpMetadata?.contentType || "application/octet-stream",
+      "content-length": String(object.size),
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+    } });
+  }
+
   async uploadGroupAvatar(conversationId: string, request: Request) {
     const member = await this.db.conversationMember.findFirst({
       where: { conversationId, userId: this.userId, leftAt: null, role: { in: ["OWNER", "ADMIN"] } },

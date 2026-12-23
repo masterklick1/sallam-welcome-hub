@@ -473,6 +473,22 @@ export function updateMySallamProfile(input: { displayName?: string; bio?: strin
   return request('/api/v1/users/me', input, requireAccessToken(), 'PATCH');
 }
 
+export async function uploadMySallamAvatar(file: File): Promise<{ avatarKey: string }> {
+  const response = await authenticatedBinaryRequest('/api/v1/users/me/avatar', {
+    method: 'POST',
+    headers: { 'content-type': file.type || 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name) },
+    body: file,
+  });
+  const payload = await response.json() as ApiEnvelope<{ avatarKey: string }>;
+  if (!payload.success || !payload.data) throw new Error(apiErrorText(payload.error?.code, response.status, payload.error?.message));
+  return payload.data;
+}
+
+export async function downloadMySallamAvatar(): Promise<Blob> {
+  const response = await authenticatedBinaryRequest('/api/v1/users/me/avatar', { method: 'GET' });
+  return response.blob();
+}
+
 export type SallamAudience = 'EVERYONE' | 'CONTACTS' | 'NOBODY';
 export type SallamPrivacy = { showOnlineTo: SallamAudience; messagesFrom: SallamAudience };
 export type SallamBlockedUser = Pick<SallamUser, 'id' | 'username' | 'displayName' | 'sallamGoNumber'> & { blockedAt: string };
