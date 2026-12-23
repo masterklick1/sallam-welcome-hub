@@ -84,6 +84,7 @@ export type SallamConversation = {
   disappearAfterSeconds?: number | null;
   encryptionMode?: 'PLAINTEXT' | 'E2EE';
   pinnedMessageId?: string | null;
+  pinnedMessage?: Pick<SallamMessage, 'id' | 'kind' | 'text' | 'deletedAt' | 'createdAt' | 'attachments'> | null;
   e2eeAcceptedByMe?: boolean;
   members: SallamUser[];
   lastMessage: Pick<SallamMessage, 'id' | 'senderId' | 'kind' | 'text' | 'encryptionVersion' | 'createdAt'> | null;
