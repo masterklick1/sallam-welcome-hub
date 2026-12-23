@@ -176,7 +176,8 @@ export default function MessageBubble({
   highlighted = false,
   highlightQuery = '',
 }: MessageBubbleProps) {
-  const { setFullscreenImage, emojiStyle } = useChatStore()
+  const { setFullscreenImage, emojiStyle, chats } = useChatStore()
+  const isGroupMessage = chats.some((chat) => chat.id === message.chatId && chat.isGroup)
   const t = useT()
   const language = useUserSettingsStore((state) => state.language) as TranslationLanguage
   const [translatedText, setTranslatedText] = useState<string | null>(null)
@@ -419,6 +420,12 @@ export default function MessageBubble({
               <path d="M10 0 Q10 20 0 20 Q5 20 10 10 Z" />
             </svg>
           </span>
+        )}
+
+        {isGroupMessage && !isOwn && message.kind !== 'SYSTEM' && message.senderName && (
+          <div className="mb-1 text-[11px] font-semibold tracking-wide text-brand">
+            {message.senderName}
+          </div>
         )}
 
         {message.isForwarded && (
