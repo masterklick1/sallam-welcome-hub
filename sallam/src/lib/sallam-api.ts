@@ -33,7 +33,7 @@ export type SallamMessage = {
   id: string;
   conversationId: string;
   senderId: string;
-  kind: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE' | 'FILE';
+  kind: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE' | 'FILE' | 'SYSTEM';
   text?: string | null;
   encryptionVersion?: number | null;
   isForwarded?: boolean;
@@ -77,6 +77,7 @@ export type SallamConversation = {
   id: string;
   type: 'DIRECT' | 'GROUP';
   title?: string | null;
+  description?: string | null;
   avatarKey?: string | null;
   createdAt: string;
   lastMessageAt?: string | null;
@@ -339,6 +340,38 @@ export function declineSallamConversationE2EE(conversationId: string): Promise<{
 
 export function createSallamDirectConversation(userId: string): Promise<{ id: string; created: boolean }> {
   return request('/api/v1/conversations', { userId }, requireAccessToken());
+}
+
+export type SallamGroupMember = SallamUser & { role: 'OWNER' | 'ADMIN' | 'MEMBER'; joinedAt: string };
+export type SallamGroupDetails = {
+  id: string; title: string; description: string | null; avatarKey: string | null;
+  inviteCode: string | null; inviteLink: string | null; createdAt: string;
+  members: SallamGroupMember[];
+};
+
+export function createSallamGroup(input: { title: string; memberIds: string[]; description?: string }): Promise<{ conversationId: string; inviteCode: string }> {
+  return request('/api/v1/groups', input, requireAccessToken());
+}
+export function getSallamGroupDetails(groupId: string): Promise<SallamGroupDetails> {
+  return get(`/api/v1/groups/${encodeURIComponent(groupId)}`, requireAccessToken());
+}
+export function updateSallamGroup(groupId: string, input: { title?: string; description?: string | null }): Promise<{ id: string; title: string; description: string | null; avatarKey: string | null }> {
+  return request(`/api/v1/groups/${encodeURIComponent(groupId)}`, input, requireAccessToken(), 'PATCH');
+}
+export function addSallamGroupMember(groupId: string, userId: string): Promise<{ conversationId: string; addedUserId: string }> {
+  return request(`/api/v1/groups/${encodeURIComponent(groupId)}/members`, { userId }, requireAccessToken());
+}
+export function removeSallamGroupMember(groupId: string, userId: string): Promise<{ conversationId: string; removedUserId: string; left: boolean }> {
+  return request(`/api/v1/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}`, {}, requireAccessToken(), 'DELETE');
+}
+export function changeSallamGroupMemberRole(groupId: string, userId: string, role: 'ADMIN' | 'MEMBER'): Promise<{ conversationId: string; userId: string; role: 'ADMIN' | 'MEMBER' }> {
+  return request(`/api/v1/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}`, { role }, requireAccessToken(), 'PATCH');
+}
+export function regenerateSallamGroupInvite(groupId: string): Promise<{ inviteCode: string; inviteLink: string }> {
+  return request(`/api/v1/groups/${encodeURIComponent(groupId)}/invite/regenerate`, {}, requireAccessToken());
+}
+export function joinSallamGroupByInvite(inviteCode: string): Promise<{ conversationId: string; joined: boolean }> {
+  return request(`/api/v1/groups/join/${encodeURIComponent(inviteCode)}`, {}, requireAccessToken());
 }
 
 export function listSallamMessages(conversationId: string, before?: string): Promise<SallamMessage[]> {
