@@ -352,6 +352,20 @@ export type SallamGroupDetails = {
 export function createSallamGroup(input: { title: string; memberIds: string[]; description?: string }): Promise<{ conversationId: string; inviteCode: string }> {
   return request('/api/v1/groups', input, requireAccessToken());
 }
+export async function uploadSallamGroupAvatar(groupId: string, file: File): Promise<{ conversationId: string; avatarKey: string }> {
+  const response = await authenticatedBinaryRequest(`/api/v1/groups/${encodeURIComponent(groupId)}/avatar`, {
+    method: 'POST',
+    headers: { 'content-type': file.type || 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name) },
+    body: file,
+  });
+  const payload = await response.json() as ApiEnvelope<{ conversationId: string; avatarKey: string }>;
+  if (!payload.success || !payload.data) throw new Error(apiErrorText(payload.error?.code, response.status, payload.error?.message));
+  return payload.data;
+}
+export async function downloadSallamGroupAvatar(groupId: string): Promise<Blob> {
+  const response = await authenticatedBinaryRequest(`/api/v1/groups/${encodeURIComponent(groupId)}/avatar`, { method: 'GET' });
+  return response.blob();
+}
 export function getSallamGroupDetails(groupId: string): Promise<SallamGroupDetails> {
   return get(`/api/v1/groups/${encodeURIComponent(groupId)}`, requireAccessToken());
 }
