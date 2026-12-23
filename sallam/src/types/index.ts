@@ -35,7 +35,7 @@ export interface Message {
   translatedTo?: string | null
   ts: Date
   read?: boolean
-  deliveryStatus?: 'SENT' | 'DELIVERED' | 'READ'
+  deliveryStatus?: 'SENDING' | 'SENT' | 'DELIVERED' | 'READ' | 'FAILED'
   edited?: boolean
   deleted?: boolean
   isEncrypted?: boolean
@@ -52,7 +52,7 @@ export interface Message {
   imageWidth?: number
   imageHeight?: number
   imageThumbnail?: string
-  attachments?: Array<{ id: string; fileName: string; mimeType: string; sizeBytes: number }>
+  attachments?: Array<{ id: string; fileName: string; mimeType: string; sizeBytes: number; localUrl?: string }>
   // Sticker
   stickerId?: string
   // Reactions
