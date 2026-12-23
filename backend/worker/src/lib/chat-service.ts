@@ -360,19 +360,33 @@ export class ChatService {
       select: {
         id: true, title: true, description: true, avatarKey: true, inviteCode: true, createdAt: true,
         members: { where: { leftAt: null }, select: { role: true, joinedAt: true, user: {
-          select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, devices: { select: { lastActiveAt: true } } },
+          select: {
+            id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, showOnlineTo: true,
+            devices: { select: { lastActiveAt: true } },
+            contacts: { where: { targetUserId: this.userId }, take: 1, select: { id: true } },
+            blocksMade: { where: { targetUserId: this.userId }, take: 1, select: { id: true } },
+            blocksReceived: { where: { actorId: this.userId }, take: 1, select: { id: true } },
+          },
         } } },
       },
     });
     if (!group) throw new ApiError(404, "NOT_FOUND", "Group not found.");
+    const viewerShowOnlineTo = toAudience(group.members.find((member) => member.user.id === this.userId)?.user.showOnlineTo);
     return {
       ...group,
       inviteLink: group.inviteCode ? `https://sallam-go.lovable.app/invite/${group.inviteCode}` : null,
       members: group.members.map(({ user, role, joinedAt }) => {
-        const activeDates = user.devices.map((device) => device.lastActiveAt?.getTime() ?? 0);
-        const lastActive = Math.max(0, ...activeDates);
-        const { devices: _devices, ...profile } = user;
-        return { ...profile, role, joinedAt, online: lastActive > Date.now() - 60000 };
+        const activeDates = user.devices.map((device) => device.lastActiveAt).filter((value): value is Date => value !== null);
+        const lastActive = activeDates.length ? Math.max(...activeDates.map((value) => value.getTime())) : 0;
+        const { devices: _devices, showOnlineTo, contacts, blocksMade, blocksReceived, ...profile } = user;
+        const blockedEitherWay = (blocksMade ?? []).length > 0 || (blocksReceived ?? []).length > 0;
+        const visible = user.id === this.userId || canSeeOnline({
+          viewerShowOnlineTo,
+          ownerShowOnlineTo: toAudience(showOnlineTo),
+          ownerHasViewerInContacts: (contacts ?? []).length > 0,
+          blockedEitherWay,
+        });
+        return { ...profile, role, joinedAt, online: visible && lastActive > Date.now() - 60000 };
       }),
     };
   }
