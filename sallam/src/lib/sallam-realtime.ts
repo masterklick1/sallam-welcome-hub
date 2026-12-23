@@ -331,6 +331,9 @@ async function connect(currentGeneration: number): Promise<void> {
           if (useChatStore.getState().activeChatId === frame.conversationId) {
             void useChatStore.getState().loadSallamMessages(frame.conversationId);
           }
+          if (useChatStore.getState().activeGroupSettingsId === frame.conversationId) {
+            void useChatStore.getState().openGroupSettingsModal(frame.conversationId);
+          }
         }
         return;
       }
