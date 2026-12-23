@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Copy, Link2, Plus, RefreshCcw, Users, X } from 'lucide-react'
+import { Copy, Link2, Plus, RefreshCcw, Users, X, ArrowLeftRight, Trash2 } from 'lucide-react'
 import { useChatStore } from '@/store/chatStore'
 import { useT } from '@/lib/i18n'
 import { readSallamSession } from '@/lib/sallam-api'
@@ -19,6 +19,8 @@ export default function GroupSettingsModal() {
     addGroupMember,
     removeGroupMember,
     changeGroupMemberRole,
+    transferGroupOwnership,
+    deleteGroup,
     regenerateGroupInviteLink,
   } = useChatStore()
 
@@ -27,6 +29,7 @@ export default function GroupSettingsModal() {
   const [groupName, setGroupName] = useState('')
   const [groupDescription, setGroupDescription] = useState('')
   const [memberSearch, setMemberSearch] = useState('')
+  const [transferUserId, setTransferUserId] = useState('')
   const currentUserId = readSallamSession()?.userId
   const myRole = activeGroupSettingsId ? groupSettings[activeGroupSettingsId]?.members.find((member) => member.id === currentUserId)?.role : undefined
 
@@ -282,6 +285,43 @@ export default function GroupSettingsModal() {
             </div>
             {copied && <p className="text-xs text-brand mt-1.5">{t('group.copied')}</p>}
           </div>
+          {myRole === 'OWNER' && (
+            <div className="space-y-2 border-t border-gray-200/60 dark:border-gray-700/40 pt-4">
+              <p className="text-[13px] font-medium text-gray-600 dark:text-gray-300">Управление владельцем</p>
+              <div className="flex gap-2">
+                <select
+                  value={transferUserId}
+                  onChange={(event) => setTransferUserId(event.target.value)}
+                  className="min-w-0 flex-1 h-10 rounded-xl px-3 bg-gray-50 dark:bg-surface-variant-dark border border-gray-200 dark:border-gray-700 text-sm"
+                >
+                  <option value="">Выберите нового владельца</option>
+                  {settings.members.filter((member) => member.id !== currentUserId).map((member) => (
+                    <option key={member.id} value={member.id}>{member.name}</option>
+                  ))}
+                </select>
+                <button
+                  disabled={!transferUserId}
+                  onClick={() => {
+                    if (!transferUserId || !window.confirm('Передать права владельца этому участнику?')) return
+                    void transferGroupOwnership(group.id, transferUserId).then(() => setTransferUserId('')).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось передать права.'))
+                  }}
+                  className="h-10 px-3 rounded-xl bg-brand/10 text-brand text-sm font-medium disabled:opacity-40"
+                >
+                  <ArrowLeftRight size={15} />
+                </button>
+              </div>
+              <button
+                onClick={() => {
+                  if (!window.confirm('Удалить группу вместе с её историей? Это действие нельзя отменить.')) return
+                  void deleteGroup(group.id).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось удалить группу.'))
+                }}
+                className="w-full h-10 rounded-xl bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-300 text-sm font-medium flex items-center justify-center gap-2"
+              >
+                <Trash2 size={15} /> Удалить группу
+              </button>
+            </div>
+          )}
+
           {myRole !== 'OWNER' && (
             <button
               onClick={() => { void removeGroupMember(group.id, currentUserId || '').catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось выйти из группы.')) }}
