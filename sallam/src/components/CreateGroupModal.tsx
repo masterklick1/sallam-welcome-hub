@@ -8,6 +8,7 @@ export default function CreateGroupModal() {
   const {
     showCreateGroupModal,
     chats,
+    sallamConversationIds,
     closeCreateGroupModal,
     createGroup,
   } = useChatStore()
@@ -19,7 +20,7 @@ export default function CreateGroupModal() {
   const [error, setError] = useState<string | null>(null)
 
   const users = useMemo(() => {
-    const candidates = chats.filter((chat) => !chat.isGroup)
+    const candidates = chats.filter((chat) => !chat.isGroup && !!chat.peerId && sallamConversationIds.includes(chat.id))
     const query = memberSearch.trim().toLowerCase()
     if (!query) return candidates
     const phoneDigits = query.replace(/\D/g, '')
@@ -30,7 +31,7 @@ export default function CreateGroupModal() {
       const byPhone = phoneDigits.length > 0 && !!chat.phone && chat.phone.replace(/\D/g, '').includes(phoneDigits)
       return byText || byPhone
     })
-  }, [chats, memberSearch])
+  }, [chats, sallamConversationIds, memberSearch])
 
   if (!showCreateGroupModal) return null
 
@@ -126,8 +127,8 @@ export default function CreateGroupModal() {
                 >
                   <input
                     type="checkbox"
-                    checked={selectedMembers.includes(user.id)}
-                    onChange={() => toggleMember(user.id)}
+                    checked={selectedMembers.includes(user.peerId || user.id)}
+                    onChange={() => toggleMember(user.peerId || user.id)}
                     className="w-4 h-4 accent-brand"
                   />
                   <span className="text-sm text-gray-900 dark:text-gray-100">{user.name}</span>
