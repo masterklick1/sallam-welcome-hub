@@ -4,18 +4,30 @@ import { ApiError } from "./api-error";
 type Bucket = R2Bucket;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const ALLOWED_TYPES = new Set([
-  "image/jpeg", "image/png", "image/webp", "image/gif",
-  "application/pdf",
-  // Voice messages, as browsers record them.
-  "audio/webm", "audio/ogg", "audio/mp4",
+  "image/jpeg", "image/png", "image/webp", "image/gif", "image/svg+xml", "image/heic",
+  "application/pdf", "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-powerpoint", "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "text/plain", "text/csv", "application/rtf",
+  "application/zip", "application/x-zip-compressed", "application/x-rar-compressed",
+  "application/vnd.rar", "application/x-7z-compressed", "application/x-tar", "application/gzip",
+  "audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/aac", "audio/wav", "audio/flac",
+  "video/mp4", "video/webm", "video/quicktime",
+  "application/octet-stream",
 ]);
+const BLOCKED_EXTENSIONS = new Set([".exe", ".bat", ".cmd", ".sh", ".vbs", ".msi"]);
+
+function isAllowedType(type: string): boolean {
+  return ALLOWED_TYPES.has(type) || type.startsWith("audio/") || type.startsWith("video/");
+}
 
 function safeFileName(value: string): string {
   const name = value.normalize("NFKC").replace(/[\/\\\x00-\x1f\x7f]/g, "_").trim().slice(0, 180);
   return name || "file";
 }
 
-function detectMime(bytes: Uint8Array): string | null {
+function detectMime(bytes: Uint8Array, claimedType: string): string {
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
   if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
   if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP") return "image/webp";
@@ -23,8 +35,10 @@ function detectMime(bytes: Uint8Array): string | null {
   if (bytes.length >= 5 && String.fromCharCode(...bytes.slice(0, 5)) === "%PDF-") return "application/pdf";
   if (bytes.length >= 4 && bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) return "audio/webm";
   if (bytes.length >= 4 && String.fromCharCode(...bytes.slice(0, 4)) === "OggS") return "audio/ogg";
-  if (bytes.length >= 8 && String.fromCharCode(...bytes.slice(4, 8)) === "ftyp") return "audio/mp4";
-  return null;
+  if (bytes.length >= 8 && String.fromCharCode(...bytes.slice(4, 8)) === "ftyp") {
+    return claimedType === "video/mp4" || claimedType === "video/quicktime" ? claimedType : "audio/mp4";
+  }
+  return claimedType;
 }
 
 export class MediaService {
@@ -38,7 +52,7 @@ export class MediaService {
     const declaredLength = Number(request.headers.get("content-length") || 0);
     if (declaredLength > MAX_FILE_BYTES) throw new ApiError(413, "PAYLOAD_TOO_LARGE", "File exceeds the 20 MB limit.");
     const claimedType = (request.headers.get("content-type") || "").split(";")[0]!.trim().toLowerCase();
-    if (!ALLOWED_TYPES.has(claimedType)) throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "This file type is not supported.");
+    if (!isAllowedType(claimedType)) throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "This file type is not supported.");
     const reader = request.body?.getReader();
     if (!reader) throw new ApiError(422, "VALIDATION_FAILED", "File body is missing.");
     const chunks: Uint8Array[] = [];
@@ -60,12 +74,14 @@ export class MediaService {
       raw.set(chunk, offset);
       offset += chunk.byteLength;
     }
-    const actualType = detectMime(raw);
-    if (!actualType || actualType !== claimedType) throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "File content does not match its media type.");
+    const actualType = detectMime(raw, claimedType);
+    if (actualType !== claimedType) throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "File content does not match its media type.");
     const encodedName = request.headers.get("x-file-name") || "file";
     let decodedName = "file";
     try { decodedName = decodeURIComponent(encodedName); } catch { decodedName = "file"; }
     const originalName = safeFileName(decodedName);
+    const extension = originalName.includes(".") ? originalName.slice(originalName.lastIndexOf(".")).toLowerCase() : "";
+    if (BLOCKED_EXTENSIONS.has(extension)) throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Executable files are not allowed.");
     const uploadId = crypto.randomUUID();
     const storageKey = `staging/${this.userId}/${uploadId}`;
     await this.bucket.put(storageKey, raw, {
@@ -128,7 +144,7 @@ export class MediaService {
     const mimeType = staged.customMetadata?.mimeType || "";
     const fileName = safeFileName(staged.customMetadata?.fileName || "file");
     const sizeBytes = Number(staged.customMetadata?.sizeBytes || staged.size);
-    if (!ALLOWED_TYPES.has(mimeType) || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > MAX_FILE_BYTES) {
+    if (!isAllowedType(mimeType) || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > MAX_FILE_BYTES) {
       throw new ApiError(422, "VALIDATION_FAILED", "Uploaded file metadata is invalid.");
     }
     const stagedObject = await this.bucket.get(storageKey);
