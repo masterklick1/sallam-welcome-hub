@@ -79,10 +79,8 @@ export default function GroupSettingsModal() {
 
   const handleSaveProfile = () => {
     if (!group) return
-    void updateGroupProfile(group.id, {
-      name: groupName,
-      description: groupDescription,
-    })
+    void updateGroupProfile(group.id, { name: groupName, description: groupDescription })
+      .catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось сохранить профиль группы.'))
   }
 
   return (
@@ -132,6 +130,8 @@ export default function GroupSettingsModal() {
             </div>
             <input
               type="text"
+              maxLength={100}
+              disabled={myRole !== 'OWNER' && myRole !== 'ADMIN'}
               value={groupName}
               onChange={(event) => setGroupName(event.target.value)}
               placeholder={t('group.name')}
@@ -139,6 +139,8 @@ export default function GroupSettingsModal() {
             />
             <input
               type="text"
+              maxLength={500}
+              disabled={myRole !== 'OWNER' && myRole !== 'ADMIN'}
               value={groupDescription}
               onChange={(event) => setGroupDescription(event.target.value)}
               placeholder={t('group.description')}
@@ -146,6 +148,7 @@ export default function GroupSettingsModal() {
             />
             <button
               onClick={handleSaveProfile}
+              disabled={myRole !== 'OWNER' && myRole !== 'ADMIN'}
               className="h-10 px-4 rounded-xl bg-brand text-white text-sm font-medium"
             >
               {t('profile.save')}
@@ -196,6 +199,7 @@ export default function GroupSettingsModal() {
               </button>
             </div>
           </div>
+          )}
 
           <div>
             <div className="flex items-center gap-2 mb-2">
@@ -228,7 +232,7 @@ export default function GroupSettingsModal() {
                         <option value="ADMIN">Администратор</option>
                       </select>
                     )}
-                    {member.id !== currentUserId && (
+                    {member.id !== currentUserId && (myRole === 'OWNER' || (myRole === 'ADMIN' && member.role === 'MEMBER')) && (
                       <button
                         onClick={() => { void removeGroupMember(group.id, member.id).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось удалить участника.')) }}
                         className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-red-100 dark:hover:bg-red-900/30 text-red-600 dark:text-red-300"
@@ -243,6 +247,7 @@ export default function GroupSettingsModal() {
             </div>
           </div>
 
+          {(myRole === 'OWNER' || myRole === 'ADMIN') && (
           <div>
             <p className="text-[13px] font-medium text-gray-600 dark:text-gray-300 mb-2">
               {t('group.addMembers')}
@@ -301,6 +306,7 @@ export default function GroupSettingsModal() {
                 <Copy size={16} />
               </button>
               <button
+                disabled={myRole !== 'OWNER' && myRole !== 'ADMIN'}
                 onClick={() => { void regenerateGroupInviteLink(group.id).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось обновить ссылку.')) }}
                 className="h-11 px-3 rounded-xl bg-gray-100 dark:bg-surface-variant-dark text-gray-700 dark:text-gray-200"
                 title={t('group.refreshLink')}
