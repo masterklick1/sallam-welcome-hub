@@ -346,7 +346,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
         </button>
 
         <button
-          onClick={() => setSearchOpen((prev) => !prev)}
+          onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)}
           className="w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 hover:bg-white dark:hover:bg-surface-dark transition-all duration-200 tap-target shadow-sm"
           aria-label={t('common.search')}
         >
