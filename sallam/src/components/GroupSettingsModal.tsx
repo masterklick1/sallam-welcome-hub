@@ -5,8 +5,6 @@ import { useT } from '@/lib/i18n'
 import { readSallamSession, searchSallamUsers } from '@/lib/sallam-api'
 import type { SallamUser } from '@/lib/sallam-api'
 
-const PRESET_ICONS = ['👥', '💼', '🚀', '❤️', '🎯', '🔥', '📌', '🕊️']
-
 export default function GroupSettingsModal() {
   const {
     chats,
