@@ -3,7 +3,7 @@ import {
   type RawQuery, type RealtimeSender,
 } from "./realtime-store";
 import { isTranslationLanguage, translateText, type TranslationAI } from "./translation";
-import type { E2EEEarlyDeliveryHooks, E2EEPreparedEnvelope } from "./e2ee-relay-service";
+import type { E2EECachedAccessSnapshot, E2EEEarlyDeliveryHooks, E2EEPreparedEnvelope } from "./e2ee-relay-service";
 
 type GatewayEnv = {
   DATABASE_URL?: string;
@@ -41,14 +41,14 @@ type ClientCommand =
 export type GatewayDatabase = {
   query: RawQuery;
   loadMessage?: (userId: string, sessionId: string, messageId: string, conversationId: string) => Promise<Record<string, unknown> | null>;
-  sendE2EEEnvelopes?: (userId: string, sessionId: string, value: unknown, hooks: E2EEEarlyDeliveryHooks) => ReturnType<import("./e2ee-relay-service").E2EERelayService["sendEnvelopesRelayFirst"]>;
+  sendE2EEEnvelopes?: (userId: string, sessionId: string, value: unknown, hooks: E2EEEarlyDeliveryHooks, cachedAccess?: E2EECachedAccessSnapshot | null) => ReturnType<import("./e2ee-relay-service").E2EERelayService["sendEnvelopesRelayFirst"]>;
 };
 export type GatewayDatabaseFactory = (env: GatewayEnv) => Promise<GatewayDatabase>;
 
 // A sender/recipient snapshot confirmed by the database for this session and
 // conversation. While it is fresh, messages are relayed before they are stored;
 // the stored write re-validates everything and retracts the message on failure.
-type AccessSnapshot = { sender: RealtimeSender; recipientIds: string[]; at: number; disappearAfterSeconds?: number | null };
+type AccessSnapshot = { sender?: RealtimeSender; recipientIds: string[]; at: number; disappearAfterSeconds?: number | null; e2ee?: E2EECachedAccessSnapshot };
 // Who may see this account online. Pushed here by the API whenever it changes,
 // so answering "is this person online?" never needs the database.
 type StoredPrivacy = { showOnlineTo: "EVERYONE" | "CONTACTS" | "NOBODY"; blockedIds: string[] };
@@ -75,7 +75,7 @@ const defaultDatabaseFactory: GatewayDatabaseFactory = async (env) => {
       (new ChatService(prisma, userId, sessionId) as unknown as {
         loadFullMessage(id: string, conversationId: string): Promise<Record<string, unknown> | null>;
       }).loadFullMessage(messageId, conversationId),
-    sendE2EEEnvelopes: (userId, sessionId, value, hooks) => e2ee.sendEnvelopesRelayFirst(userId, sessionId, value, hooks),
+    sendE2EEEnvelopes: (userId, sessionId, value, hooks, cachedAccess) => e2ee.sendEnvelopesRelayFirst(userId, sessionId, value, hooks, cachedAccess),
   };
 };
 
@@ -302,6 +302,7 @@ export class SallamUserGateway {
     if (!database.sendE2EEEnvelopes) throw new Error("E2EE realtime transport is unavailable.");
     const accessKey = this.accessKey(identity.sessionId, command.conversationId);
     const startedAt = performance.now();
+    const priorSnapshot = await this.readAccess(accessKey);
     const result = await database.sendE2EEEnvelopes(identity.userId, identity.sessionId, command, {
       deliver: async (envelopes: E2EEPreparedEnvelope[]) => {
         await Promise.all(envelopes.map(async (envelope) => {
@@ -336,7 +337,17 @@ export class SallamUserGateway {
           if (snapshot?.recipientIds.length) await this.relay(snapshot.recipientIds, event);
         }).catch((error) => console.error("[SALLAM_E2EE] realtime background persistence failed", String(error))));
       },
-    });
+    }, priorSnapshot?.e2ee ?? null);
+    if (result.accessSnapshot) {
+      await this.writeAccess(accessKey, {
+        ...(priorSnapshot?.sender ? { sender: priorSnapshot.sender } : {}),
+        recipientIds: [...new Set(result.envelopes.map((item) => item.recipientUserId).filter((id) => id !== identity.userId))],
+        at: Date.now(),
+        disappearAfterSeconds: result.accessSnapshot.disappearAfterSeconds,
+        e2ee: result.accessSnapshot,
+      });
+    }
+    timing.path = priorSnapshot?.e2ee ? "e2ee_access_cache" : "e2ee_access_preflight";
     timing.preflightAndRelayMs = ms(startedAt);
     this.send(socket, {
       type: "command_ack", requestId: command.requestId,
@@ -406,7 +417,8 @@ export class SallamUserGateway {
 
     const accessKey = this.accessKey(identity.sessionId, conversationId);
     // Replies need the quoted message from the database, so they are stored first.
-    const snapshot = replyToId ? null : await this.readAccess(accessKey);
+    const cachedSnapshot = replyToId ? null : await this.readAccess(accessKey);
+    const snapshot = cachedSnapshot?.sender ? cachedSnapshot : null;
     let relayed: string[] | null = null;
     if (snapshot) {
       timing.path = "relay_first";
