@@ -189,13 +189,24 @@ export default function GroupSettingsModal() {
                   onChange={(event) => {
                     const file = event.target.files?.[0]
                     if (!file) return
+                    if (file.size > 5 * 1024 * 1024) {
+                      window.alert('Фото группы должно быть не больше 5 МБ.')
+                      event.target.value = ''
+                      return
+                    }
                     setAvatarBusy(true)
-                    void uploadGroupAvatar(group.id, file).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось загрузить фото группы.')).finally(() => setAvatarBusy(false))
+                    void uploadGroupAvatar(group.id, file)
+                      .then(() => window.alert('Фото группы сохранено. Оно будет видно всем участникам.'))
+                      .catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось загрузить фото группы.'))
+                      .finally(() => setAvatarBusy(false))
                     event.target.value = ''
                   }}
                 />
               </label>
             </div>
+            <p className="text-xs leading-5 text-gray-500 dark:text-gray-400">
+              JPEG, PNG или WebP. Рекомендуемый размер — квадрат 512 × 512 пикселей, до 5 МБ. Если фото прямоугольное, оно будет аккуратно обрезано по центру.
+            </p>
             <input
               type="text"
               maxLength={100}
