@@ -39,6 +39,7 @@ export interface Message {
   edited?: boolean
   deleted?: boolean
   isEncrypted?: boolean
+  isForwarded?: boolean
   expiresAt?: Date | null
   // Reply
   replyTo?: {
@@ -90,6 +91,8 @@ export interface Chat {
   presenceHidden?: boolean
   blockedByMe?: boolean
   encryptionMode?: 'PLAINTEXT' | 'E2EE'
+  pinnedMessageId?: string | null
+  pinnedMessage?: Message
   e2eeAcceptedByMe?: boolean
   e2eeConsentRequestedBy?: string
 }

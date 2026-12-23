@@ -138,6 +138,7 @@ interface MessageBubbleProps {
   onSwipeReply?: () => void
   /** Tapping the message opens its menu instead of the reaction row. */
   menuOnTap?: boolean
+  highlighted?: boolean
 }
 
 export const QUICK_REACTIONS: ReactionType[] = ['❤️', '🔥', '😂', '👍', '😮', '😢']
@@ -150,6 +151,7 @@ export default function MessageBubble({
   onReactionSelect,
   onSwipeReply,
   menuOnTap = false,
+  highlighted = false,
 }: MessageBubbleProps) {
   const { setFullscreenImage, emojiStyle } = useChatStore()
   const t = useT()
@@ -330,8 +332,10 @@ export default function MessageBubble({
         </span>
       )}
       <div
+        id={`msg-${message.id}`}
         className={clsx(
-          'relative max-w-[78%] px-3.5 pt-2.5 pb-2',
+          'relative max-w-[78%] px-3.5 pt-2.5 pb-2 transition-all duration-500',
+          highlighted && 'ring-2 ring-brand/50 bg-brand/10 shadow-[0_0_0_5px_rgba(59,130,246,0.10)]',
           isOwn
             ? 'bg-gradient-to-br from-bubble-own to-[#e0e7ff] dark:from-bubble-own-dark dark:to-[#234365] rounded-bubble rounded-br-[6px]'
             : 'bg-white dark:bg-bubble-peer-dark rounded-bubble rounded-bl-[6px] shadow-bubble border border-gray-100/40 dark:border-gray-700/20',
@@ -382,6 +386,12 @@ export default function MessageBubble({
               <path d="M10 0 Q10 20 0 20 Q5 20 10 10 Z" />
             </svg>
           </span>
+        )}
+
+        {message.isForwarded && (
+          <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium italic text-gray-500 dark:text-gray-400 select-none">
+            <span className="not-italic text-[12px]">↪️</span><span>Переслано</span>
+          </div>
         )}
 
         {/* Reply */}

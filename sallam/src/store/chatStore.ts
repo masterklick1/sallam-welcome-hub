@@ -4,7 +4,7 @@ import type { Chat, Message, Reaction, StickerPack } from '@/types'
 import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createImageDrafty, uploadFile, getFileUrl } from '@/lib/tinode-client'
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
 import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
-import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, discardSallamUpload, acceptSallamConversationE2EE, disableSallamConversationE2EE, declineSallamConversationE2EE } from '@/lib/sallam-api'
+import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, discardSallamUpload, downloadSallamAttachment, pinSallamConversationMessage, unpinSallamConversationMessage, acceptSallamConversationE2EE, disableSallamConversationE2EE, declineSallamConversationE2EE } from '@/lib/sallam-api'
 import type { SallamMessage, SallamE2EEAcceptance, TranslationLanguage } from '@/lib/sallam-api'
 import { mapSallamConversationToChat, mapSallamMessageToMessage, mapSallamReactions } from '@/lib/sallam-chat-adapter'
 import { markSallamConversationReadRealtime, sendSallamE2EEEnvelopesRealtime, sendSallamMessageRealtime } from '@/lib/sallam-realtime'
@@ -480,6 +480,9 @@ interface ChatState {
 
   // Messaging
   sendMessage: (text: string, imageFile?: File, stickerId?: string, draftyContent?: unknown, onUploadProgress?: (progress: number) => void, localAttachment?: { blobUrl: string; fileName: string; mimeType: string; sizeBytes: number }) => Promise<void>
+  forwardMessage: (targetChatIds: string[], messageId: string) => Promise<void>
+  pinSallamMessage: (messageId: string) => Promise<void>
+  unpinSallamMessage: () => Promise<void>
   editMessage: (messageId: string, newText: string, draftyContent?: unknown) => Promise<void>
   deleteMessage: (messageId: string, hard?: boolean) => Promise<void>
   /** SALLAM chats: sets my reaction, or removes it when the same emoji is chosen again. */
@@ -1625,6 +1628,105 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
     })
     setChatPreviewCache(topicId, messageToPreview(mapped), mapped.ts)
+  },
+
+  forwardMessage: async (targetChatIds, messageId) => {
+    const { activeChatId } = get()
+    if (!activeChatId || !targetChatIds.length) return
+    const source = get().messages[activeChatId]?.find((message) => message.id === messageId)
+    if (!source || source.deleted || source.id.startsWith('pending:') || (source.expiresAt && source.expiresAt.getTime() <= Date.now())) throw new Error('Сообщение больше недоступно для пересылки.')
+    const targets = [...new Set(targetChatIds)].filter((id) => id !== activeChatId)
+    if (!targets.length) return
+    for (const targetId of targets) {
+      const target = get().chats.find((chat) => chat.id === targetId)
+      if (!target || !get().sallamConversationIds.includes(targetId)) throw new Error('Выбранный чат недоступен.')
+    }
+    const text = source.originalText || source.text || ''
+    for (const targetId of targets) {
+      const target = get().chats.find((chat) => chat.id === targetId)
+      if (target?.encryptionMode === 'E2EE') {
+        if (source.attachments?.length) throw new Error('Пересылка вложений в E2EE-чат пока не поддерживается.')
+        if (!text.trim()) throw new Error('У сообщения нет расшифрованного текста для пересылки.')
+        const client = await getSallamE2EEClient()
+        const clientEnvelopeId = crypto.randomUUID()
+        const prepared = await client.prepareEncryptedMessage(targetId, text, clientEnvelopeId)
+        if (!prepared.envelopes.length) throw new Error('Нет активных устройств E2EE для выбранного чата.')
+        let encrypted: Awaited<ReturnType<typeof client.submitPreparedMessage>>
+        try {
+          encrypted = await sendSallamE2EEEnvelopesRealtime({
+            conversationId: targetId,
+            clientEnvelopeId: prepared.clientEnvelopeId,
+            protocolVersion: 1,
+            envelopes: prepared.envelopes,
+            isForwarded: true,
+          })
+        } catch (realtimeError) {
+          try {
+            encrypted = await client.submitPreparedMessage(targetId, prepared, true)
+          } catch (httpError) {
+            throw httpError || realtimeError
+          }
+        }
+        const session = readSallamSession()
+        void cacheSallamE2EEMessage(session?.userId || '', targetId, encrypted.messageId, text).catch((error) => {
+          console.warn('Forwarded E2EE message was sent but local cache failed:', error)
+        })
+        const forwardedMessage: Message = {
+          id: encrypted.messageId,
+          chatId: targetId,
+          senderId: CURRENT_USER_ID,
+          senderName: t('common.you'),
+          text,
+          isEncrypted: true,
+          isForwarded: true,
+          ts: new Date(),
+          read: false,
+          deliveryStatus: 'SENT',
+        }
+        set((state) => ({
+          messages: { ...state.messages, [targetId]: [...(state.messages[targetId] || []).filter((item) => item.id !== encrypted.messageId), forwardedMessage] },
+          chats: state.chats.map((chat) => chat.id === targetId ? { ...chat, lastMessage: '↪️ Переслано', lastMessageTs: forwardedMessage.ts } : chat),
+        }))
+        continue
+      }
+      if (source.attachments?.length) {
+        for (let index = 0; index < source.attachments.length; index++) {
+          const item = source.attachments[index]
+          const blob = await downloadSallamAttachment(item.id)
+          const file = new File([blob], item.fileName || 'attachment', { type: item.mimeType || blob.type || 'application/octet-stream' })
+          const staged = await uploadSallamFile(file)
+          try {
+            await sendSallamMessage({
+              conversationId: targetId,
+              text: index === 0 ? text : '',
+              kind: item.mimeType?.startsWith('image/') ? 'IMAGE' : item.mimeType?.startsWith('video/') ? 'VIDEO' : item.mimeType?.startsWith('audio/') ? 'VOICE' : 'FILE',
+              uploadId: staged.uploadId,
+              isForwarded: true,
+            })
+          } catch (error) {
+            await discardSallamUpload(staged.uploadId).catch(() => {})
+            throw error
+          }
+        }
+      } else {
+        await sendSallamMessage({ conversationId: targetId, text, kind: 'TEXT', isForwarded: true })
+      }
+      void get().loadSallamMessages(targetId)
+    }
+  },
+
+  pinSallamMessage: async (messageId) => {
+    const conversationId = get().activeChatId
+    if (!conversationId) return
+    const result = await pinSallamConversationMessage(conversationId, messageId)
+    set((state) => ({ chats: state.chats.map((chat) => chat.id === conversationId ? { ...chat, pinnedMessageId: result.pinnedMessageId } : chat) }))
+  },
+
+  unpinSallamMessage: async () => {
+    const conversationId = get().activeChatId
+    if (!conversationId) return
+    await unpinSallamConversationMessage(conversationId)
+    set((state) => ({ chats: state.chats.map((chat) => chat.id === conversationId ? { ...chat, pinnedMessageId: null } : chat) }))
   },
 
   sendMessage: async (text, imageFile, stickerId, draftyContent, onUploadProgress, localAttachment) => {

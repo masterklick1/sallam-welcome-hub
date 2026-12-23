@@ -204,6 +204,29 @@ export class ChatService {
     return { id: item.id, userId: item.target.id, username: item.target.username, sallamGoNumber: item.target.sallamGoNumber, displayName: item.alias || item.target.displayName, avatarKey: item.target.avatarKey, bio: item.target.bio, createdAt: item.createdAt };
   }
 
+  async pinMessage(conversationIdValue: unknown, messageIdValue: unknown) {
+    const conversationId = cleanString(conversationIdValue, 64);
+    const messageId = cleanString(messageIdValue, 64);
+    if (!conversationId || !messageId) throw new ApiError(422, "VALIDATION_FAILED", "Conversation and message IDs are required.");
+    const membership = await this.db.conversationMember.findFirst({ where: { conversationId, userId: this.userId, leftAt: null }, select: { id: true } });
+    if (!membership) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
+    const message = await this.db.message.findFirst({ where: { id: messageId, conversationId, deletedAt: null, ...notExpired(new Date()) }, select: { id: true } });
+    if (!message) throw new ApiError(404, "NOT_FOUND", "Message not found.");
+    await this.db.conversation.update({ where: { id: conversationId }, data: { pinnedMessageId: messageId } });
+    const memberIds = (await this.db.conversationMember.findMany({ where: { conversationId, leftAt: null }, select: { userId: true } })).map((item) => item.userId);
+    return { conversationId, pinnedMessageId: messageId, memberIds };
+  }
+
+  async unpinMessage(conversationIdValue: unknown) {
+    const conversationId = cleanString(conversationIdValue, 64);
+    if (!conversationId) throw new ApiError(422, "VALIDATION_FAILED", "Conversation ID is required.");
+    const membership = await this.db.conversationMember.findFirst({ where: { conversationId, userId: this.userId, leftAt: null }, select: { id: true } });
+    if (!membership) throw new ApiError(404, "NOT_FOUND", "Conversation not found.");
+    await this.db.conversation.update({ where: { id: conversationId }, data: { pinnedMessageId: null } });
+    const memberIds = (await this.db.conversationMember.findMany({ where: { conversationId, leftAt: null }, select: { userId: true } })).map((item) => item.userId);
+    return { conversationId, pinnedMessageId: null, memberIds };
+  }
+
   async listConversations() {
     const now = new Date();
     const rows = await this.db.conversationMember.findMany({
@@ -214,7 +237,8 @@ export class ChatService {
         e2eeAcceptedAt: true,
         conversation: {
           select: {
-            id: true, type: true, title: true, avatarKey: true, createdAt: true, lastMessageAt: true, disappearAfterSeconds: true, encryptionMode: true,
+            id: true, type: true, title: true, avatarKey: true, createdAt: true, lastMessageAt: true, disappearAfterSeconds: true, encryptionMode: true, pinnedMessageId: true,
+            pinnedMessage: { select: { id: true, kind: true, text: true, deletedAt: true, createdAt: true, attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true } } } },
             members: { where: { leftAt: null }, select: { user: { select: {
               id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, showOnlineTo: true,
               devices: { select: { lastActiveAt: true } },
@@ -236,6 +260,10 @@ export class ChatService {
       .find((member) => member.user.id === this.userId)?.user.showOnlineTo);
     return rows.map(({ conversation, e2eeAcceptedAt }) => ({
       ...conversation,
+      pinnedMessage: conversation.pinnedMessage ? {
+        ...conversation.pinnedMessage,
+        attachments: conversation.pinnedMessage.attachments.map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
+      } : null,
       e2eeAcceptedByMe: e2eeAcceptedAt !== null,
       members: conversation.members.map((m) => {
         const devices = m.user.devices ?? [];
@@ -465,6 +493,7 @@ export class ChatService {
     const clientMessageId = cleanString(value.clientMessageId, 128);
     const text = typeof value.text === "string" ? value.text.trim() : "";
     const replyToId = cleanString(value.replyToId, 64);
+    const isForwarded = value.isForwarded === true;
     if (text.length > 4000) throw new ApiError(422, "VALIDATION_FAILED", "Message text must not exceed 4000 characters.");
     if (!conversationId || !clientMessageId || (!text && !["IMAGE", "VIDEO", "FILE", "VOICE", "AUDIO"].includes(String(value.kind)))) {
       throw new ApiError(422, "VALIDATION_FAILED", "Message details are invalid.");
@@ -565,6 +594,7 @@ export class ChatService {
           senderId: this.userId,
           clientMessageId,
           kind,
+          isForwarded,
           ...(text ? { text } : {}),
           ...(typeof value.originalText === "string" ? { originalText: value.originalText } : {}),
           ...(typeof value.translatedFrom === "string" ? { translatedFrom: value.translatedFrom } : {}),
@@ -586,7 +616,7 @@ export class ChatService {
                 data: createData,
                 select: {
                   id: true, conversationId: true, senderId: true, clientMessageId: true, replyToId: true,
-                  kind: true, text: true, originalText: true, translatedFrom: true, translatedTo: true, ciphertext: true, encryptionVersion: true, editedAt: true,
+                  kind: true, text: true, originalText: true, translatedFrom: true, translatedTo: true, ciphertext: true, encryptionVersion: true, isForwarded: true, editedAt: true,
                   deletedAt: true, expiresAt: true, createdAt: true, updatedAt: true,
                 },
               })),

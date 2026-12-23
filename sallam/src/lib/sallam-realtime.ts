@@ -17,7 +17,7 @@ type RealtimeFrame =
   | { event: 'message_failed'; conversationId: string; messageId: string }
   | { event: 'typing'; conversationId: string; userId: string; typing: boolean }
   | { event: 'presence'; userId: string; online: boolean; lastSeenAt: string | null; presenceHidden?: boolean }
-  | { event: 'conversation_updated'; conversationId: string; encryptionMode?: 'PLAINTEXT' | 'E2EE'; disappearAfterSeconds?: number | null }
+  | { event: 'conversation_updated'; conversationId: string; encryptionMode?: 'PLAINTEXT' | 'E2EE'; disappearAfterSeconds?: number | null; pinnedMessageId?: string | null }
   | { event: 'e2ee_consent_requested'; conversationId: string; requesterUserId: string }
   | { event: 'e2ee_consent_declined'; conversationId: string; userId: string }
   | { event: 'e2ee_envelope'; id: string; messageId: string; conversationId: string; senderUserId: string; senderDeviceId: string; senderProtocolDeviceId: number; protocolVersion: 1; ciphertext: string; createdAt: string; targetDeviceId?: string }
@@ -114,6 +114,7 @@ export function sendSallamE2EEEnvelopesRealtime(input: {
   clientEnvelopeId: string;
   protocolVersion: 1;
   envelopes: Array<{ recipientDeviceId: string; ciphertext: string }>;
+  isForwarded?: boolean;
 }): Promise<{ messageId: string; accepted: number; envelopeIds: string[] }> {
   return sendRealtimeCommand({ type: "send_e2ee_envelopes", ...input })
 }
@@ -294,12 +295,13 @@ async function connect(currentGeneration: number): Promise<void> {
         return
       }
       if (frame.event === 'conversation_updated') {
-        if (typeof frame.conversationId === 'string' && (frame.encryptionMode === 'E2EE' || frame.encryptionMode === 'PLAINTEXT')) {
+        if (typeof frame.conversationId === 'string' && (frame.encryptionMode === 'E2EE' || frame.encryptionMode === 'PLAINTEXT' || frame.pinnedMessageId !== undefined)) {
           useChatStore.setState((current) => ({
             chats: current.chats.map((chat) => chat.id === frame.conversationId
               ? {
                   ...chat,
-                  encryptionMode: frame.encryptionMode,
+                  ...(frame.encryptionMode ? { encryptionMode: frame.encryptionMode } : {}),
+                  ...(frame.pinnedMessageId !== undefined ? { pinnedMessageId: frame.pinnedMessageId } : {}),
                   ...(frame.encryptionMode === 'PLAINTEXT'
                     ? { e2eeAcceptedByMe: false, e2eeConsentRequestedBy: undefined }
                     : {}),

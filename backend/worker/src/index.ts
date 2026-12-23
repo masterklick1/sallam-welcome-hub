@@ -172,7 +172,7 @@ async function handleAuth(request: Request, env: Env, ctx?: ExecutionContext): P
 }
 type RealtimePayload =
   | { event: "message_created" | "message_updated"; conversationId: string; message: unknown }
-  | { event: "conversation_updated"; conversationId: string; disappearAfterSeconds: number | null }
+  | { event: "conversation_updated"; conversationId: string; disappearAfterSeconds?: number | null; encryptionMode?: "PLAINTEXT" | "E2EE"; pinnedMessageId?: string | null }
   | { event: "receipts_updated"; conversationId: string; userId: string; readAt: string; receiptUpdates: Array<{ messageId: string; senderId: string; receipts: Array<{ userId: string; status: string; deliveredAt: Date | string | null; readAt: Date | string | null }> }> };
 type MessageReceiptView = { userId: string; status: string; deliveredAt: Date | string | null; readAt: Date | string | null };
 
@@ -336,6 +336,20 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       const { memberIds, ...result } = await privacy.setDisappearing(path.split("/").pop()!, await readJsonBody(request));
       data = result;
       realtimePayload = { event: "conversation_updated", ...result };
+      realtimeRecipients = memberIds;
+    } else if (/^\/api\/v1\/conversations\/[0-9a-f-]{36}\/pin$/i.test(path) && request.method === "POST") {
+      const conversationId = path.split("/")[4]!;
+      const input = await readJsonBody(request);
+      const result = await service.pinMessage(conversationId, (input as Record<string, unknown>)?.messageId);
+      const { memberIds, ...pinData } = result;
+      data = pinData;
+      realtimePayload = { event: "conversation_updated", ...pinData };
+      realtimeRecipients = memberIds;
+    } else if (/^\/api\/v1\/conversations\/[0-9a-f-]{36}\/pin$/i.test(path) && request.method === "DELETE") {
+      const conversationId = path.split("/")[4]!;
+      const { memberIds, ...pinData } = await service.unpinMessage(conversationId);
+      data = pinData;
+      realtimePayload = { event: "conversation_updated", ...pinData };
       realtimeRecipients = memberIds;
     } else if (path === "/api/v1/conversations" && request.method === "GET") {
       data = await service.listConversations();
@@ -819,7 +833,7 @@ export default {
         url.pathname === "/api/v1/privacy" ||
         url.pathname === "/api/v1/blocks" ||
         /^\/api\/v1\/blocks\/[0-9a-f-]{36}$/i.test(url.pathname) ||
-        /^\/api\/v1\/conversations\/[0-9a-f-]{36}$/i.test(url.pathname) ||
+        /^\/api\/v1\/conversations\/[0-9a-f-]{36}(?:\/pin)?$/i.test(url.pathname) ||
         url.pathname === "/api/v1/conversations" ||
         url.pathname === "/api/v1/messages" ||
         url.pathname === "/api/v1/translate" ||

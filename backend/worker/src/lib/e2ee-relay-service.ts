@@ -484,7 +484,7 @@ export class E2EERelayService {
    * before persistence is scheduled in the Worker background context.
    */
   async sendEnvelopesRelayFirst(userId: string, sessionId: string, value: unknown, hooks: E2EEEarlyDeliveryHooks, cachedAccess?: E2EECachedAccessSnapshot | null) {
-    if (!isRecord(value) || Object.keys(value).some((key) => !["conversationId", "clientEnvelopeId", "protocolVersion", "envelopes"].includes(key)) ||
+    if (!isRecord(value) || Object.keys(value).some((key) => !["conversationId", "clientEnvelopeId", "protocolVersion", "envelopes", "isForwarded"].includes(key)) ||
         !UUID.test(String(value.conversationId ?? "")) ||
         !ID_PATTERN.test(String(value.clientEnvelopeId ?? "")) || value.protocolVersion !== PROTOCOL_VERSION ||
         !Array.isArray(value.envelopes) || value.envelopes.length < 1 || value.envelopes.length > 64) {
@@ -746,7 +746,7 @@ export class E2EERelayService {
           await tx.message.create({
             data: {
               id: messageId, conversationId, senderId: userId, clientMessageId: clientEnvelopeId,
-              kind: "TEXT", text: null, encryptionVersion: PROTOCOL_VERSION, createdAt: now,
+              kind: "TEXT", text: null, encryptionVersion: PROTOCOL_VERSION, isForwarded: value.isForwarded === true, createdAt: now,
               ...(first.disappear_after_seconds ? { expiresAt: new Date(now.getTime() + first.disappear_after_seconds * 1000) } : {}),
               receipts: {
                 create: [...new Set(prepared.map((item) => item.recipientUserId).filter((id) => id !== userId))]
@@ -793,7 +793,7 @@ export class E2EERelayService {
   }
 
   async sendEnvelopes(userId: string, senderDeviceId: string, value: unknown, hooks?: E2EEEarlyDeliveryHooks) {
-    if (!isRecord(value) || Object.keys(value).some((key) => !["conversationId", "clientEnvelopeId", "protocolVersion", "envelopes"].includes(key)) ||
+    if (!isRecord(value) || Object.keys(value).some((key) => !["conversationId", "clientEnvelopeId", "protocolVersion", "envelopes", "isForwarded"].includes(key)) ||
         !UUID.test(String(value.conversationId ?? "")) ||
         !ID_PATTERN.test(String(value.clientEnvelopeId ?? "")) || value.protocolVersion !== PROTOCOL_VERSION ||
         !Array.isArray(value.envelopes) || value.envelopes.length < 1 || value.envelopes.length > 64) {
@@ -933,7 +933,7 @@ export class E2EERelayService {
         await tx.message.create({
           data: {
             id: messageId, conversationId, senderId: userId, clientMessageId, kind: "TEXT", text: null,
-            encryptionVersion: PROTOCOL_VERSION, createdAt: now,
+            encryptionVersion: PROTOCOL_VERSION, isForwarded: value.isForwarded === true, createdAt: now,
             ...(conversation.disappearAfterSeconds ? { expiresAt: new Date(now.getTime() + conversation.disappearAfterSeconds * 1000) } : {}),
             receipts: {
               create: [...new Set(recipients.map((device) => device.userId).filter((recipientId) => recipientId !== userId))]
