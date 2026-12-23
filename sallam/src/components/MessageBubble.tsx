@@ -1,11 +1,11 @@
 ﻿import { format } from 'date-fns'
 import { useT } from '@/lib/i18n'
 import clsx from 'clsx'
-import { Check, CheckCheck, Copy, Download, FileText, Reply, LoaderCircle, Image as ImageIcon, RefreshCw } from 'lucide-react'
+import { Check, CheckCheck, Copy, Download, FileText, Reply, LoaderCircle, Image as ImageIcon, RefreshCw, Users, ArrowRight, Link2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Message, Reaction, ReactionType } from '@/types'
 import { useChatStore } from '@/store/chatStore'
-import { downloadSallamAttachment } from '@/lib/sallam-api'
+import { downloadSallamAttachment, joinSallamGroupByInvite } from '@/lib/sallam-api'
 import VoicePlayer from './VoicePlayer'
 import { translateSallamText, type TranslationLanguage } from '@/lib/sallam-api'
 import { detectLanguage } from '@/lib/language-detector'
@@ -148,6 +148,64 @@ function MarkdownText({
 }
 
 // в”Ђв”Ђв”Ђ Message Bubble в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+
+function extractGroupInvite(text: string): { code: string; url: string } | null {
+  const match = text.match(/https?:\/\/[^\s<>"']+\/invite\/([A-Za-z0-9_-]{16,64})/i)
+  if (!match) return null
+  try {
+    const url = new URL(match[0].replace(/[),.!?;]+$/, ''))
+    if (!['sallam-go.lovable.app', 'sallam.lovable.app'].includes(url.hostname.toLowerCase())) return null
+    const code = url.pathname.match(/^\/invite\/([A-Za-z0-9_-]{16,64})\/?$/)?.[1]
+    return code ? { code, url: url.toString() } : null
+  } catch { return null }
+}
+
+function GroupInviteCard({ invite }: { invite: { code: string; url: string } }) {
+  const [joining, setJoining] = useState(false)
+  const [joined, setJoined] = useState(false)
+  const [error, setError] = useState('')
+  const handleJoin = async (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation()
+    if (joining || joined) return
+    setJoining(true); setError('')
+    try {
+      const result = await joinSallamGroupByInvite(invite.code)
+      await useChatStore.getState().initFromSallam()
+      useChatStore.setState({ activeChatId: result.conversationId, view: 'chat' })
+      await useChatStore.getState().loadSallamMessages(result.conversationId)
+      setJoined(true)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Не удалось вступить в группу. Проверьте ссылку и попробуйте снова.')
+    } finally { setJoining(false) }
+  }
+  const handleCopy = async (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation()
+    try { await navigator.clipboard.writeText(invite.url) }
+    catch { setError('Не удалось скопировать ссылку.') }
+  }
+  return (
+    <div className="my-1 w-[min(280px,70vw)] overflow-hidden rounded-2xl border border-brand/20 bg-white/75 shadow-sm dark:border-brand/25 dark:bg-slate-900/50" onClick={(event) => event.stopPropagation()}>
+      <div className="flex items-center gap-3 bg-brand/10 px-3.5 py-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand text-white"><Users size={20} /></span>
+        <span className="min-w-0">
+          <span className="block text-sm font-semibold text-gray-900 dark:text-gray-100">Приглашение в группу SALLAM</span>
+          <span className="block text-[11px] text-gray-500 dark:text-gray-400">Групповой чат · ссылка-приглашение</span>
+        </span>
+      </div>
+      <div className="px-3.5 py-3">
+        <p className="mb-3 break-all text-[11px] leading-relaxed text-gray-500 dark:text-gray-400">{invite.url}</p>
+        <div className="flex gap-2">
+          <button type="button" onClick={handleJoin} disabled={joining || joined} className="flex min-h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-brand px-3 text-xs font-semibold text-white disabled:opacity-60">
+            {joining ? <LoaderCircle size={15} className="animate-spin" /> : joined ? <Check size={15} /> : <ArrowRight size={15} />}
+            {joining ? 'Вступаем…' : joined ? 'Группа открыта' : 'Вступить в группу'}
+          </button>
+          <button type="button" onClick={handleCopy} aria-label="Скопировать ссылку приглашения" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-gray-200 text-gray-600 dark:border-gray-700 dark:text-gray-300"><Link2 size={16} /></button>
+        </div>
+        {error && <p role="alert" className="mt-2 text-[11px] text-red-600 dark:text-red-400">{error}</p>}
+      </div>
+    </div>
+  )
+}
 
 interface MessageBubbleProps {
   highlightQuery?: string
@@ -534,7 +592,9 @@ export default function MessageBubble({
         {/* Text and optional translation */}
         {message.text && (
           <>
-            <MarkdownText
+            {(() => {
+              const invite = !message.isEncrypted ? extractGroupInvite(message.text) : null
+              return invite ? <GroupInviteCard invite={invite} /> : <MarkdownText
               text={
                 isOwn
                   ? (message.originalText ?? message.text)
@@ -545,6 +605,7 @@ export default function MessageBubble({
               copiedCodeIndex={copiedCodeIndex}
               onCopyCode={handleCopyCode}
             />
+            })()}
 
             {/* Sender: show the translated copy without replacing the author's text. */}
             {isOwn && message.originalText && message.text !== message.originalText && (
