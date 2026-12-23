@@ -604,7 +604,7 @@ export class E2EERelayService {
       SELECT access.*, active_devices.active_device_id, active_devices.active_user_id,
         active_devices.active_protocol_device_id, active_devices.has_bundle
       FROM access LEFT JOIN active_devices ON TRUE
-    `, userId, sessionId, conversationId, clientEnvelopeId, now), userId, sessionId, conversationId, clientEnvelopeId, now);
+    `, userId, sessionId, conversationId, clientEnvelopeId, now);
 
     const preflightMs = performance.now() - preflightStartedAt;
     if (!rows.length) throw new ApiError(401, "UNAUTHORIZED", "Session is no longer active.");
