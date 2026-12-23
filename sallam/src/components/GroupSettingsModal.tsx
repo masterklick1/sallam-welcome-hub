@@ -9,6 +9,7 @@ const PRESET_ICONS = ['👥', '💼', '🚀', '❤️', '🎯', '🔥', '📌', 
 export default function GroupSettingsModal() {
   const {
     chats,
+    sallamConversationIds,
     showGroupSettingsModal,
     activeGroupSettingsId,
     groupSettings,
@@ -41,7 +42,7 @@ export default function GroupSettingsModal() {
     const query = memberSearch.trim().toLowerCase()
     const phoneDigits = query.replace(/\D/g, '')
     return chats
-      .filter((chat) => !chat.isGroup && !existingIds.has(chat.id))
+      .filter((chat) => !chat.isGroup && !!chat.peerId && sallamConversationIds.includes(chat.id) && !existingIds.has(chat.peerId))
       .filter((chat) => {
         if (!query) return true
         const byText = [chat.name, chat.login, chat.id]
@@ -50,7 +51,7 @@ export default function GroupSettingsModal() {
         const byPhone = phoneDigits.length > 0 && !!chat.phone && chat.phone.replace(/\D/g, '').includes(phoneDigits)
         return byText || byPhone
       })
-  }, [chats, settings, memberSearch])
+  }, [chats, sallamConversationIds, settings, memberSearch])
 
   useEffect(() => {
     if (!group) return
@@ -241,7 +242,7 @@ export default function GroupSettingsModal() {
                     {user.login && <div className="text-xs text-gray-500 dark:text-gray-400">@{user.login}</div>}
                   </div>
                   <button
-                    onClick={() => { void addGroupMember(group.id, user.id).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось добавить участника.')) }}
+                    onClick={() => { void addGroupMember(group.id, user.peerId || user.id).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось добавить участника.')) }}
                     className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-brand/15 text-brand"
                     title={t('group.addMember')}
                   >
