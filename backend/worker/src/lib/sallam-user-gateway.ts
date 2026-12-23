@@ -31,7 +31,7 @@ type RealtimeEvent =
   | { event: "e2ee_envelope"; id: string; envelopeId: string; messageId: string; conversationId: string; senderUserId: string; senderDeviceId: string; senderProtocolDeviceId: number; targetDeviceId: string; protocolVersion: number; ciphertext: string; createdAt: string };
 
 type ClientCommand =
-  | { type: "send_message"; requestId: string; conversationId: string; clientMessageId: string; text: string; replyToId?: string; translateFrom?: string; translateTo?: string }
+  | { type: "send_message"; requestId: string; conversationId: string; clientMessageId: string; text: string; replyToId?: string; translateFrom?: string; translateTo?: string; isForwarded?: boolean }
   | { type: "mark_read"; requestId: string; conversationId: string }
   | { type: "typing"; requestId: string; conversationId: string; typing: boolean }
   | { type: "watch_presence"; requestId: string; conversationId: string }
@@ -258,7 +258,8 @@ export class SallamUserGateway {
       (typeof command.clientMessageId !== "string" || !ID_PATTERN.test(command.clientMessageId) ||
         typeof command.text !== "string" || !command.text.trim() || command.text.length > 4000 ||
         (command.replyToId !== undefined && !isUuid(command.replyToId)) ||
-        (command.translateTo !== undefined && (!isTranslationLanguage(command.translateTo) || !isTranslationLanguage(command.translateFrom))))) {
+        (command.translateTo !== undefined && (!isTranslationLanguage(command.translateTo) || !isTranslationLanguage(command.translateFrom))) ||
+        (command.isForwarded !== undefined && typeof command.isForwarded !== "boolean"))) {
       this.sendError(socket, command.requestId, "VALIDATION_FAILED", "Text message details are invalid."); return;
     }
 
@@ -406,7 +407,7 @@ export class SallamUserGateway {
       lifetime ? new Date(new Date(createdAt).getTime() + lifetime * 1000).toISOString() : null;
     let lifetime: number | null = null;
     const buildMessage = (sender: RealtimeSender, recipientIds: string[], delivered: string[], replyTo: Record<string, unknown> | null) => ({
-      id: messageId, conversationId, senderId: identity.userId, clientMessageId, replyToId,
+      id: messageId, conversationId, senderId: identity.userId, clientMessageId, replyToId, isForwarded: command.isForwarded === true,
       kind: "TEXT", text, originalText: translatedFrom ? originalText : null, translatedFrom, translatedTo, ciphertext: null, encryptionVersion: null, editedAt: null, deletedAt: null,
       expiresAt: expiryOf(lifetime),
       createdAt, updatedAt: createdAt, sender, replyTo, attachments: [],
@@ -456,7 +457,7 @@ export class SallamUserGateway {
       const persistStartedAt = performance.now();
       stored = await persistRealtimeMessage(database.query, {
         sessionId: identity.sessionId, userId: identity.userId, conversationId, messageId,
-        clientMessageId, text, originalText: translatedFrom ? originalText : null, translatedFrom, translatedTo, replyToId, createdAt, deliveredUserIds: relayed ?? [],
+        clientMessageId, text, originalText: translatedFrom ? originalText : null, translatedFrom, translatedTo, replyToId, createdAt, deliveredUserIds: relayed ?? [], isForwarded: command.isForwarded === true,
       });
       timing.persistQueryMs = ms(persistStartedAt);
       timing.storeMs = ms(storeStartedAt);
