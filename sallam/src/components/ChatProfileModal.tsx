@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Bell, BellOff, Download, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Search, ShieldBan, X } from 'lucide-react'
+import { Bell, BellOff, Download, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Search, ShieldBan, Users, X } from 'lucide-react'
 import type { Chat, Message } from '@/types'
 import { downloadSallamAttachment } from '@/lib/sallam-api'
 import { useT } from '@/lib/i18n'
