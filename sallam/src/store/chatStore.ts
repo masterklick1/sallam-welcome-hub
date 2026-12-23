@@ -7,7 +7,7 @@ import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
 import { createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, attachSallamFile, discardSallamUpload, acceptSallamConversationE2EE, disableSallamConversationE2EE, declineSallamConversationE2EE } from '@/lib/sallam-api'
 import type { SallamMessage, SallamE2EEAcceptance, TranslationLanguage } from '@/lib/sallam-api'
 import { mapSallamConversationToChat, mapSallamMessageToMessage, mapSallamReactions } from '@/lib/sallam-chat-adapter'
-import { markSallamConversationReadRealtime, sendSallamMessageRealtime } from '@/lib/sallam-realtime'
+import { markSallamConversationReadRealtime, sendSallamE2EEEnvelopesRealtime, sendSallamMessageRealtime } from '@/lib/sallam-realtime'
 import { getSallamE2EEClient } from '@/lib/e2ee'
 import { cacheSallamE2EEMessage, readSallamE2EEMessageCache } from '@/lib/e2ee/message-cache'
 
@@ -1682,9 +1682,27 @@ export const useChatStore = create<ChatState>((set, get) => ({
           const client = await getSallamE2EEClient()
           const prepared = await client.prepareEncryptedMessage(activeChatId, safeText, clientMessageId)
           if (!prepared.envelopes.length) throw new Error('No active recipient devices are ready for encrypted messaging.')
+          const submitPrepared = async (payload: typeof prepared) => {
+            try {
+              return await sendSallamE2EEEnvelopesRealtime({
+                conversationId: activeChatId,
+                clientEnvelopeId: payload.clientEnvelopeId,
+                protocolVersion: 1,
+                envelopes: payload.envelopes,
+              })
+            } catch (realtimeError) {
+              // The same stable clientEnvelopeId makes HTTP fallback idempotent
+              // even when the WebSocket acknowledgement was lost after relay.
+              try {
+                return await client.submitPreparedMessage(activeChatId, payload)
+              } catch (httpError) {
+                throw httpError || realtimeError
+              }
+            }
+          }
           let encrypted: Awaited<ReturnType<typeof client.submitPreparedMessage>>
           try {
-            encrypted = await client.submitPreparedMessage(activeChatId, prepared)
+            encrypted = await submitPrepared(prepared)
           } catch (error) {
             const errorCode = error && typeof error === 'object' && 'code' in error
               ? String((error as { code?: unknown }).code)
@@ -1695,7 +1713,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             client.invalidateConversationDevices(activeChatId)
             const refreshed = await client.prepareEncryptedMessage(activeChatId, safeText, clientMessageId)
             if (!refreshed.envelopes.length) throw new Error('No active recipient devices are ready for encrypted messaging.')
-            encrypted = await client.submitPreparedMessage(activeChatId, refreshed)
+            encrypted = await submitPrepared(refreshed)
           }
           sentMessageId = encrypted.messageId
           void cacheSallamE2EEMessage(sendSession?.userId || '', activeChatId, encrypted.messageId, safeText).catch((error) => {
