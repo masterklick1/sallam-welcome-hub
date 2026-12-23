@@ -441,7 +441,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
     if (!validFiles.length) return
 
     // Start all selected uploads together; each attachment keeps its own send lifecycle.
-    await Promise.all(validFiles.map((file) => handleAttachmentSend(file, validFiles.length > 1)))
+    await Promise.all(validFiles.map((file) => handleAttachmentSend(file)))
   }
 
   // в”Ђв”Ђ Paste в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
