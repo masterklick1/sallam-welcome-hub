@@ -321,8 +321,12 @@ export class ChatService {
     if (!isRecord(value)) throw new ApiError(422, "VALIDATION_FAILED", "Group details are invalid.");
     const title = typeof value.title === "string" ? value.title.trim() : "";
     const description = typeof value.description === "string" ? value.description.trim().slice(0, 500) : null;
-    const rawIds = Array.isArray(value.memberIds) ? value.memberIds : [];
-    const memberIds = [...new Set(rawIds.filter((id): id is string => typeof id === "string" && id !== this.userId && /^[0-9a-f-]{36}$/i.test(id)))];
+    if (!Array.isArray(value.memberIds)) throw new ApiError(422, "VALIDATION_FAILED", "Select at least one invited member.");
+    const rawIds = value.memberIds;
+    if (rawIds.some((id) => typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id) || id === this.userId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "One or more selected member IDs are invalid.");
+    }
+    const memberIds = [...new Set(rawIds as string[])];
     if (title.length < 1 || title.length > 100) throw new ApiError(422, "VALIDATION_FAILED", "Group name must contain 1–100 characters.");
     if (!memberIds.length) throw new ApiError(422, "VALIDATION_FAILED", "Select at least one invited member.");
     const users = await this.db.user.findMany({ where: { id: { in: memberIds }, isActive: true }, select: { id: true } });
@@ -396,8 +400,8 @@ export class ChatService {
     if (!isRecord(value)) throw new ApiError(422, "VALIDATION_FAILED", "Group details are invalid.");
     const data: { title?: string; description?: string | null } = {};
     if ("title" in value) {
-      const title = cleanString(value.title, 100);
-      if (!title) throw new ApiError(422, "VALIDATION_FAILED", "Group name must contain 1–100 characters.");
+      const title = typeof value.title === "string" ? value.title.trim() : "";
+      if (title.length < 1 || title.length > 100) throw new ApiError(422, "VALIDATION_FAILED", "Group name must contain 1–100 characters.");
       data.title = title;
     }
     if ("description" in value) {
