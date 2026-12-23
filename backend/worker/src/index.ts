@@ -369,7 +369,22 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
           }
         }
       }
-      data = await service.sendMessage(input);
+      let preparedMedia: Awaited<ReturnType<NonNullable<typeof media>["prepareMessageAttachment"]>> | undefined;
+      try {
+        if (input.uploadId !== undefined) {
+          if (!media) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Private media storage is not configured.");
+          preparedMedia = await media.prepareMessageAttachment(input.uploadId);
+        }
+        data = await service.sendMessage(input, undefined, preparedMedia);
+        if (preparedMedia) await media!.finalizeMessageAttachment(preparedMedia).catch((cleanupError) => {
+          console.warn("[SALLAM_MEDIA] Staging cleanup deferred after committed message:", cleanupError);
+        });
+      } catch (error) {
+        if (preparedMedia) await media!.rollbackMessageAttachment(preparedMedia).catch((cleanupError) => {
+          console.error("[SALLAM_MEDIA] Atomic message attachment rollback failed:", cleanupError);
+        });
+        throw error;
+      }
       if (typeof input.conversationId === "string" && !(data as { duplicate?: boolean }).duplicate) {
         // The stored receipts already name every recipient; no extra lookup.
         createdMessage = { conversationId: input.conversationId, message: data };
