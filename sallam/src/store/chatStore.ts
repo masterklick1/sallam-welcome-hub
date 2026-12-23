@@ -476,12 +476,12 @@ interface ChatState {
   openCreateGroupModal: () => void
   closeCreateGroupModal: () => void
   createGroup: (name: string, memberIds: string[]) => Promise<void>
-  openGroupSettingsModal: (groupId: string) => void
+  openGroupSettingsModal: (groupId: string) => Promise<void>
   closeGroupSettingsModal: () => void
   updateGroupSettings: (groupId: string, patch: Partial<GroupSettings>) => void
-  addGroupMember: (groupId: string, userId: string) => void
-  removeGroupMember: (groupId: string, userId: string) => void
-  regenerateGroupInviteLink: (groupId: string) => void
+  addGroupMember: (groupId: string, userId: string) => Promise<void>
+  removeGroupMember: (groupId: string, userId: string) => Promise<void>
+  regenerateGroupInviteLink: (groupId: string) => Promise<void>
   setSearchQuery: (query: string) => void
   searchUsers: (query: string) => Promise<void>
   openSallamUserChat: (userId: string) => Promise<void>
@@ -795,7 +795,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             members: details.members.map((member) => ({ id: member.id, name: member.displayName, role: member.role })),
           },
         },
-        chats: state.chats.map((item) => item.id === groupId ? { ...item, name: details.title, description: details.description || undefined, avatar: details.avatarKey || item.avatar } : item),
+        chats: state.chats.map((item) => item.id === groupId ? { ...item, name: details.title, description: details.description || undefined } : item),
       }));
     } catch (error) {
       console.error('Failed to load group details:', error);
