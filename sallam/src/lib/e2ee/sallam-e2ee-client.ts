@@ -196,6 +196,8 @@ export class SallamE2EEClient {
   private readonly decryptedMessages = new Map<string, string>();
   private readonly decryptingMessages = new Map<string, Promise<string>>();
   private readonly conversationDevicesCache = new Map<string, CachedConversationDevice[]>();
+  private readonly confirmedSessionAddresses = new Set<string>();
+  private readonly conversationSessionAddresses = new Map<string, Set<string>>();
 
   private constructor(args: {
     userId: string;
@@ -328,6 +330,14 @@ export class SallamE2EEClient {
   }
 
   invalidateConversationDevices(conversationId: string): void {
+    const addresses = this.conversationSessionAddresses.get(conversationId);
+    if (addresses) {
+      for (const address of addresses) this.confirmedSessionAddresses.delete(address);
+      this.conversationSessionAddresses.delete(conversationId);
+    } else {
+      const devices = this.conversationDevicesCache.get(conversationId) ?? readConversationDeviceCache(this.userId, conversationId);
+      for (const device of devices ?? []) this.confirmedSessionAddresses.delete(`${device.userId}:${device.protocolDeviceId}`);
+    }
     this.conversationDevicesCache.delete(conversationId);
     clearConversationDeviceCache(this.userId, conversationId);
   }
@@ -350,9 +360,16 @@ export class SallamE2EEClient {
     } else {
       this.conversationDevicesCache.set(conversationId, devices);
     }
-    const sessionStates = await Promise.all(devices.map((device) =>
-      this.protocol.hasSession(ProtocolAddress.create(device.userId, device.protocolDeviceId)),
-    ));
+    const conversationAddresses = this.conversationSessionAddresses.get(conversationId) ?? new Set<string>();
+    const sessionStates = await Promise.all(devices.map(async (device) => {
+      const key = `${device.userId}:${device.protocolDeviceId}`;
+      conversationAddresses.add(key);
+      if (this.confirmedSessionAddresses.has(key)) return true;
+      const hasSession = await this.protocol.hasSession(ProtocolAddress.create(device.userId, device.protocolDeviceId));
+      if (hasSession) this.confirmedSessionAddresses.add(key);
+      return hasSession;
+    }));
+    this.conversationSessionAddresses.set(conversationId, conversationAddresses);
     const missing: CachedConversationDevice[] = devices.filter((_, index) => !sessionStates[index]);
 
     if (missing.length) {
@@ -391,6 +408,9 @@ export class SallamE2EEClient {
         };
         const address = ProtocolAddress.create(bundle.userId, bundle.protocolDeviceId);
         await this.protocol.establishSession(address, preKeyBundle as Parameters<ProtocolClient["establishSession"]>[1]);
+        const sessionKey = `${device.userId}:${device.protocolDeviceId}`;
+        this.confirmedSessionAddresses.add(sessionKey);
+        conversationAddresses.add(sessionKey);
       }
     }
 
