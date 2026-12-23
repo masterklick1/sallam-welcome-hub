@@ -114,7 +114,7 @@ export default function GroupSettingsModal() {
                 <div className="h-14 w-14 rounded-2xl bg-brand/10 text-brand flex items-center justify-center text-xl">👥</div>
               )}
               <label className="cursor-pointer rounded-xl bg-gray-100 dark:bg-surface-variant-dark px-3 py-2 text-sm text-gray-700 dark:text-gray-200">
-                {avatarBusy ? 'Загружаем…' : 'Изменить фото группы'}
+                {avatarBusy ? t('group.avatarLoading') : t('group.avatarChange')}
                 <input
                   type="file"
                   accept="image/jpeg,image/png,image/webp,image/gif"
@@ -213,7 +213,7 @@ export default function GroupSettingsModal() {
                   <div className="min-w-0">
                     <span className="block truncate">{member.name}</span>
                     <span className="text-[11px] text-gray-500 dark:text-gray-400">
-                      {member.role === 'OWNER' ? 'Владелец' : member.role === 'ADMIN' ? 'Администратор' : 'Участник'}
+                      {member.role === 'OWNER' ? t('group.owner') : member.role === 'ADMIN' ? t('group.admin') : t('group.member')}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -312,14 +312,14 @@ export default function GroupSettingsModal() {
           </div>
           {myRole === 'OWNER' && (
             <div className="space-y-2 border-t border-gray-200/60 dark:border-gray-700/40 pt-4">
-              <p className="text-[13px] font-medium text-gray-600 dark:text-gray-300">Управление владельцем</p>
+              <p className="text-[13px] font-medium text-gray-600 dark:text-gray-300">{t('group.transferOwner')}</p>
               <div className="flex gap-2">
                 <select
                   value={transferUserId}
                   onChange={(event) => setTransferUserId(event.target.value)}
                   className="min-w-0 flex-1 h-10 rounded-xl px-3 bg-gray-50 dark:bg-surface-variant-dark border border-gray-200 dark:border-gray-700 text-sm"
                 >
-                  <option value="">Выберите нового владельца</option>
+                  <option value="">{t('group.chooseOwner')}</option>
                   {settings.members.filter((member) => member.id !== currentUserId).map((member) => (
                     <option key={member.id} value={member.id}>{member.name}</option>
                   ))}
@@ -327,7 +327,7 @@ export default function GroupSettingsModal() {
                 <button
                   disabled={!transferUserId}
                   onClick={() => {
-                    if (!transferUserId || !window.confirm('Передать права владельца этому участнику?')) return
+                    if (!transferUserId || !window.confirm(t('group.transferConfirm'))) return
                     void transferGroupOwnership(group.id, transferUserId).then(() => setTransferUserId('')).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось передать права.'))
                   }}
                   className="h-10 px-3 rounded-xl bg-brand/10 text-brand text-sm font-medium disabled:opacity-40"
@@ -337,12 +337,12 @@ export default function GroupSettingsModal() {
               </div>
               <button
                 onClick={() => {
-                  if (!window.confirm('Удалить группу вместе с её историей? Это действие нельзя отменить.')) return
+                  if (!window.confirm(t('group.deleteConfirm'))) return
                   void deleteGroup(group.id).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось удалить группу.'))
                 }}
                 className="w-full h-10 rounded-xl bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-300 text-sm font-medium flex items-center justify-center gap-2"
               >
-                <Trash2 size={15} /> Удалить группу
+                <Trash2 size={15} /> {t('group.delete')}
               </button>
             </div>
           )}
@@ -352,7 +352,7 @@ export default function GroupSettingsModal() {
               onClick={() => { void removeGroupMember(group.id, currentUserId || '').catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось выйти из группы.')) }}
               className="w-full h-10 rounded-xl bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-300 text-sm font-medium"
             >
-              Выйти из группы
+              {t('group.leave')}
             </button>
           )}
         </div>
