@@ -4,7 +4,7 @@ import type { Chat, Message, Reaction, StickerPack } from '@/types'
 import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createImageDrafty, uploadFile, getFileUrl } from '@/lib/tinode-client'
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
 import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
-import { createSallamGroup, getSallamGroupDetails, updateSallamGroup, addSallamGroupMember, removeSallamGroupMember, changeSallamGroupMemberRole, regenerateSallamGroupInvite, createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, discardSallamUpload, pinSallamConversationMessage, unpinSallamConversationMessage, acceptSallamConversationE2EE, disableSallamConversationE2EE, declineSallamConversationE2EE } from '@/lib/sallam-api'
+import { createSallamGroup, getSallamGroupDetails, updateSallamGroup, addSallamGroupMember, removeSallamGroupMember, changeSallamGroupMemberRole, regenerateSallamGroupInvite, transferSallamGroupOwnership, deleteSallamGroup, createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, discardSallamUpload, pinSallamConversationMessage, unpinSallamConversationMessage, acceptSallamConversationE2EE, disableSallamConversationE2EE, declineSallamConversationE2EE } from '@/lib/sallam-api'
 import type { SallamMessage, SallamE2EEAcceptance, TranslationLanguage } from '@/lib/sallam-api'
 import { mapSallamConversationToChat, mapSallamMessageToMessage, mapSallamReactions } from '@/lib/sallam-chat-adapter'
 import { markSallamConversationReadRealtime, sendSallamE2EEEnvelopesRealtime, sendSallamMessageRealtime } from '@/lib/sallam-realtime'
@@ -857,6 +857,30 @@ export const useChatStore = create<ChatState>((set, get) => ({
         inviteLink: details.inviteLink || '',
         members: details.members.map((member) => ({ id: member.id, name: member.displayName, role: member.role })),
       } },
+    }));
+  },
+
+  transferGroupOwnership: async (groupId, userId) => {
+    await transferSallamGroupOwnership(groupId, userId);
+    const details = await getSallamGroupDetails(groupId);
+    set((state) => ({
+      groupSettings: { ...state.groupSettings, [groupId]: {
+        ...(state.groupSettings[groupId] || { icon: '👥', groupType: 'private' as const }),
+        inviteLink: details.inviteLink || '',
+        members: details.members.map((member) => ({ id: member.id, name: member.displayName, role: member.role })),
+      } },
+    }));
+  },
+
+  deleteGroup: async (groupId) => {
+    await deleteSallamGroup(groupId);
+    set((state) => ({
+      chats: state.chats.filter((chat) => chat.id !== groupId),
+      sallamConversationIds: state.sallamConversationIds.filter((id) => id !== groupId),
+      messages: Object.fromEntries(Object.entries(state.messages).filter(([id]) => id !== groupId)),
+      activeChatId: state.activeChatId === groupId ? null : state.activeChatId,
+      showGroupSettingsModal: false,
+      activeGroupSettingsId: null,
     }));
   },
 
