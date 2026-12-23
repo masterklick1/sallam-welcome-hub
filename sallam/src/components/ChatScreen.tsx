@@ -228,7 +228,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
     () => messages[activeChatId || ''] || [],
     [messages, activeChatId]
   )
-  const pinnedMessage = chat?.pinnedMessageId ? chatMessages.find((message) => message.id === chat.pinnedMessageId) : undefined
+  const pinnedMessage = chat?.pinnedMessageId ? (chatMessages.find((message) => message.id === chat.pinnedMessageId) || chat.pinnedMessage) : undefined
   const visibleMessages = useMemo(() => {
     const ordered = [...chatMessages].filter((message) => !message.expiresAt || message.expiresAt.getTime() > Date.now()).sort((a, b) => a.ts.getTime() - b.ts.getTime())
     const q = searchQuery.trim().toLowerCase()
