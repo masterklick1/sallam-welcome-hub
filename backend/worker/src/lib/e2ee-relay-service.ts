@@ -661,6 +661,14 @@ export class E2EERelayService {
           recipientUserId: item.recipient_user_id, recipientDeviceId: item.recipient_device_id,
           protocolVersion: PROTOCOL_VERSION, ciphertext: item.ciphertext, createdAt: new Date(item.created_at),
         })),
+        accessSnapshot: {
+          conversationId, senderUserId: userId, senderDeviceId,
+          senderProtocolDeviceId: first.sender_protocol_device_id!,
+          disappearAfterSeconds: first.disappear_after_seconds,
+          activeDevices: activeDevices.map((device) => ({
+            id: device.id, userId: device.userId, protocolDeviceId: device.protocolDeviceId!, hasBundle: true as const,
+          })),
+        } satisfies E2EECachedAccessSnapshot,
       };
     }
 
@@ -703,7 +711,7 @@ export class E2EERelayService {
           // Cached access is only a relay hint. Revalidate session, membership and block
           // state inside the persistence transaction; failed validation retracts early delivery.
           const [activeSession, activeMembership, activeBlock] = await Promise.all([
-            tx.session.findFirst({ where: { id: sessionId, userId, revokedAt: null, expiresAt: { gt: now } }, select: { id: true } }),
+            tx.session.findFirst({ where: { id: sessionId, userId, revokedAt: null, expiresAt: { gt: now }, deviceId: senderDeviceId }, select: { id: true } }),
             tx.conversationMember.findFirst({ where: { conversationId, userId, leftAt: null }, select: { id: true } }),
             tx.userBlock.findFirst({ where: { OR: [
               { actorId: userId, targetUserId: { in: [...new Set(prepared.map((item) => item.recipientUserId))] } },
