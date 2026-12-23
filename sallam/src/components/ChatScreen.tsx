@@ -255,7 +255,10 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   }
 
   useEffect(() => {
-    if (!searchOpen || !matchedMessageIds.length) return
+    if (!searchOpen || !matchedMessageIds.length) {
+      setHighlightedMessageId(null)
+      return
+    }
     const targetId = matchedMessageIds[Math.min(currentMatchIndex, matchedMessageIds.length - 1)]
     if (!targetId) return
     document.getElementById(`msg-${targetId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
