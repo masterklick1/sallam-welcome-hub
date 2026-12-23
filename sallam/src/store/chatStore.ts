@@ -1155,6 +1155,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
     })
 
+    // Persist the authenticated inbox after the first successful server response.
+    // On the next reload readContactsCache() can render it immediately while the
+    // server refresh runs in the background. Keep the cache scoped to this user.
+    writeContactsCache(get().chats)
+
     // Group avatars are stored in private R2 and represented in the UI by
     // temporary blob URLs. Rehydrate them from the authenticated avatar endpoint
     // after every app start so refreshes and other members see the same photo.
