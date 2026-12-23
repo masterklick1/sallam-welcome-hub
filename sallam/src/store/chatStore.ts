@@ -479,7 +479,7 @@ interface ChatState {
   openGroupSettingsModal: (groupId: string) => Promise<void>
   closeGroupSettingsModal: () => void
   updateGroupSettings: (groupId: string, patch: Partial<GroupSettings>) => void
-  addGroupMember: (groupId: string, userId: string) => Promise<void>
+  addGroupMember: (groupId: string, userId: string, memberName?: string) => Promise<void>
   removeGroupMember: (groupId: string, userId: string) => Promise<void>
   changeGroupMemberRole: (groupId: string, userId: string, role: 'ADMIN' | 'MEMBER') => Promise<void>
   transferGroupOwnership: (groupId: string, userId: string) => Promise<void>
@@ -821,17 +821,29 @@ export const useChatStore = create<ChatState>((set, get) => ({
     },
   })),
 
-  addGroupMember: async (groupId, userId) => {
+  addGroupMember: async (groupId, userId, memberName) => {
     await addSallamGroupMember(groupId, userId);
-    const details = await getSallamGroupDetails(groupId);
-    set((state) => ({
-      groupSettings: { ...state.groupSettings, [groupId]: {
-        ...(state.groupSettings[groupId] || { icon: '👥', groupType: 'private' as const }),
-        inviteLink: details.inviteLink || '',
-        members: details.members.map((member) => ({ id: member.id, name: member.displayName, role: member.role })),
-      } },
-      chats: state.chats.map((chat) => chat.id === groupId ? { ...chat, membersCount: details.members.length } : chat),
-    }));
+    // Update the visible group immediately after the authoritative write. Refresh
+    // the complete roster in the background instead of blocking the UI on a second request.
+    set((state) => {
+      const current = state.groupSettings[groupId] || { icon: '👥', groupType: 'private' as const, inviteLink: '', members: [] };
+      const alreadyAdded = current.members.some((member) => member.id === userId);
+      const members = alreadyAdded ? current.members : [...current.members, { id: userId, name: memberName || 'Участник', role: 'MEMBER' as const }];
+      return {
+        groupSettings: { ...state.groupSettings, [groupId]: { ...current, members } },
+        chats: state.chats.map((chat) => chat.id === groupId ? { ...chat, membersCount: members.length } : chat),
+      };
+    });
+    void getSallamGroupDetails(groupId).then((details) => {
+      set((state) => ({
+        groupSettings: { ...state.groupSettings, [groupId]: {
+          ...(state.groupSettings[groupId] || { icon: '👥', groupType: 'private' as const }),
+          inviteLink: details.inviteLink || '',
+          members: details.members.map((member) => ({ id: member.id, name: member.displayName, role: member.role })),
+        } },
+        chats: state.chats.map((chat) => chat.id === groupId ? { ...chat, membersCount: details.members.length } : chat),
+      }));
+    }).catch((error) => console.warn('Group member roster refresh failed:', error));
   },
 
   removeGroupMember: async (groupId, userId) => {
@@ -841,6 +853,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         chats: state.chats.filter((chat) => chat.id !== groupId),
         sallamConversationIds: state.sallamConversationIds.filter((id) => id !== groupId),
         activeChatId: state.activeChatId === groupId ? null : state.activeChatId,
+        view: state.activeChatId === groupId ? 'chatList' : state.view,
         showGroupSettingsModal: false,
         activeGroupSettingsId: null,
       }));
