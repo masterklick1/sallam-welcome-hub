@@ -72,14 +72,27 @@ function parseMarkdown(input: string): Seg[] {
   return segs
 }
 
+function renderHighlightedText(value: string, query?: string) {
+  const needle = query?.trim()
+  if (!needle) return value
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\function MarkdownText({')
+  return value.split(new RegExp(`(${escaped})`, 'ig')).map((piece, index) =>
+    piece.toLowerCase() === needle.toLowerCase()
+      ? <mark key={index} className="rounded bg-amber-300/60 px-0.5 font-medium text-inherit dark:bg-amber-500/40">{piece}</mark>
+      : piece
+  )
+}
+
 function MarkdownText({
   text,
   className,
+  highlightQuery,
   copiedCodeIndex,
   onCopyCode,
 }: {
   text: string
   className?: string
+  highlightQuery?: string
   copiedCodeIndex: number | null
   onCopyCode: (code: string, index: number) => void
 }) {
@@ -93,7 +106,7 @@ function MarkdownText({
   return (
     <div className={className}>
       {segs.map((seg, i) => {
-        if (seg.t === 'text')   return seg.v
+        if (seg.t === 'text')   return <span key={i}>{renderHighlightedText(seg.v, highlightQuery)}</span>
         if (seg.t === 'bold')   return <strong key={i}>{seg.v}</strong>
         if (seg.t === 'italic') return <em key={i}>{seg.v}</em>
         if (seg.t === 'strike') return <del key={i}>{seg.v}</del>
@@ -129,6 +142,7 @@ function MarkdownText({
 // в”Ђв”Ђв”Ђ Message Bubble в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
 interface MessageBubbleProps {
+  highlightQuery?: string
   message: Message
   isOwn: boolean
   showTail: boolean
@@ -152,6 +166,7 @@ export default function MessageBubble({
   onSwipeReply,
   menuOnTap = false,
   highlighted = false,
+  highlightQuery = '',
 }: MessageBubbleProps) {
   const { setFullscreenImage, emojiStyle } = useChatStore()
   const t = useT()
@@ -501,6 +516,7 @@ export default function MessageBubble({
                   : (showOriginal && message.originalText ? message.originalText : (translatedText ?? message.text))
               }
               className="text-[14px] leading-relaxed text-gray-900 dark:text-gray-100 break-words whitespace-pre-wrap"
+              highlightQuery={highlightQuery}
               copiedCodeIndex={copiedCodeIndex}
               onCopyCode={handleCopyCode}
             />
