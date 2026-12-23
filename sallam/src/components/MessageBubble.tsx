@@ -91,14 +91,6 @@ function renderHighlightedText(value: string, query?: string) {
   return parts
 }
 
-function MarkdownText({')
-  return value.split(new RegExp(`(${escaped})`, 'ig')).map((piece, index) =>
-    piece.toLowerCase() === needle.toLowerCase()
-      ? <mark key={index} className="rounded bg-amber-300/60 px-0.5 font-medium text-inherit dark:bg-amber-500/40">{piece}</mark>
-      : piece
-  )
-}
-
 function MarkdownText({
   text,
   className,
