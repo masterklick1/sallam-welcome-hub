@@ -49,7 +49,7 @@ export default function App() {
   // Invite links are resolved only after the user has authenticated.
   useEffect(() => {
     if (!isAuthenticated) return
-    const match = window.location.pathname.match(/^\\/invite\\/([A-Za-z0-9_-]{16,64})\\/?$/)
+    const match = window.location.pathname.match(/^\/invite\/([A-Za-z0-9_-]{16,64})\/?$/)
     if (!match) return
     let cancelled = false
     void (async () => {
