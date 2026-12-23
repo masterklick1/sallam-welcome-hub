@@ -330,6 +330,7 @@ export default function MessageBubble({
         </span>
       )}
       <div
+        id={`msg-${message.id}`}
         className={clsx(
           'relative max-w-[78%] px-3.5 pt-2.5 pb-2',
           isOwn
@@ -382,6 +383,12 @@ export default function MessageBubble({
               <path d="M10 0 Q10 20 0 20 Q5 20 10 10 Z" />
             </svg>
           </span>
+        )}
+
+        {message.isForwarded && (
+          <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium italic text-gray-500 dark:text-gray-400 select-none">
+            <span className="not-italic text-[12px]">↪️</span><span>Переслано</span>
+          </div>
         )}
 
         {/* Reply */}
