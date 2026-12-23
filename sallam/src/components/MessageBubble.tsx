@@ -161,12 +161,12 @@ export default function MessageBubble({
   const [copiedCodeIndex, setCopiedCodeIndex] = useState<number | null>(null)
   const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({})
   const [attachmentLoadErrors, setAttachmentLoadErrors] = useState<Record<string, boolean>>({})
-  const attachmentIdsKey = (message.attachments || []).filter((item) => item.mimeType.startsWith('image/') || item.mimeType.startsWith('video/')).map((item) => item.id).join('|')
+  const attachmentIdsKey = (message.attachments || []).filter((item) => !item.localUrl && !item.id.startsWith('local:') && (item.mimeType.startsWith('image/') || item.mimeType.startsWith('video/'))).map((item) => item.id).join('|')
 
   useEffect(() => {
     let cancelled = false
     const created: string[] = []
-    const imageAttachments = (message.attachments || []).filter((item) => item.mimeType.startsWith('image/') || item.mimeType.startsWith('video/'))
+    const imageAttachments = (message.attachments || []).filter((item) => !item.localUrl && !item.id.startsWith('local:') && (item.mimeType.startsWith('image/') || item.mimeType.startsWith('video/')))
     setAttachmentUrls({})
     setAttachmentLoadErrors({})
     void Promise.all(imageAttachments.map(async (item) => {
@@ -189,6 +189,63 @@ export default function MessageBubble({
       created.forEach((url) => URL.revokeObjectURL(url))
     }
   }, [attachmentIdsKey])
+
+  const [downloadingIds, setDownloadingIds] = useState<Record<string, boolean>>({})
+
+  const getAttachmentBlob = async (attachment: { id: string; localUrl?: string; mimeType: string }) => {
+    if (attachment.localUrl) return await (await fetch(attachment.localUrl)).blob()
+    return await downloadSallamAttachment(attachment.id)
+  }
+
+  const handleDownload = async (attachment: { id: string; fileName: string; mimeType: string; localUrl?: string }) => {
+    if (downloadingIds[attachment.id]) return
+    setDownloadingIds((current) => ({ ...current, [attachment.id]: true }))
+    try {
+      const rawBlob = await getAttachmentBlob(attachment)
+      const blob = new Blob([rawBlob], { type: attachment.mimeType || 'application/octet-stream' })
+      const nav = window.navigator as Navigator & { canShare?: (data?: { files?: File[] }) => boolean; share?: (data?: { files?: File[]; title?: string }) => Promise<void> }
+      if (typeof nav.canShare === 'function' && typeof nav.share === 'function' && typeof File !== 'undefined') {
+        try {
+          const file = new File([blob], attachment.fileName, { type: blob.type })
+          if (nav.canShare({ files: [file] })) {
+            await nav.share({ files: [file], title: attachment.fileName })
+            return
+          }
+        } catch (shareError) {
+          if ((shareError as Error)?.name === 'AbortError') return
+        }
+      }
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = attachment.fileName
+      link.rel = 'noopener noreferrer'
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000)
+    } catch (error) {
+      console.error('SALLAM attachment download failed:', error)
+      window.alert('Не удалось скачать файл. Попробуйте еще раз.')
+    } finally {
+      setDownloadingIds((current) => ({ ...current, [attachment.id]: false }))
+    }
+  }
+
+  const handleOpenPdf = async (attachment: { id: string; fileName: string; mimeType: string; localUrl?: string }) => {
+    const popup = window.open('about:blank', '_blank')
+    try {
+      const blob = await getAttachmentBlob(attachment)
+      const url = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }))
+      if (popup) popup.location.href = url
+      else window.open(url, '_blank', 'noopener,noreferrer')
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000)
+    } catch (error) {
+      popup?.close()
+      console.error('SALLAM PDF preview failed:', error)
+      window.alert('Не удалось открыть PDF. Попробуйте скачать файл.')
+    }
+  }
 
   const copyText = async (value: string) => {
     if (navigator.clipboard?.writeText) {
@@ -366,7 +423,7 @@ export default function MessageBubble({
           // Older or partially synced messages may not include a MIME type.
           // Treat an absent/invalid value as a generic file instead of crashing the whole chat.
           const mimeType = typeof attachment.mimeType === 'string' ? attachment.mimeType : ''
-          const imageUrl = attachmentUrls[attachment.id]
+          const imageUrl = attachment.localUrl || attachmentUrls[attachment.id]
           if (mimeType.startsWith('audio/')) {
             return <VoicePlayer key={attachment.id} attachmentId={attachment.id.startsWith('local:') ? undefined : attachment.id} directUrl={attachment.localUrl} isOwn={isOwn} />
           }
@@ -401,40 +458,26 @@ export default function MessageBubble({
             )
             return (
               <button key={attachment.id} type="button" onClick={(event) => { event.stopPropagation(); setFullscreenImage(imageUrl) }} className="mb-2 rounded-xl overflow-hidden cursor-zoom-in block">
-                <img src={imageUrl} alt={attachment.fileName} className="max-w-[260px] max-h-[260px] object-contain rounded-xl" loading="lazy" />
+                <span className="relative block">
+                  <img src={imageUrl} alt={attachment.fileName} className="max-w-[260px] max-h-[260px] object-contain rounded-xl" loading="lazy" />
+                  {message.deliveryStatus === 'SENDING' && <span className="absolute inset-0 flex items-center justify-center bg-black/20"><LoaderCircle size={24} className="animate-spin text-white" /></span>}
+                </span>
                 <span className="block px-1 pt-1 text-left text-[10px] text-gray-500">{attachment.fileName} · {formatAttachmentSize(attachment.sizeBytes)}</span>
               </button>
             )
           }
           return (
-            <a
-              key={attachment.id}
-              href={attachment.localUrl || imageUrl || undefined}
-              onClick={async (event) => {
-                if (imageUrl || attachment.localUrl) return
-                event.preventDefault()
-                try {
-                  const blob = await downloadSallamAttachment(attachment.id)
-                  const url = URL.createObjectURL(blob)
-                  const link = document.createElement('a')
-                  link.href = url
-                  link.download = attachment.fileName
-                  link.click()
-                  URL.revokeObjectURL(url)
-                } catch (error) {
-                  console.error('SALLAM attachment download failed:', error)
-                }
-              }}
-              download={attachment.fileName}
-              className="mb-2 flex items-center gap-3 rounded-xl border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 px-3 py-2.5 text-left"
-            >
+            <div key={attachment.id} className="mb-2 flex items-center gap-3 rounded-xl border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 px-3 py-2.5 text-left">
               <FileText size={22} className="shrink-0 text-brand" />
-              <span className="min-w-0 flex-1">
+              <button type="button" onClick={(event) => { event.stopPropagation(); if (mimeType === 'application/pdf') void handleOpenPdf(attachment); else void handleDownload(attachment) }} className="min-w-0 flex-1 text-left">
                 <span className="block truncate text-[13px]">{attachment.fileName}</span>
                 <span className="block text-[10px] text-gray-500">{mimeType.split('/').pop()?.toUpperCase() || 'ФАЙЛ'} · {formatAttachmentSize(attachment.sizeBytes)}</span>
-              </span>
-              <Download size={17} className="shrink-0 text-gray-500" />
-            </a>
+              </button>
+              {mimeType === 'application/pdf' && <button type="button" title="Открыть PDF" onClick={(event) => { event.stopPropagation(); void handleOpenPdf(attachment) }} className="shrink-0 text-[11px] font-medium text-brand">Открыть</button>}
+              <button type="button" title="Скачать файл" onClick={(event) => { event.stopPropagation(); void handleDownload(attachment) }} disabled={!!downloadingIds[attachment.id] || message.deliveryStatus === 'SENDING'} className="shrink-0 disabled:opacity-50">
+                {message.deliveryStatus === 'SENDING' || downloadingIds[attachment.id] ? <LoaderCircle size={17} className="animate-spin text-brand" /> : <Download size={17} className="text-gray-500" />}
+              </button>
+            </div>
           )
         })}
 
