@@ -134,7 +134,6 @@ const FMT_TAGS: Record<FmtType, string> = {
 
 export default function MessageInput({ sallamMode = false }: { sallamMode?: boolean }) {
   const [isEmpty, setIsEmpty] = useState(true)
-  const [isSending, setIsSending] = useState(false)
   const [isFocused, setIsFocused] = useState(false)
   const [showLinkInput, setShowLinkInput] = useState(false)
   const [linkUrl, setLinkUrl] = useState('')
@@ -356,30 +355,42 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
   // в”Ђв”Ђ Send в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
   const handleSend = async () => {
     const editor = editorRef.current
-    if (!editor || isSending) return
+    if (!editor) return
     const drafty = serializeToDrafty(editor)
     const text = draftyToMarkdown(drafty || '').trim()
     if (!text) return
 
-    setIsSending(true)
+    // Snapshot the action before clearing so the user can immediately compose again.
+    const editId = editingMessageId
+    const replyId = replyToId
+    const isEditing = !isE2EEChat && !!editId
+    const isReplying = !isE2EEChat && !editId && !!replyId
+
+    clearEditor()
     if (sallamMode) stopSallamTyping()
+    if (isEditing) startEdit(null)
+    if (isReplying) startReply(null)
+
     try {
       if (isE2EEChat) {
         await sendMessage(text, undefined, undefined, drafty)
-      } else if (editingMessageId) {
-        await editMessage(editingMessageId, text, drafty)
-        startEdit(null)
-      } else if (replyToId) {
-        await replyToMessage(replyToId, text, drafty)
-        startReply(null)
+      } else if (isEditing && editId) {
+        await editMessage(editId, text, drafty)
+      } else if (isReplying && replyId) {
+        await replyToMessage(replyId, text, drafty)
       } else {
         await sendMessage(text, undefined, undefined, drafty)
       }
-      clearEditor()
     } catch (error) {
       console.error('Message send failed:', error)
+      const currentEditor = editorRef.current
+      if (!currentEditor?.textContent?.trim()) {
+        if (currentEditor) currentEditor.innerHTML = mdToHtml(text)
+        checkEmpty()
+        if (isEditing && editId) startEdit(editId)
+        if (isReplying && replyId) startReply(replyId)
+      }
     } finally {
-      setIsSending(false)
       editorRef.current?.focus()
     }
   }
