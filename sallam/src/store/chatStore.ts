@@ -26,6 +26,8 @@ const CHAT_PREVIEW_CACHE_KEY = 'lastochka.chatPreviewCache.v1'
 const REACTION_CACHE_KEY = 'lastochka.reactionCache.v1'
 let searchRequestSequence = 0
 const sallamMessageLoadsInFlight = new Set<string>()
+const decryptedE2EEPlaintextCache = new Map<string, string>()
+const e2eeMessageCacheKey = (conversationId: string, messageId: string) => `${conversationId}:${messageId}`
 
 const SALLAM_SYNC_CURSOR_KEY = 'sallam.syncCursors.v1'
 const SALLAM_MESSAGES_CACHE_KEY = 'sallam.messages.v1'
@@ -1212,6 +1214,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
           console.warn('SALLAM encrypted history could not be fully decrypted:', error)
         }
       }
+      for (const [messageId, plaintext] of decryptedE2EEMessages) {
+        decryptedE2EEPlaintextCache.set(e2eeMessageCacheKey(conversationId, messageId), plaintext)
+      }
       const mappedMessages = incoming
         .map((message) => mapSallamMessageToMessage(message, session.userId))
         .map((message) => message.isEncrypted && decryptedE2EEMessages.has(message.id)
@@ -1228,6 +1233,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
           mergedById.set(message.id, preserveDecryptedText
             ? { ...message, isEncrypted: true, text: existing.text }
             : message)
+        }
+        // Rehydrate cached plaintext for every existing message, not only server deltas.
+        // The sync cursor can legitimately yield incoming=[], especially immediately after F5.
+        for (const [id, message] of mergedById) {
+          if (message.isEncrypted && message.text === t('msg.encrypted')) {
+            const plaintext = decryptedE2EEMessages.get(id) ?? decryptedE2EEPlaintextCache.get(e2eeMessageCacheKey(conversationId, id))
+            if (plaintext !== undefined) mergedById.set(id, { ...message, text: plaintext })
+          }
         }
         for (const update of receiptUpdates) {
           const existing = mergedById.get(update.messageId)
@@ -1328,34 +1341,59 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const pendingReceipt = sallamPendingReceiptSnapshots.get(pendingKey)
     const mapped = pendingReceipt ? applySallamReceiptSnapshot(mappedBase, pendingReceipt) : mappedBase
     if (pendingReceipt) sallamPendingReceiptSnapshots.delete(pendingKey)
+    const cachedPlaintext = decryptedE2EEPlaintextCache.get(e2eeMessageCacheKey(sallamMessage.conversationId, sallamMessage.id))
+    const mappedWithCache = mapped.isEncrypted && cachedPlaintext !== undefined
+      ? { ...mapped, text: cachedPlaintext }
+      : mapped
     set((state) => {
       const current = state.messages[sallamMessage.conversationId] || []
       const byId = new Map(current.map((message) => [message.id, message]))
-      if (mapped.expiresAt && mapped.expiresAt.getTime() <= Date.now()) byId.delete(mapped.id)
+      if (mappedWithCache.expiresAt && mappedWithCache.expiresAt.getTime() <= Date.now()) byId.delete(mappedWithCache.id)
       else {
-        const existing = byId.get(mapped.id)
+        const existing = byId.get(mappedWithCache.id)
         // Realtime message_created may race the E2EE envelope. Some API payloads
         // omit encryptionVersion, so never let that metadata event replace plaintext
         // already authenticated and decrypted from the matching envelope.
         const preserveDecryptedText = existing?.isEncrypted === true && existing.text !== t('msg.encrypted')
-        byId.set(mapped.id, {
+        byId.set(mappedWithCache.id, {
           ...existing,
-          ...mapped,
+          ...mappedWithCache,
           ...(preserveDecryptedText ? { isEncrypted: true, text: existing.text } : {}),
         })
       }
       const nextMessages = Array.from(byId.values()).sort((a, b) => a.ts.getTime() - b.ts.getTime())
-      const previewMessage = byId.get(mapped.id) ?? mapped
+      const previewMessage = byId.get(mappedWithCache.id) ?? mappedWithCache
       return {
         messages: { ...state.messages, [sallamMessage.conversationId]: nextMessages },
         // A reaction or edit on an older message must not replace the chat's last message.
         chats: sortChatsByPinnedAndTime(state.chats.map((chat) => chat.id === sallamMessage.conversationId
-          && (!chat.lastMessageTs || mapped.ts.getTime() >= new Date(chat.lastMessageTs).getTime())
+          && (!chat.lastMessageTs || mappedWithCache.ts.getTime() >= new Date(chat.lastMessageTs).getTime())
           ? { ...chat, lastMessage: messageToPreview(previewMessage), lastMessageTs: previewMessage.ts }
           : chat)),
       }
     })
     writeSallamMessagesCache(session.userId, sallamMessage.conversationId, get().messages[sallamMessage.conversationId] || [])
+    if (mapped.isEncrypted && mapped.text === t('msg.encrypted')) {
+      void readSallamE2EEMessageCache(session.userId, sallamMessage.conversationId).then((cache) => {
+        const plaintext = cache.get(sallamMessage.id)
+        if (plaintext === undefined) return
+        decryptedE2EEPlaintextCache.set(e2eeMessageCacheKey(sallamMessage.conversationId, sallamMessage.id), plaintext)
+        set((state) => {
+          const current = state.messages[sallamMessage.conversationId] || []
+          const next = current.map((item) => item.id === sallamMessage.id && item.isEncrypted
+            ? { ...item, text: plaintext }
+            : item)
+          const last = next[next.length - 1]
+          return {
+            messages: { ...state.messages, [sallamMessage.conversationId]: next },
+            chats: state.chats.map((chat) => chat.id === sallamMessage.conversationId && last
+              ? { ...chat, lastMessage: messageToPreview(last), lastMessageTs: last.ts }
+              : chat),
+          }
+        })
+        writeSallamMessagesCache(session.userId, sallamMessage.conversationId, get().messages[sallamMessage.conversationId] || [])
+      }).catch(() => undefined)
+    }
   },
 
   applySallamReceiptUpdates: (conversationId, updates) => {
