@@ -19,7 +19,7 @@ function formatDate(date: Date) {
   return new Date(date).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-export default function ChatProfileModal({ chat, messages, onClose, onSearch, onToggleMute, onBlock }: {
+export default function ChatProfileModal({ chat, messages, onClose, onSearch, onToggleMute, onOpenGroupSettings, onBlock }: {
   chat: Chat
   messages: Message[]
   onClose: () => void
