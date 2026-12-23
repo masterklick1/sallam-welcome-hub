@@ -431,8 +431,9 @@ export class SallamE2EEClient {
   async submitPreparedMessage(
     conversationId: string,
     prepared: { clientEnvelopeId: string; envelopes: Array<{ recipientDeviceId: string; ciphertext: string }> },
+    isForwarded = false,
   ): Promise<{ messageId: string; accepted: number; envelopeIds: string[] }> {
-    return this.api.sendEnvelopes(conversationId, prepared.clientEnvelopeId, prepared.envelopes);
+    return this.api.sendEnvelopes(conversationId, prepared.clientEnvelopeId, prepared.envelopes, isForwarded);
   }
 
   async decryptEnvelope(envelope: RelayEnvelope): Promise<string> {
