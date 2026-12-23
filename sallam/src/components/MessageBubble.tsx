@@ -108,7 +108,7 @@ function MarkdownText({
   const hasFormatting = segs.some((s) => s.t !== 'text')
 
   if (!hasFormatting) {
-    return <p className={className}>{text}</p>
+    return <p className={className}>{renderHighlightedText(text, highlightQuery)}</p>
   }
 
   return (
