@@ -49,7 +49,7 @@ export function mapSallamConversationToChat(
     e2eeAcceptedByMe: conversation.e2eeAcceptedByMe ?? false,
     typing: peer?.typing ?? false,
     ...(peer?.lastSeenAt ? { lastSeenAt: peer.lastSeenAt } : {}),
-    description: peer?.bio || undefined,
+    description: conversation.type === 'GROUP' ? (conversation.description || undefined) : (peer?.bio || undefined),
     isGroup: conversation.type === 'GROUP',
     membersCount: conversation.type === 'GROUP' ? conversation.members.length : undefined,
     lastMessage: preview,
