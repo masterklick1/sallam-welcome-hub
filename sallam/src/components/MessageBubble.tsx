@@ -422,7 +422,7 @@ export default function MessageBubble({
           </span>
         )}
 
-        {isGroupMessage && !isOwn && message.kind !== 'SYSTEM' && message.senderName && (
+        {isGroupMessage && !isOwn && message.senderName && (
           <div className="mb-1 text-[11px] font-semibold tracking-wide text-brand">
             {message.senderName}
           </div>
