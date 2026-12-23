@@ -814,6 +814,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
           onClose={() => setShowProfileModal(false)}
           onSearch={() => { setShowProfileModal(false); setSearchOpen(true); window.setTimeout(() => searchInputRef.current?.focus(), 50) }}
           onToggleMute={() => useChatStore.setState((state) => ({ chats: state.chats.map((item) => item.id === chat.id ? { ...item, muted: !item.muted } : item) }))}
+          onOpenGroupSettings={chat.isGroup ? () => { setShowProfileModal(false); openGroupSettingsModal(chat.id) } : undefined}
           onBlock={async () => {
             if (!chat.peerId) return
             if (!window.confirm(t('privacy.blockConfirm', { name: chat.name }))) return
