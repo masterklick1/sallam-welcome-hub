@@ -1,4 +1,4 @@
-import { createDatabase } from "./lib/database";
+import { createDatabase, createReusableDatabase } from "./lib/database";
 import { ApiError, errorResponse, readJsonBody } from "./lib/api-error";
 import { AuthService } from "./lib/auth-service";
 import { PrismaRegistrationRepository } from "./lib/prisma-registration-repository";
@@ -535,8 +535,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
     throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Encrypted delivery is not configured.");
   }
   const path = new URL(request.url).pathname;
-  const prisma = createDatabase(env);
-  let disconnectDeferred = false;
+  const prisma = createReusableDatabase(env);
   try {
     const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
     const fastEnvelopeSend = request.method === "POST" &&
@@ -646,7 +645,6 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
         },
         ...(ctx ? {
           schedulePersistence: (task: Promise<{ inserted: number }>, messageId: string) => {
-            disconnectDeferred = true;
             ctx.waitUntil(task
               .then(async (persisted) => {
                 if (persisted.inserted > 0) {
@@ -655,8 +653,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
               })
               .catch((error) => {
                 console.error("[SALLAM_E2EE] background persistence task failed", String(error));
-              })
-              .finally(() => prisma.$disconnect()));
+              }));
           },
         } : {}),
       });
@@ -678,7 +675,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
     }
     throw new ApiError(404, "NOT_FOUND", "Route not found.");
   } finally {
-    if (!disconnectDeferred) await prisma.$disconnect();
+    // E2EE uses an isolate-local Prisma client; do not disconnect it per request.
   }
 }
 
