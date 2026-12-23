@@ -487,7 +487,7 @@ export class ChatService {
     }
   }
 
-  async sendMessage(value: unknown, realtimeContext?: { sender: RealtimeSender }, preparedMedia?: { storageKey: string; fileName: string; mimeType: string; sizeBytes: number }) {
+  async sendMessage(value: unknown, realtimeContext?: { sender: RealtimeSender }, preparedMedia?: { storageKey: string; fileName: string; mimeType: string; sizeBytes: number } | Array<{ storageKey: string; fileName: string; mimeType: string; sizeBytes: number }>) {
     if (!isRecord(value)) throw new ApiError(422, "VALIDATION_FAILED", "Message details are invalid.");
     const conversationId = cleanString(value.conversationId, 64);
     const clientMessageId = cleanString(value.clientMessageId, 128);
@@ -639,18 +639,16 @@ export class ChatService {
                 receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
               },
             });
-        const createdAttachment = preparedMedia
-          ? await tx.attachment.create({
-              data: {
-                messageId: fullMessage.id,
-                storageKey: preparedMedia.storageKey,
-                fileName: preparedMedia.fileName,
-                mimeType: preparedMedia.mimeType,
-                sizeBytes: BigInt(preparedMedia.sizeBytes),
-              },
+        const preparedAttachments = preparedMedia ? (Array.isArray(preparedMedia) ? preparedMedia : [preparedMedia]) : [];
+        const createdAttachments = preparedAttachments.length
+          ? await tx.attachment.createManyAndReturn({
+              data: preparedAttachments.map((item) => ({
+                messageId: fullMessage.id, storageKey: item.storageKey, fileName: item.fileName,
+                mimeType: item.mimeType, sizeBytes: BigInt(item.sizeBytes),
+              })),
               select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true },
             })
-          : null;
+          : [];
         timing.transactionMessageCreateMs = Math.round((performance.now() - messageCreateStartedAt) * 10) / 10;
         const conversationUpdateStartedAt = performance.now();
         await tx.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: fullMessage.createdAt } });
@@ -658,7 +656,7 @@ export class ChatService {
         return {
           ...fullMessage,
           replyTo: fullMessage.replyTo?.conversationId === conversationId ? fullMessage.replyTo : null,
-          attachments: (createdAttachment ? [createdAttachment] : (fullMessage.attachments ?? [])).map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
+          attachments: (createdAttachments.length ? createdAttachments : (fullMessage.attachments ?? [])).map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
         };
       });
       timing.transactionMs = Math.round((performance.now() - transactionStartedAt) * 10) / 10;

@@ -384,18 +384,26 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
         }
       }
       let preparedMedia: Awaited<ReturnType<NonNullable<typeof media>["prepareMessageAttachment"]>> | undefined;
+      let forwardedMedia: Awaited<ReturnType<NonNullable<typeof media>["prepareForwardAttachments"]>> | undefined;
       try {
-        if (input.uploadId !== undefined) {
+        if (input.sourceAttachmentIds !== undefined) {
+          if (!media) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Private media storage is not configured.");
+          if (input.uploadId !== undefined) throw new ApiError(422, "VALIDATION_FAILED", "Cannot combine a new upload with forwarded attachments.");
+          forwardedMedia = await media.prepareForwardAttachments(input.sourceAttachmentIds);
+        } else if (input.uploadId !== undefined) {
           if (!media) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Private media storage is not configured.");
           preparedMedia = await media.prepareMessageAttachment(input.uploadId);
         }
-        data = await service.sendMessage(input, undefined, preparedMedia);
+        data = await service.sendMessage(input, undefined, forwardedMedia ?? preparedMedia);
         if (preparedMedia) await media!.finalizeMessageAttachment(preparedMedia).catch((cleanupError) => {
           console.warn("[SALLAM_MEDIA] Staging cleanup deferred after committed message:", cleanupError);
         });
       } catch (error) {
         if (preparedMedia) await media!.rollbackMessageAttachment(preparedMedia).catch((cleanupError) => {
           console.error("[SALLAM_MEDIA] Atomic message attachment rollback failed:", cleanupError);
+        });
+        if (forwardedMedia?.length) await media!.rollbackForwardAttachments(forwardedMedia).catch((cleanupError) => {
+          console.error("[SALLAM_MEDIA] Forwarded R2 rollback failed:", cleanupError);
         });
         throw error;
       }

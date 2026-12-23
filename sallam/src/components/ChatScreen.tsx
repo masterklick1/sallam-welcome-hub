@@ -172,25 +172,22 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
     }
   }
 
-  const forwardMessage = async () => {
+  const forwardMessage = () => {
     const source = messages[activeChatId || '']?.find((item) => item.id === forwardMessageId)
     if (!source || !activeChatId || !selectedForwardChatIds.length) return
     if (source.isEncrypted && source.text === t('msg.encrypted')) { window.alert('Сначала дождитесь расшифровки сообщения на этом устройстве.'); return }
     if (source.isEncrypted && !window.confirm('Переслать расшифрованный текст в обычные чаты? В целевых чатах сообщение будет обычным, не E2EE.')) return
-    setForwardBusy(true)
-    try {
-      await forwardSallamMessage(selectedForwardChatIds, source.id)
-      setForwardMessageId(null)
-      setSelectedForwardChatIds([])
-      setForwardSearchQuery('')
-      setContextMenu(null)
-      window.alert('Сообщение переслано.')
-    } catch (error) {
+    const targets = [...selectedForwardChatIds]
+    const sourceId = source.id
+    setForwardMessageId(null)
+    setSelectedForwardChatIds([])
+    setForwardSearchQuery('')
+    setContextMenu(null)
+    setForwardBusy(false)
+    void forwardSallamMessage(targets, sourceId).catch((error) => {
       console.error('SALLAM forward failed:', error)
       window.alert(error instanceof Error ? error.message : 'Не удалось переслать сообщение.')
-    } finally {
-      setForwardBusy(false)
-    }
+    })
   }
 
   const scrollToPinnedMessage = (messageId: string) => {
