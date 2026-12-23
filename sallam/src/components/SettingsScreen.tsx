@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { LANGUAGES, localeOf, useT } from '@/lib/i18n'
 import { useChatStore } from '@/store/chatStore'
 import { useAuthStore } from '@/store/auth'
-import { getSallamPrivacy, updateSallamPrivacy, listSallamBlocked, unblockSallamUser, changeSallamPassword, revokeOtherSallamSessions, updateMySallamProfile, type SallamAudience, type SallamBlockedUser } from '@/lib/sallam-api'
+import { getSallamPrivacy, updateSallamPrivacy, listSallamBlocked, unblockSallamUser, changeSallamPassword, revokeOtherSallamSessions, updateMySallamProfile, uploadMySallamAvatar, downloadMySallamAvatar, type SallamAudience, type SallamBlockedUser } from '@/lib/sallam-api'
 import { useUserSettingsStore, type AccentColor } from '@/store/userSettingsStore'
 import BotsScreen from './BotsScreen'
 import { listSallamDevices, revokeSallamDevice, type SallamDevice } from '@/lib/sallam-api'
@@ -96,6 +96,7 @@ export default function SettingsScreen() {
   const [profileName, setProfileName] = useState(displayName || '')
   const [profileBio, setProfileBio] = useState('')
   const [avatarDataUrl, setAvatarDataUrl] = useState<string | null>(avatar || null)
+  const [selectedAvatarFile, setSelectedAvatarFile] = useState<File | null>(null)
 
   useEffect(() => {
     if (view !== 'settings') setDetailView('none')
@@ -194,6 +195,12 @@ export default function SettingsScreen() {
   const onAvatarSelected = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
+    if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type)) {
+      setProfileError(t('profile.saveFailed'))
+      e.target.value = ''
+      return
+    }
+    setSelectedAvatarFile(file)
     const reader = new FileReader()
     reader.onload = () => {
       const result = typeof reader.result === 'string' ? reader.result : null
@@ -212,6 +219,15 @@ export default function SettingsScreen() {
     setProfileError('')
     setProfileSuccess('')
     try {
+      if (selectedAvatarFile) {
+        await uploadMySallamAvatar(selectedAvatarFile)
+        const savedAvatar = URL.createObjectURL(await downloadMySallamAvatar())
+        const previousAvatar = useAuthStore.getState().avatar
+        useAuthStore.setState({ avatar: savedAvatar })
+        if (previousAvatar?.startsWith('blob:')) URL.revokeObjectURL(previousAvatar)
+        setAvatarDataUrl(savedAvatar)
+        setSelectedAvatarFile(null)
+      }
       const updated = await updateMySallamProfile({
         displayName: safeName,
         bio: profileBio.trim() || null,
