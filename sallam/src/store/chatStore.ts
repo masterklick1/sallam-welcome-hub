@@ -4,7 +4,7 @@ import type { Chat, Message, Reaction, StickerPack } from '@/types'
 import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createImageDrafty, uploadFile, getFileUrl } from '@/lib/tinode-client'
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
 import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
-import { createSallamGroup, getSallamGroupDetails, updateSallamGroup, addSallamGroupMember, removeSallamGroupMember, regenerateSallamGroupInvite, createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, discardSallamUpload, pinSallamConversationMessage, unpinSallamConversationMessage, acceptSallamConversationE2EE, disableSallamConversationE2EE, declineSallamConversationE2EE } from '@/lib/sallam-api'
+import { createSallamGroup, getSallamGroupDetails, updateSallamGroup, addSallamGroupMember, removeSallamGroupMember, changeSallamGroupMemberRole, regenerateSallamGroupInvite, createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, discardSallamUpload, pinSallamConversationMessage, unpinSallamConversationMessage, acceptSallamConversationE2EE, disableSallamConversationE2EE, declineSallamConversationE2EE } from '@/lib/sallam-api'
 import type { SallamMessage, SallamE2EEAcceptance, TranslationLanguage } from '@/lib/sallam-api'
 import { mapSallamConversationToChat, mapSallamMessageToMessage, mapSallamReactions } from '@/lib/sallam-chat-adapter'
 import { markSallamConversationReadRealtime, sendSallamE2EEEnvelopesRealtime, sendSallamMessageRealtime } from '@/lib/sallam-realtime'
@@ -481,6 +481,7 @@ interface ChatState {
   updateGroupSettings: (groupId: string, patch: Partial<GroupSettings>) => void
   addGroupMember: (groupId: string, userId: string) => Promise<void>
   removeGroupMember: (groupId: string, userId: string) => Promise<void>
+  changeGroupMemberRole: (groupId: string, userId: string, role: 'ADMIN' | 'MEMBER') => Promise<void>
   regenerateGroupInviteLink: (groupId: string) => Promise<void>
   setSearchQuery: (query: string) => void
   searchUsers: (query: string) => Promise<void>
@@ -844,6 +845,18 @@ export const useChatStore = create<ChatState>((set, get) => ({
         members: details.members.map((member) => ({ id: member.id, name: member.displayName, role: member.role })),
       } },
       chats: state.chats.map((chat) => chat.id === groupId ? { ...chat, membersCount: details.members.length } : chat),
+    }));
+  },
+
+  changeGroupMemberRole: async (groupId, userId, role) => {
+    await changeSallamGroupMemberRole(groupId, userId, role);
+    const details = await getSallamGroupDetails(groupId);
+    set((state) => ({
+      groupSettings: { ...state.groupSettings, [groupId]: {
+        ...(state.groupSettings[groupId] || { icon: '👥', groupType: 'private' as const }),
+        inviteLink: details.inviteLink || '',
+        members: details.members.map((member) => ({ id: member.id, name: member.displayName, role: member.role })),
+      } },
     }));
   },
 
