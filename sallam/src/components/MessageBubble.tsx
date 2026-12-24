@@ -426,11 +426,11 @@ export default function MessageBubble({
       <div
         id={`msg-${message.id}`}
         className={clsx(
-          'relative max-w-[78%] px-3.5 pt-2.5 pb-2 transition-all duration-500',
+          'sgo-message-bubble relative max-w-[78%] px-3.5 pt-2.5 pb-2 transition-all duration-500',
           highlighted && 'ring-2 ring-brand/50 bg-brand/10 shadow-[0_0_0_5px_rgba(59,130,246,0.10)]',
           isOwn
-            ? 'bg-gradient-to-br from-bubble-own to-[#e0e7ff] dark:from-bubble-own-dark dark:to-[#234365] rounded-bubble rounded-br-[6px]'
-            : 'bg-white dark:bg-bubble-peer-dark rounded-bubble rounded-bl-[6px] shadow-bubble border border-gray-100/40 dark:border-gray-700/20',
+            ? 'sgo-message-bubble-own bg-gradient-to-br from-bubble-own to-[#e0e7ff] dark:from-bubble-own-dark dark:to-[#234365] rounded-bubble rounded-br-[6px]'
+            : 'sgo-message-bubble-peer bg-white dark:bg-bubble-peer-dark rounded-bubble rounded-bl-[6px] shadow-bubble border border-gray-100/40 dark:border-gray-700/20',
           showTail && isOwn && 'rounded-br-[16px]',
           showTail && !isOwn && 'rounded-bl-[16px]'
         )}
@@ -439,7 +439,7 @@ export default function MessageBubble({
         {showReactionPicker && (
           <div
             className={clsx(
-              'absolute -top-12 z-20 rounded-full px-2 py-1.5 bg-white/95 dark:bg-surface-dark/95 border border-gray-200/70 dark:border-gray-700/50 shadow-xl flex items-center gap-1.5',
+              'sgo-message-reaction-picker absolute -top-12 z-20 rounded-full px-2 py-1.5 bg-white/95 dark:bg-surface-dark/95 border border-gray-200/70 dark:border-gray-700/50 shadow-xl flex items-center gap-1.5',
               isOwn ? 'right-0' : 'left-0',
             )}
             onClick={(event) => event.stopPropagation()}
@@ -726,7 +726,7 @@ export function ReactionsBar({ reactions, currentUserId, onReactionClick }: Reac
   }, {})
 
   return (
-    <div className="flex flex-wrap gap-1.5 animate-scale-in">
+    <div className="sgo-message-reactions flex flex-wrap gap-1.5 animate-scale-in">
       {Object.entries(grouped).map(([emoji, data]) => (
         <button
           key={emoji}
