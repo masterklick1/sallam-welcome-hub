@@ -329,6 +329,7 @@ const rows = {
   'call.cameraOn': ['Выключить камеру', 'Turn camera off', 'Kamerani oʻchirish', 'Камераны өшіру', 'Хомӯш кардани камера'],
   'call.cameraOff': ['Включить камеру', 'Turn camera on', 'Kamerani yoqish', 'Камераны қосу', 'Фаъол кардани камера'],
   'call.close': ['Закрыть', 'Close', 'Yopish', 'Жабу', 'Пӯшидан'],
+  'call.pictureInPicture': ['Открыть в мини-окне', 'Open picture-in-picture', 'Kichik oynada ochish', 'Шағын терезеде ашу', 'Дар равзанаи хурд кушодан'],
   'call.contact': ['Контакт', 'Contact', 'Kontakt', 'Контакт', 'Тамос'],
   'call.system.audio': ['Аудиозвонок', 'Audio call', 'Audio qoʻngʻiroq', 'Аудиоқоңырау', 'Занги аудио'],
   'call.system.video': ['Видеозвонок', 'Video call', 'Video qoʻngʻiroq', 'Бейнеқоңырау', 'Занги видео'],
