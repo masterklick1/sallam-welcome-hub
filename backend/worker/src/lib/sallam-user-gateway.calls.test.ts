@@ -270,4 +270,30 @@ describe("SALLAM call signaling Durable Object", () => {
     expect(storage.setAlarm).toHaveBeenCalledWith(expect.any(Number));
   });
 
+  it("clears an orphaned active reservation when a terminal event is replayed", async () => {
+    const { storage, values } = memoryStorage({ "call:active": callId });
+    const gateway = new SallamUserGateway({ storage, getWebSockets: () => [] } as unknown as DurableObjectState);
+    const response = await gateway.fetch(new Request("https://sallam-realtime/call-action", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ callId, action: "ended", actorId: userA }),
+    }));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ accepted: true, status: "orphan_reservation_cleared" });
+    expect(values.has("call:active")).toBe(false);
+  });
+
+  it("does not clear a newer call reservation when an old terminal event is replayed", async () => {
+    const newerCallId = "00000000-0000-4000-8000-0000000000d2";
+    const { storage, values } = memoryStorage({ "call:active": newerCallId });
+    const gateway = new SallamUserGateway({ storage, getWebSockets: () => [] } as unknown as DurableObjectState);
+    const response = await gateway.fetch(new Request("https://sallam-realtime/call-action", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ callId, action: "ended", actorId: userA }),
+    }));
+
+    expect(response.status).toBe(409);
+    expect(values.get("call:active")).toBe(newerCallId);
+  });
+
 });
