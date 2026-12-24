@@ -187,7 +187,8 @@ class SallamCallManager {
   private async preparePeer(mediaType: SallamCallMediaType): Promise<void> {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error(t('call.error.media'))
     // Request media directly from the user's click/answer gesture before network work.
-    const videoConstraints: MediaTrackConstraints = { facingMode: 'user', width: { ideal: 1280, max: 1920 }, height: { ideal: 720, max: 1080 }, frameRate: { ideal: 30, max: 60 } }\n    const localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: mediaType === 'video' ? videoConstraints : false })
+    const videoConstraints: MediaTrackConstraints = { facingMode: 'user', width: { ideal: 1280, max: 1920 }, height: { ideal: 720, max: 1080 }, frameRate: { ideal: 30, max: 60 } }
+    const localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: mediaType === 'video' ? videoConstraints : false })
     let iceServers: RTCIceServer[]
     try {
       ({ iceServers } = await getSallamIceServers())
@@ -217,7 +218,8 @@ class SallamCallManager {
       if (peer.connectionState === 'connected') {
         if (this.disconnectTimer !== null) window.clearTimeout(this.disconnectTimer)
         this.disconnectTimer = null
-        stopAllSounds()\n        this.setState({ ...this.state, status: 'active', connectedAt: this.state.connectedAt ?? Date.now() })
+        stopAllSounds()
+        this.setState({ ...this.state, status: 'active', connectedAt: this.state.connectedAt ?? Date.now() })
       } else if (peer.connectionState === 'failed' || peer.connectionState === 'closed') {
         void this.endCall()
       } else if (peer.connectionState === 'disconnected') {
@@ -225,7 +227,8 @@ class SallamCallManager {
         this.disconnectTimer = window.setTimeout(() => { void this.endCall() }, 8000)
       }
     }
-    const facingMode = localStream.getVideoTracks()[0]?.getSettings().facingMode\n    this.setState({ ...this.state, localStream, localFacingMode: facingMode })
+    const facingMode = localStream.getVideoTracks()[0]?.getSettings().facingMode
+    this.setState({ ...this.state, localStream, localFacingMode: facingMode })
   }
 
   private onCallEvent = (event: Event): void => {
@@ -342,7 +345,8 @@ class SallamCallManager {
         void endSallamCallRealtime(current.conversationId, current.callId).catch(() => undefined)
       }
     }
-    stopAllSounds()\n    this.recordHistory(current, current.status === 'incoming' ? 'REJECTED' : 'FAILED')
+    stopAllSounds()
+    this.recordHistory(current, current.status === 'incoming' ? 'REJECTED' : 'FAILED')
     this.releaseMedia()
     this.setState({ ...idleState(), error: message })
   }
