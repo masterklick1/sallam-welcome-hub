@@ -339,7 +339,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[16px] font-semibold text-gray-900 dark:text-gray-100">{chat.name}</span>
-            <span className="sgo-chat-presence block truncate text-[12px] text-gray-500 dark:text-gray-400">
+            <span className="sgo-chat-presence block max-w-full overflow-x-auto whitespace-nowrap text-[12px] text-gray-500 dark:text-gray-400" title={chat.typing ? t('chat.typing') : chat.presenceHidden ? t('chat.lastSeenRecently') : chat.online ? t('chat.online') : chat.isGroup ? t('chat.members', { n: chat.membersCount ?? 0 }) : chat.lastSeenAt ? formatLastSeen(language, chat.lastSeenAt) : (chat.lastSeenText || t('chat.offline'))}>
               {chat.typing ? <span className="sgo-chat-typing font-medium text-brand">{t('chat.typing')}</span>
                 : chat.presenceHidden ? <span>{t('chat.lastSeenRecently')}</span>
                 : chat.online ? <span className="sgo-chat-online text-online">{t('chat.online')}</span>
