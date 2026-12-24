@@ -815,7 +815,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
               <button type="button" disabled={forwardBusy} onClick={() => { setForwardMessageId(null); setSelectedForwardChatIds([]) }} aria-label="Закрыть"><X size={20} /></button>
             </div>
             <input value={forwardSearchQuery} onChange={(event) => setForwardSearchQuery(event.target.value)} placeholder="Поиск чата" className="mb-2 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm outline-none focus:border-brand dark:border-gray-700 dark:bg-white/5 dark:text-white" />
-            <div className="max-h-[48vh] overflow-y-auto">
+            <div className="sgo-viewport-scroll max-h-[48vh] overflow-y-auto">
               {forwardTargets.length ? forwardTargets.map((target) => {
                 const checked = selectedForwardChatIds.includes(target.id)
                 return <label key={target.id} className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-3 text-sm text-gray-900 hover:bg-gray-100 dark:text-gray-100 dark:hover:bg-white/10">
