@@ -93,7 +93,7 @@ describe("privacy settings and disappearing messages", () => {
   it("erases expired messages together with their files", async () => {
     const now = new Date("2026-12-21T00:00:00Z");
     const deleteMany = vi.fn().mockResolvedValue({ count: 2 });
-    const db = { message: {
+    const db = { attachment: { findMany: vi.fn().mockResolvedValue([]) }, message: {
       findMany: vi.fn().mockResolvedValue([{ id: "m1", attachments: [{ storageKey: "k1" }] }, { id: "m2", attachments: [] }]),
       deleteMany,
     } };
@@ -102,6 +102,53 @@ describe("privacy settings and disappearing messages", () => {
     expect(db.message.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { expiresAt: { lte: now } } }));
     expect(bucket.delete).toHaveBeenCalledWith(["k1"]);
     expect(deleteMany).toHaveBeenCalledWith({ where: { id: { in: ["m1", "m2"] }, expiresAt: { lte: now } } });
+  });
+
+  it.each(["original", "forward"])("keeps shared files when the %s expires", async (expiredId) => {
+    const db = {
+      message: {
+        findMany: vi.fn().mockResolvedValue([{ id: expiredId, attachments: [{ storageKey: "shared" }, { storageKey: "private" }] }]),
+        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      attachment: { findMany: vi.fn().mockResolvedValue([{ storageKey: "shared" }]) },
+    };
+    const bucket = { delete: vi.fn().mockResolvedValue(undefined) };
+    await expect(purgeExpiredMessages(db as never, bucket)).resolves.toEqual({ deleted: 1 });
+    expect(db.attachment.findMany).toHaveBeenCalledWith({
+      where: { storageKey: { in: ["shared", "private"] }, messageId: { notIn: [expiredId] } },
+      select: { storageKey: true }, distinct: ["storageKey"],
+    });
+    expect(bucket.delete).toHaveBeenCalledWith(["private"]);
+  });
+
+  it("deletes a shared object once when its last references expire in the same batch", async () => {
+    const db = {
+      message: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: "original", attachments: [{ storageKey: "shared" }] },
+          { id: "forward", attachments: [{ storageKey: "shared" }] },
+        ]),
+        deleteMany: vi.fn().mockResolvedValue({ count: 2 }),
+      },
+      attachment: { findMany: vi.fn().mockResolvedValue([]) },
+    };
+    const bucket = { delete: vi.fn().mockResolvedValue(undefined) };
+    await expect(purgeExpiredMessages(db as never, bucket)).resolves.toEqual({ deleted: 2 });
+    expect(bucket.delete).toHaveBeenCalledExactlyOnceWith(["shared"]);
+  });
+
+  it("does not erase a shared object still referenced outside the purge batch", async () => {
+    const db = {
+      message: {
+        findMany: vi.fn().mockResolvedValue([{ id: "expired", attachments: [{ storageKey: "shared" }] }]),
+        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      attachment: { findMany: vi.fn().mockResolvedValue([{ storageKey: "shared" }]) },
+    };
+    const bucket = { delete: vi.fn() };
+    await purgeExpiredMessages(db as never, bucket);
+    expect(bucket.delete).not.toHaveBeenCalled();
+    expect(db.message.deleteMany).toHaveBeenCalledOnce();
   });
 
   it("never returns an expired message in the chat history", async () => {

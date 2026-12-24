@@ -27,3 +27,8 @@
   - [ ] "Who can add me to groups" waits for group chats on the server.
 - [ ] Stage 4. What makes SALLAM GO different: secret end-to-end chats, hidden chats, one-tap translation, no-forward chats (agree each item first).
 - [ ] Stage 5. Comfort: browser notifications, install as app, folders/archive/mute, search inside a chat.
+
+# Project monitoring — 2026-12-24
+- [x] Preserve shared forwarded files when disappearing messages expire; regression tests.
+- [x] Open cached chats only through SALLAM after inbox resolution; browser and regression checks.
+- [x] Verify checks (164 server tests, 15 client tests, browser with mocked API, type checks); no publication or Worker deployment.

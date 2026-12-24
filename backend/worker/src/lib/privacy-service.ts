@@ -145,8 +145,20 @@ export async function purgeExpiredMessages(
     select: { id: true, attachments: { select: { storageKey: true } } },
   });
   if (!expired.length) return { deleted: 0 };
-  const keys = expired.flatMap((message) => message.attachments.map((attachment) => attachment.storageKey));
-  if (keys.length && bucket) await bucket.delete(keys);
+  const expiredIds = expired.map((message) => message.id);
+  const keys = [...new Set(expired.flatMap((message) => message.attachments.map((attachment) => attachment.storageKey)))];
+  if (keys.length && bucket) {
+    // Forwarded attachments share immutable R2 objects. Even an expired message
+    // outside this bounded batch still owns its reference until it is purged.
+    const retained = await db.attachment.findMany({
+      where: { storageKey: { in: keys }, messageId: { notIn: expiredIds } },
+      select: { storageKey: true },
+      distinct: ["storageKey"],
+    });
+    const retainedKeys = new Set(retained.map((attachment) => attachment.storageKey));
+    const unreferencedKeys = keys.filter((key) => !retainedKeys.has(key));
+    if (unreferencedKeys.length) await bucket.delete(unreferencedKeys);
+  }
   const result = await db.message.deleteMany({ where: { id: { in: expired.map((message) => message.id) }, expiresAt: { lte: now } } });
   return { deleted: result.count };
 }

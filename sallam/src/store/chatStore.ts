@@ -25,6 +25,7 @@ const previewHydrationInFlight = new Set<string>()
 const CHAT_PREVIEW_CACHE_KEY = 'lastochka.chatPreviewCache.v1'
 const REACTION_CACHE_KEY = 'lastochka.reactionCache.v1'
 let searchRequestSequence = 0
+let chatOpenRequestSequence = 0
 const sallamMessageLoadsInFlight = new Set<string>()
 const decryptedE2EEPlaintextCache = new Map<string, string>()
 const e2eeMessageCacheKey = (conversationId: string, messageId: string) => `${conversationId}:${messageId}`
@@ -639,75 +640,24 @@ export const useChatStore = create<ChatState>((set, get) => ({
   ],
 
   setActiveChat: (id) => {
-    set((state) => {
-      const exists = state.chats.some((chat) => chat.id === id)
-      const fromSearch = state.searchResults.find((chat) => chat.id === id)
-      const shouldAdd = !exists && !!fromSearch
-
-      return {
-        activeChatId: id,
-        view: 'chat',
-        showEmojiPicker: false,
-        showStickerPicker: false,
-        chats: shouldAdd && fromSearch ? [fromSearch, ...state.chats] : state.chats,
-      }
-    })
-
+    const requestId = ++chatOpenRequestSequence
     if (!id) return
 
-    if (get().sallamConversationIds.includes(id)) {
-      void get().loadSallamMessages(id)
-      return
-    }
-
-    const tn = getTinode()
-    const topic = tn.getTopic(id)
-    topic.onData = (msg: TinodeMessage) => {
-      get()._addMessage(id, msg)
-    }
-
-    const loadTopic = async () => {
-      try {
-        if (!topic.isSubscribed()) {
-          await topic.subscribe(
-            topic.startMetaQuery()
-              .withLaterDesc()
-              .withLaterSub()
-              .withLaterData(MESSAGES_PAGE)
-              .build(),
-          )
-        }
-        cacheTopicSubscribers(topic)
-
-        const myUserId = tn.getCurrentUserID()
-        const loaded: Message[] = []
-        topic.messages((msg: TinodeMessage) => {
-          loaded.push(tinodeMsgToMessage(id, msg, myUserId))
-        })
-        loaded.sort((a, b) => a.ts.getTime() - b.ts.getTime())
-        const lastLoaded = loaded.length > 0 ? loaded[loaded.length - 1] : undefined
-        set((state) => ({
-          messages: { ...state.messages, [id]: loaded },
-          chats: state.chats.map((chat) =>
-            chat.id === id
-              ? {
-                  ...chat,
-                  lastMessage: messageToPreview(lastLoaded) ?? chat.lastMessage,
-                  lastMessageTs: lastLoaded?.ts ?? chat.lastMessageTs,
-                }
-              : chat,
-          ),
-        }))
-
-        if ((topic.getDesc()?.unread ?? 0) > 0) {
-          topic.noteRead()
-        }
-      } catch {
-        // ignore topic load failures; user can retry by reopening chat
+    const open = async () => {
+      // Cached rows are visible before the authenticated inbox has loaded.
+      // Resolve them through SALLAM, never through the disabled legacy SDK.
+      if (!get().sallamConversationIds.includes(id)) await get().initFromSallam()
+      if (requestId !== chatOpenRequestSequence) return
+      if (!get().sallamConversationIds.includes(id)) {
+        window.alert(t('err.chatLoad'))
+        return
       }
+      set({ activeChatId: id, view: 'chat', showEmojiPicker: false, showStickerPicker: false })
+      await get().loadSallamMessages(id)
     }
-
-    void loadTopic()
+    void open().catch(() => {
+      if (requestId === chatOpenRequestSequence) window.alert(t('err.chatLoad'))
+    })
   },
 
   deleteChat: async (chatId) => {
@@ -1155,18 +1105,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
         const serverDirectPeerIds = new Set(
           mappedChats.filter((chat) => !chat.isGroup).map((chat) => chat.peerId).filter(Boolean),
         )
-        // Cached SALLAM rows may have been loaded before sallamConversationIds
-        // was restored. Never append a cached row already represented by the
-        // authoritative server inbox (including legacy direct-chat IDs).
-        const preservedChats = state.chats.filter((chat) =>
-          !state.sallamConversationIds.includes(chat.id) &&
-          !serverConversationIds.has(chat.id) &&
-          !(chat.peerId ? serverDirectPeerIds.has(chat.peerId) : false),
-        )
+        // The authenticated inbox replaces cached and legacy-only rows.
         const mergedChats = [
           ...mappedChats,
           ...(preserveActiveChat && activeSallamChat && !serverConversationIds.has(activeSallamChat.id) && !(activeSallamChat.peerId ? serverDirectPeerIds.has(activeSallamChat.peerId || '') : false) ? [activeSallamChat] : []),
-          ...preservedChats,
         ]
         return {
           sallamConversationIds: preserveActiveChat && activeSallamChat
