@@ -468,7 +468,7 @@ export default function SettingsScreen() {
 
     if (detailView === 'devices') {
       return (
-        <div className="pt-4 px-4 space-y-4">
+        <div className="sgo-device-settings pt-4 px-4 space-y-4">
           <DeviceLinkPanel mode="approve" />
           <div className="flex items-center justify-between gap-3">
             <div>
