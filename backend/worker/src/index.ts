@@ -356,6 +356,8 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       data = await media.uploadUserAvatar(request);
     } else if (path === "/api/v1/users/me/avatar" && request.method === "GET" && media) {
       return await media.downloadUserAvatar();
+    } else if (new RegExp("^/api/v1/users/[0-9a-f-]{36}/avatar$", "i").test(path) && request.method === "GET" && media) {
+      return await media.downloadPeerUserAvatar(path.split("/")[4]!);
     } else if (path === "/api/v1/groups/discover" && request.method === "GET") {
       data = await service.discoverPublicGroups(url.searchParams.get("q"));
     } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}\/join$/i.test(path) && request.method === "POST") {
@@ -909,6 +911,7 @@ export default {
         url.pathname === "/api/v1/presence/heartbeat" ||
         url.pathname === "/api/v1/users/me" ||
         url.pathname === "/api/v1/users/me/avatar" ||
+        new RegExp("^/api/v1/users/[0-9a-f-]{36}/avatar$", "i").test(url.pathname) ||
         url.pathname === "/api/v1/users/search" ||
         url.pathname === "/api/v1/contacts" ||
         url.pathname === "/api/v1/privacy" ||

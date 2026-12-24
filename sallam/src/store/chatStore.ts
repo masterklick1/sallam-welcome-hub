@@ -4,7 +4,7 @@ import type { Chat, Message, Reaction, StickerPack } from '@/types'
 import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createImageDrafty, uploadFile, getFileUrl } from '@/lib/tinode-client'
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
 import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
-import { createSallamGroup, getSallamGroupDetails, updateSallamGroup, uploadSallamGroupAvatar, downloadSallamGroupAvatar, addSallamGroupMember, removeSallamGroupMember, changeSallamGroupMemberRole, regenerateSallamGroupInvite, transferSallamGroupOwnership, deleteSallamGroup, createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, discardSallamUpload, pinSallamConversationMessage, unpinSallamConversationMessage, acceptSallamConversationE2EE, disableSallamConversationE2EE, declineSallamConversationE2EE } from '@/lib/sallam-api'
+import { createSallamGroup, getSallamGroupDetails, updateSallamGroup, uploadSallamGroupAvatar, downloadSallamGroupAvatar, downloadSallamUserAvatar, addSallamGroupMember, removeSallamGroupMember, changeSallamGroupMemberRole, regenerateSallamGroupInvite, transferSallamGroupOwnership, deleteSallamGroup, createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, discardSallamUpload, pinSallamConversationMessage, unpinSallamConversationMessage, acceptSallamConversationE2EE, disableSallamConversationE2EE, declineSallamConversationE2EE } from '@/lib/sallam-api'
 import type { SallamMessage, SallamE2EEAcceptance, TranslationLanguage } from '@/lib/sallam-api'
 import { mapSallamConversationToChat, mapSallamMessageToMessage, mapSallamReactions } from '@/lib/sallam-chat-adapter'
 import { markSallamConversationReadRealtime, sendSallamE2EEEnvelopesRealtime, sendSallamMessageRealtime } from '@/lib/sallam-realtime'
@@ -1123,6 +1123,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
       // server refresh runs in the background. Keep the cache scoped to this user.
       writeContactsCache(get().chats)
   
+      // Direct-chat profile photos are private R2 objects. Fetch each peer once per inbox refresh.
+      const peerAvatarUsers = new Set<string>();
+      for (const conversation of uniqueConversations) {
+        if (conversation.type !== 'DIRECT') continue;
+        const peer = conversation.members.find((member) => member.id !== session.userId);
+        if (peer?.id && peer.avatarKey) peerAvatarUsers.add(peer.id);
+      }
+      await Promise.allSettled([...peerAvatarUsers].map(async (peerId) => {
+        const blob = await downloadSallamUserAvatar(peerId);
+        const avatarUrl = URL.createObjectURL(blob);
+        const latestSession = readSallamSession();
+        if (!latestSession?.userId || latestSession.userId !== session.userId) { URL.revokeObjectURL(avatarUrl); return; }
+        set((state) => ({ chats: state.chats.map((chat) => chat.peerId === peerId ? { ...chat, avatar: avatarUrl } : chat) }));
+      }))
+
       // Group avatars are stored in private R2 and represented in the UI by
       // temporary blob URLs. Rehydrate them from the authenticated avatar endpoint
       // after every app start so refreshes and other members see the same photo.
