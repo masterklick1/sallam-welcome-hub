@@ -1993,7 +1993,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           if (imageFile) {
             const { encryptedBlob, rawKey, iv } = await encryptMediaFile(imageFile)
             const encryptedFile = new File([encryptedBlob], 'encrypted.bin', { type: 'application/octet-stream' })
-            const uploaded = await uploadSallamFile(encryptedFile, onUploadProgress)
+            const uploaded = await uploadSallamFile(encryptedFile, onUploadProgress, { encrypted: true })
             stagedUploadId = uploaded.uploadId
             const mimeType = imageFile.type || 'application/octet-stream'
             const kind = mimeType.startsWith('image/') ? 'IMAGE'
