@@ -523,7 +523,7 @@ describe("E2EERelayService encrypted envelopes", () => {
       userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
         $queryRawUnsafe: vi.fn().mockResolvedValue([]),
-        message: { findUnique: vi.fn().mockResolvedValue({ id: existingId, conversationId: CHAT, encryptionVersion: 1, text: null }) },
+        message: { findUnique: vi.fn().mockResolvedValue({ id: existingId, conversationId: CHAT, encryptionVersion: 1, kind: "TEXT", text: null, attachments: [] }) },
         e2EEEnvelope: { findMany: findStored },
       })),
     } as never);
