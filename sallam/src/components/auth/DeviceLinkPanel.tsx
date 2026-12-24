@@ -261,7 +261,7 @@ export default function DeviceLinkPanel({ mode, onBack }: Props) {
         </div>
       </div>
       {approved ? (
-        <div className="flex items-center gap-3 rounded-xl border border-emerald-300/20 bg-emerald-400/10 p-4 text-sm text-emerald-100">
+        <div className="flex items-center gap-3 rounded-xl border border-emerald-300/30 bg-emerald-400/10 p-4 text-sm font-medium text-emerald-800 dark:text-emerald-100">
           <CheckCircle2 size={21} /> {t('qr.approved')}
         </div>
       ) : (
