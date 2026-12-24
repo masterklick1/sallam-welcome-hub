@@ -731,3 +731,64 @@
 :root:not(.dark) .sgo-chat-composer [contenteditable="true"]:empty:before {
   color: #8491aa;
 }
+
+
+/* SALLAM GO — frosted-glass message surfaces (visual-only hooks) */
+.sgo-chat-messages .sgo-message-bubble {
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  backdrop-filter: blur(22px) saturate(145%);
+  box-shadow: 0 8px 24px rgba(2, 8, 28, .16), inset 0 1px 0 rgba(255,255,255,.12);
+}
+.sgo-chat-messages .sgo-message-bubble-own:not(.ring-2) {
+  color: #f4f7ff;
+  background: linear-gradient(145deg, rgba(88, 119, 202, .52), rgba(72, 75, 157, .42)) !important;
+  border: 1px solid rgba(174, 195, 255, .24);
+}
+.sgo-chat-messages .sgo-message-bubble-peer:not(.ring-2) {
+  color: #edf2ff;
+  background: linear-gradient(145deg, rgba(137, 157, 193, .20), rgba(93, 113, 153, .18)) !important;
+  border: 1px solid rgba(190, 207, 239, .16);
+}
+.sgo-chat-messages .sgo-message-bubble-own > span.absolute.bottom-0 { color: rgba(88,119,202,.52); }
+.sgo-chat-messages .sgo-message-bubble-peer > span.absolute.bottom-0 { color: rgba(113,133,170,.20); }
+.sgo-chat-messages .sgo-message-bubble .text-gray-400\/80 {
+  color: rgba(218, 228, 249, .68);
+}
+.sgo-chat-messages .sgo-message-reaction-picker,
+.sgo-chat-messages .sgo-message-reactions button {
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  backdrop-filter: blur(18px) saturate(145%);
+  box-shadow: 0 6px 20px rgba(3, 10, 30, .14), inset 0 1px 0 rgba(255,255,255,.14);
+}
+.sgo-chat-messages .sgo-message-reaction-picker {
+  background: rgba(25, 37, 68, .88);
+  border-color: rgba(191, 207, 244, .20);
+}
+:root:not(.dark) .sgo-chat-messages .sgo-message-bubble {
+  color: #263653;
+  box-shadow: 0 7px 22px rgba(43, 61, 104, .08), inset 0 1px 0 rgba(255,255,255,.82);
+}
+:root:not(.dark) .sgo-chat-messages .sgo-message-bubble-own:not(.ring-2) {
+  color: #263653;
+  background: linear-gradient(145deg, rgba(211, 226, 255, .76), rgba(225, 231, 255, .62)) !important;
+  border: 1px solid rgba(108, 137, 194, .22);
+}
+:root:not(.dark) .sgo-chat-messages .sgo-message-bubble-peer:not(.ring-2) {
+  color: #293750;
+  background: linear-gradient(145deg, rgba(255,255,255,.78), rgba(237,243,253,.64)) !important;
+  border: 1px solid rgba(112, 132, 174, .18);
+}
+:root:not(.dark) .sgo-chat-messages .sgo-message-bubble-own > span.absolute.bottom-0 { color: rgba(157,181,231,.76); }
+:root:not(.dark) .sgo-chat-messages .sgo-message-bubble-peer > span.absolute.bottom-0 { color: rgba(221,229,243,.76); }
+:root:not(.dark) .sgo-chat-messages .sgo-message-bubble .text-gray-400\/80 {
+  color: rgba(73, 91, 126, .72);
+}
+:root:not(.dark) .sgo-chat-messages .sgo-message-reaction-picker {
+  background: rgba(255,255,255,.78);
+  border-color: rgba(103, 124, 168, .20);
+  box-shadow: 0 8px 24px rgba(43,61,104,.10), inset 0 1px 0 rgba(255,255,255,.92);
+}
+:root:not(.dark) .sgo-chat-messages .sgo-message-reactions button {
+  border-color: rgba(103,124,168,.18);
+  box-shadow: 0 3px 12px rgba(43,61,104,.06), inset 0 1px 0 rgba(255,255,255,.9);
+}
