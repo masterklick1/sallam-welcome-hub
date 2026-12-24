@@ -18,6 +18,7 @@ import { PrivacyService, loadLivePrivacy, purgeExpiredMessages } from "./lib/pri
 import { AccountSecurityService } from "./lib/account-security-service";
 import { newDeviceNotice } from "./lib/security-notice";
 import { isTranslationLanguage, translateText, type TranslationAI } from "./lib/translation";
+import { buildSallamIceServers } from "./lib/ice-servers";
 
 export interface Env {
   APP_ENV: string;
@@ -30,6 +31,9 @@ export interface Env {
   SALLAM_MEDIA?: R2Bucket;
   SALLAM_REALTIME?: DurableObjectNamespace;
   AI?: TranslationAI;
+  TURN_URL?: string;
+  TURN_USERNAME?: string;
+  TURN_CREDENTIAL?: string;
 }
 
 type HealthPayload = {
@@ -265,7 +269,9 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     let realtimeRecipients: string[] = [];
     let createdMessage: { conversationId: string; message: unknown } | null = null;
     let changedMessageId: string | null = null;
-    if (path === "/api/v1/realtime/ticket" && request.method === "POST") {
+    if (path === "/api/v1/calls/ice-servers" && request.method === "GET") {
+      data = { iceServers: buildSallamIceServers(env) };
+    } else if (path === "/api/v1/realtime/ticket" && request.method === "POST") {
       data = await createRealtimeTicket(session.userId, session.sessionId, session.deviceId, env.SALLAM_ACCESS_TOKEN_SECRET!);
     } else if (path === "/api/v1/media/upload" && request.method === "POST" && media) {
       data = await media.upload(request);
