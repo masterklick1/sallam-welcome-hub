@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useChatStore } from '@/store/chatStore'
-import { Search, MessageCircle, Settings, Users, Plus, SquarePen, X, Globe, Loader2, UserPlus } from 'lucide-react'
+import { Search, MessageCircle, Settings, Users, Plus, X, Globe, Loader2, UserPlus } from 'lucide-react'
 import ChatItem from './ChatItem'
 import CreateGroupModal from './CreateGroupModal'
 import { useT } from '@/lib/i18n'
@@ -135,32 +135,33 @@ export default function ChatListScreen({ isDesktop = false }: ChatListScreenProp
   return (
     <div className="sgo-screen flex flex-col h-full">
       <header className={clsx(
-        'flex items-center justify-between gap-3 px-4 pb-3',
+        'sgo-chat-header flex items-center justify-between gap-3 px-5 pb-4',
         isDesktop ? 'pt-6' : 'sgo-list-header',
       )}>
         <div className="min-w-0">
-          <h1 className="sgo-title text-[26px] font-extrabold leading-[1.25] truncate">SALLAM GO</h1>
+          <p className="sgo-chat-eyebrow">SALAM-GO</p>
+          <h1 className="sgo-chat-heading truncate">Чаты</h1>
           <p className="text-[13px] text-gray-500 dark:text-gray-400 mt-0.5">
             {t('list.unread', { n: unreadTotal })}
           </p>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
-          <button onClick={() => setPublicGroupsOpen(true)} className={iconButton} title="Открытые группы" aria-label="Открытые группы">
+          <button onClick={() => setPublicGroupsOpen(true)} className={`${iconButton} sgo-chat-icon-button`} title="Открытые группы" aria-label="Открытые группы">
             <Globe size={19} className="text-gray-600 dark:text-gray-300" />
           </button>
-          <button onClick={openCreateGroupModal} className={iconButton} title={t('list.newGroup')} aria-label={t('list.newGroup')}>
+          <button onClick={openCreateGroupModal} className={`${iconButton} sgo-chat-icon-button`} title={t('list.newGroup')} aria-label={t('list.newGroup')}>
             <span className="relative inline-flex items-center justify-center">
               <Users size={18} className="text-gray-600 dark:text-gray-300" />
               <Plus size={12} className="absolute -right-1 -bottom-1 text-gray-600 dark:text-gray-300" />
             </span>
           </button>
-          <button onClick={openProfile} className={iconButton} title={t('list.settings')} aria-label={t('list.settings')}>
+          <button onClick={openProfile} className={`${iconButton} sgo-chat-icon-button`} title={t('list.settings')} aria-label={t('list.settings')}>
             <Settings size={20} className="text-gray-600 dark:text-gray-300" />
           </button>
         </div>
       </header>
 
-      <div className="px-4 pb-3">
+      <div className="sgo-chat-search-wrap px-5 pb-4">
         <div className="sgo-glass sgo-glass-focus flex items-center gap-2.5 px-4 h-12 rounded-2xl transition-all duration-200">
           <Search size={18} className="text-gray-400 flex-shrink-0" />
           <input
@@ -196,7 +197,7 @@ export default function ChatListScreen({ isDesktop = false }: ChatListScreenProp
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto overscroll-contain pb-24">
+      <div className="sgo-chat-list-scroll flex-1 overflow-y-auto overscroll-contain pb-24 px-3">
         {pinned.length > 0 && (
           <div className="mb-2">
             <p className="px-4 py-2 text-[12px] font-semibold text-muted uppercase tracking-wider">
@@ -267,8 +268,8 @@ export default function ChatListScreen({ isDesktop = false }: ChatListScreenProp
         )}
       </div>
 
-      <button type="button" onClick={openSearch} className="sgo-fab" title={t('list.newChat')} aria-label={t('list.newChat')}>
-        <SquarePen size={24} />
+      <button type="button" onClick={openSearch} className="sgo-chat-compose" title={t('list.newChat')} aria-label={t('list.newChat')}>
+        <Plus size={23} />
       </button>
 
       {publicGroupsOpen && (
