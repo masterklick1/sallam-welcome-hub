@@ -37,6 +37,14 @@ const decryptedE2EEPlaintextCache = new Map<string, string>()
 const e2eeMediaHydrationInFlight = new Map<string, Promise<void>>()
 const e2eeMessageCacheKey = (conversationId: string, messageId: string) => `${conversationId}:${messageId}`
 
+function getE2EEMessageDisplayText(plaintext: string): string {
+  const payload = parseSallamE2EEMediaPayload(plaintext)
+  if (payload) return payload.text ?? ''
+  // Never render a malformed media envelope's raw key material as chat text.
+  if (plaintext.startsWith('{"v":1') && plaintext.includes('"mediaKey"')) return t('msg.encrypted')
+  return plaintext
+}
+
 async function hydrateSallamE2EEMedia(
   conversationId: string,
   messageId: string,
@@ -67,12 +75,13 @@ async function hydrateSallamE2EEMedia(
     let decrypted = await getCachedDecryptedMediaBlob(attachmentId).catch(() => null)
     if (!decrypted) {
       const encrypted = await downloadSallamAttachment(attachmentId)
-      decrypted = await decryptMediaBlob(
-        await encrypted.arrayBuffer(),
-        mediaBase64ToBytes(payload.mediaKey),
-        mediaBase64ToBytes(payload.iv),
-        payload.mimeType,
-      )
+      const rawKey = mediaBase64ToBytes(payload.mediaKey)
+      const iv = mediaBase64ToBytes(payload.iv)
+      try {
+        decrypted = await decryptMediaBlob(await encrypted.arrayBuffer(), rawKey, iv, payload.mimeType)
+      } finally {
+        rawKey.fill(0)
+      }
       if (decrypted.size !== payload.sizeBytes) throw new Error('Decrypted media size does not match its authenticated metadata.')
       void cacheDecryptedMediaBlob(attachmentId, decrypted).catch((error) => {
         console.warn('SALLAM encrypted media cache could not be updated:', error)
@@ -1417,7 +1426,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           const mediaPayload = parseSallamE2EEMediaPayload(plaintext)
           return {
             ...message,
-            text: mediaPayload ? (mediaPayload.text ?? '') : plaintext,
+            text: getE2EEMessageDisplayText(plaintext),
             ...(mediaPayload ? { kind: mediaPayload.kind } : {}),
           }
         })
@@ -1444,7 +1453,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               const mediaPayload = parseSallamE2EEMediaPayload(plaintext)
               mergedById.set(id, {
                 ...message,
-                text: mediaPayload ? (mediaPayload.text ?? '') : plaintext,
+                text: getE2EEMessageDisplayText(plaintext),
                 ...(mediaPayload ? { kind: mediaPayload.kind } : {}),
               })
             }
@@ -1542,7 +1551,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       chatId: conversationId,
       senderId: ownMessage ? CURRENT_USER_ID : senderUserId,
       senderName: ownMessage ? t('common.you') : (chat?.name || t('common.user')),
-      text: mediaPayload ? (mediaPayload.text ?? '') : plaintext,
+      text: getE2EEMessageDisplayText(plaintext),
       ...(mediaPayload ? { kind: mediaPayload.kind } : {}),
       isEncrypted: true,
       ts: messageTime,
@@ -1581,7 +1590,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const cachedPlaintext = decryptedE2EEPlaintextCache.get(e2eeMessageCacheKey(sallamMessage.conversationId, sallamMessage.id))
     const cachedMediaPayload = cachedPlaintext ? parseSallamE2EEMediaPayload(cachedPlaintext) : null
     const mappedWithCache = mapped.isEncrypted && cachedPlaintext !== undefined
-      ? { ...mapped, text: cachedMediaPayload ? (cachedMediaPayload.text ?? '') : cachedPlaintext, ...(cachedMediaPayload ? { kind: cachedMediaPayload.kind } : {}) }
+      ? { ...mapped, text: getE2EEMessageDisplayText(cachedPlaintext), ...(cachedMediaPayload ? { kind: cachedMediaPayload.kind } : {}) }
       : mapped
     set((state) => {
       const current = state.messages[sallamMessage.conversationId] || []
@@ -1626,7 +1635,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         set((state) => {
           const current = state.messages[sallamMessage.conversationId] || []
           const next = current.map((item) => item.id === sallamMessage.id && item.isEncrypted
-            ? { ...item, text: mediaPayload ? (mediaPayload.text ?? '') : plaintext, ...(mediaPayload ? { kind: mediaPayload.kind } : {}) }
+            ? { ...item, text: getE2EEMessageDisplayText(plaintext), ...(mediaPayload ? { kind: mediaPayload.kind } : {}) }
             : item)
           const last = next[next.length - 1]
           return {
@@ -2043,6 +2052,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               sizeBytes: imageFile.size,
               kind,
             })
+            rawKey.fill(0)
             mediaOptions = { uploadId: uploaded.uploadId, kind }
             optimisticMedia = [{
               id: uploaded.uploadId,
