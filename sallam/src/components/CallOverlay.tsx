@@ -48,7 +48,7 @@ export default function CallOverlay() {
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-xl">
       <section className="relative flex h-[min(760px,94dvh)] w-full max-w-xl flex-col overflow-hidden rounded-[2rem] border border-white/10 bg-slate-900 text-white shadow-2xl">
         {call.mediaType === 'video' && call.remoteStream && (
-          <video ref={remoteVideo} autoPlay playsInline className="absolute inset-0 h-full w-full bg-black object-cover [filter:brightness(1.03)_contrast(1.02)_saturate(1.04)]" />
+          <video ref={remoteVideo} autoPlay playsInline className="absolute inset-0 h-full w-full -scale-x-100 bg-black object-cover [filter:brightness(1.03)_contrast(1.02)_saturate(1.04)]" />
         )}
         {call.mediaType === 'video' && call.localStream && (
           <video ref={localVideo} autoPlay muted playsInline className={`absolute right-4 top-4 z-10 h-28 w-20 rounded-2xl border border-white/20 bg-black object-cover shadow-xl [filter:brightness(1.03)_contrast(1.02)_saturate(1.04)] sm:h-40 sm:w-28 ${call.localFacingMode === 'environment' ? '' : '-scale-x-100'}`} />
