@@ -507,7 +507,7 @@ export class SallamUserGateway {
           invite.status === 409 ? "The other person is busy." : "Could not reach the other person.");
         return;
       }
-      this.send(socket, { type: "command_ack", requestId: command.requestId, result: { callId: call.callId, status: "ringing", expiresAt: call.expiresAt } });
+      this.send(socket, { type: "command_ack", requestId: command.requestId, result: { callId: call.callId, status: "ringing", expiresAt: call.expiresAt, calleeId: call.calleeId } });
       return;
     }
 
