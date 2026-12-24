@@ -64,6 +64,7 @@ class SallamCallManager {
   private listeners = new Set<(state: SallamCallViewState) => void>()
   private started = false
   private disconnectTimer: number | null = null
+  private readonly onPageExit = (): void => { this.stop() }
 
   getState(): SallamCallViewState {
     return this.state
@@ -83,6 +84,8 @@ class SallamCallManager {
     if (!this.started) {
       this.started = true
       window.addEventListener('sallam-call', this.onCallEvent as EventListener)
+      window.addEventListener('pagehide', this.onPageExit)
+      window.addEventListener('beforeunload', this.onPageExit)
     }
     return () => this.stop()
   }
@@ -91,6 +94,8 @@ class SallamCallManager {
     if (!this.started) return
     this.started = false
     window.removeEventListener('sallam-call', this.onCallEvent as EventListener)
+    window.removeEventListener('pagehide', this.onPageExit)
+    window.removeEventListener('beforeunload', this.onPageExit)
     const current = this.state
     if (current.status === 'incoming') this.recordHistory(current, 'REJECTED')
     else if (current.status === 'outgoing' || current.status === 'connecting' || current.status === 'ringing') this.recordHistory(current, 'CANCELLED')
@@ -167,7 +172,7 @@ class SallamCallManager {
     const current = this.state
     if (!current.callId || !current.conversationId) return
     const historyStatus: SallamCallHistoryStatus = current.status === 'incoming' ? 'REJECTED'
-      : ['outgoing', 'connecting', 'ringing'].includes(current.status) ? 'CANCELLED' : 'COMPLETED'
+      : current.status === 'active' ? 'COMPLETED' : 'CANCELLED'
     stopAllSounds()
     try {
       if (current.status === 'incoming') await rejectSallamCallRealtime(current.conversationId, current.callId)
