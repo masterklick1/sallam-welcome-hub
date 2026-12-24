@@ -478,3 +478,109 @@
   background: rgba(255,255,255,.075);
 }
 .sgo-chat-composer button { flex-shrink: 0; }
+
+
+/* SALLAM GO bottom navigation and secondary tabs */
+.sgo-bottom-nav {
+  position: absolute;
+  z-index: 35;
+  left: 16px;
+  right: 16px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid rgba(211, 222, 255, .22);
+  border-radius: 25px;
+  background: rgba(16, 23, 57, .78);
+  -webkit-backdrop-filter: blur(26px) saturate(155%);
+  backdrop-filter: blur(26px) saturate(155%);
+  box-shadow: 0 12px 34px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.12);
+}
+.sgo-bottom-nav button {
+  min-width: 0;
+  min-height: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border-radius: 18px;
+  color: rgba(229, 235, 255, .76);
+  font-size: 10px;
+  font-weight: 500;
+  transition: background .18s ease, color .18s ease;
+}
+.sgo-bottom-nav button.is-active {
+  color: #fff;
+  background: linear-gradient(135deg, rgba(108,128,232,.42), rgba(120,94,204,.34));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.16);
+}
+.sgo-tab-screen { padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px)); }
+.sgo-tab-header {
+  min-height: 108px;
+  padding-top: calc(24px + env(safe-area-inset-top, 0px));
+  padding-bottom: 16px;
+}
+.sgo-tab-back {
+  width: 38px; height: 38px; flex: 0 0 auto;
+  display: grid; place-items: center; border-radius: 50%;
+  color: inherit; border: 1px solid rgba(211,222,255,.22);
+  background: rgba(255,255,255,.07);
+}
+.sgo-tab-count {
+  min-width: 30px; height: 30px; display: grid; place-items: center;
+  border-radius: 50%; font-size: 12px; background: rgba(255,255,255,.10);
+  border: 1px solid rgba(211,222,255,.18);
+}
+.sgo-tab-search {
+  border: 1px solid rgba(211,222,255,.22);
+  background: rgba(255,255,255,.075);
+}
+.sgo-tab-search input { color: inherit; }
+.sgo-tab-person {
+  width: 100%; min-height: 68px; display: flex; align-items: center; gap: 12px;
+  padding: 10px 12px; text-align: left; color: inherit;
+  border-bottom: 1px solid rgba(211,222,255,.13);
+}
+.sgo-tab-person:disabled { opacity: .55; }
+.sgo-tab-avatar, .sgo-tab-call-icon {
+  width: 44px; height: 44px; flex: 0 0 auto; display: grid; place-items: center;
+  border-radius: 50%; color: #fff; font-size: 13px; font-weight: 700;
+  background: linear-gradient(140deg, rgba(104,126,231,.88), rgba(94,71,171,.9));
+  border: 1px solid rgba(224,232,255,.28);
+}
+.sgo-tab-call-icon { background: rgba(55,190,163,.16); color: #8ee6d3; }
+.sgo-tab-call-icon.is-missed { background: rgba(232,86,112,.16); color: #ff9aaa; }
+.sgo-tab-message {
+  margin: 12px; padding: 12px 14px; border-radius: 14px;
+  color: #ffbdc8; background: rgba(190,55,85,.14);
+  border: 1px solid rgba(255,130,150,.25); font-size: 13px;
+}
+@media (max-width: 1023px) {
+  .sgo-chat-list-scroll { padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px)) !important; }
+  .sgo-chat-compose { top: calc(25px + env(safe-area-inset-top, 0px)); right: 20px; }
+  .sgo-chat-header > div:first-child { padding-right: 0; }
+}
+:root:not(.dark) .sgo-bottom-nav {
+  background: rgba(255,255,255,.82);
+  border-color: rgba(87,103,145,.18);
+  box-shadow: 0 12px 34px rgba(40,55,95,.12), inset 0 1px 0 rgba(255,255,255,.9);
+}
+:root:not(.dark) .sgo-bottom-nav button { color: #536078; }
+:root:not(.dark) .sgo-bottom-nav button.is-active {
+  color: #27345e;
+  background: linear-gradient(135deg, rgba(112,133,231,.20), rgba(144,120,218,.16));
+}
+:root:not(.dark) .sgo-tab-back,
+:root:not(.dark) .sgo-tab-count,
+:root:not(.dark) .sgo-tab-search {
+  color: #26324f;
+  border-color: rgba(75,91,130,.18);
+  background: rgba(255,255,255,.72);
+}
+:root:not(.dark) .sgo-tab-person { color: #202b45; border-color: rgba(75,91,130,.14); }
+:root:not(.dark) .sgo-tab-avatar { color: #fff; }
+:root:not(.dark) .sgo-tab-call-icon { color: #168a78; }
+:root:not(.dark) .sgo-tab-call-icon.is-missed { color: #c43f5b; }

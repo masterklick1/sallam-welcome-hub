@@ -5,6 +5,9 @@ import { useChatStore } from '@/store/chatStore'
 import { useAuthStore } from '@/store/auth'
 import ChatListScreen from '@/components/ChatListScreen'
 import ChatScreen from '@/components/ChatScreen'
+import CallsScreen from '@/components/CallsScreen'
+import ContactsScreen from '@/components/ContactsScreen'
+import BottomNavigation from '@/components/BottomNavigation'
 import SettingsScreen from '@/components/SettingsScreen'
 import SearchScreen from '@/components/SearchScreen'
 import BotsScreen from '@/components/BotsScreen'
@@ -173,9 +176,11 @@ export default function App() {
   const showSettings = view === 'settings' || view === 'profile'
   const showSearch = view === 'search'
   const showBots = view === 'bots'
+  const showCalls = view === 'calls'
+  const showContacts = view === 'contacts'
 
-  if (showSettings || showSearch || showBots) {
-    const standalone = showSearch ? <SearchScreen /> : showBots ? <BotsScreen /> : <SettingsScreen />
+  if (showSettings || showSearch || showBots || showCalls || showContacts) {
+    const standalone = showSearch ? <SearchScreen /> : showBots ? <BotsScreen /> : showCalls ? <CallsScreen /> : showContacts ? <ContactsScreen /> : <SettingsScreen />
     return (
       <div className="sgo-app h-full w-full overflow-hidden relative">
         {isDesktop ? (
@@ -185,7 +190,7 @@ export default function App() {
             </div>
           </div>
         ) : (
-          standalone
+          <>{standalone}{!showSearch && !showBots && <BottomNavigation />}</>
         )}
       </div>
     )
@@ -212,6 +217,7 @@ export default function App() {
         <div className="relative h-full w-full">
           {view === 'chatList' && <ChatListScreen />}
           {view === 'chat' && <ChatScreen />}
+          {view !== 'chat' && <BottomNavigation />}
         </div>
       )}
 

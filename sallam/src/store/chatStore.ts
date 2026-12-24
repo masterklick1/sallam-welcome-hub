@@ -627,7 +627,7 @@ interface ChatState {
   emojiStyle: 'classic' | 'minimal'
 
   // Navigation
-  view: 'chatList' | 'chat' | 'search' | 'settings' | 'profile' | 'bots'
+  view: 'chatList' | 'chat' | 'search' | 'settings' | 'profile' | 'bots' | 'calls' | 'contacts'
   showMembersPanel: boolean
 
   // UI state
