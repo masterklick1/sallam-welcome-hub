@@ -425,3 +425,56 @@
   .sgo-chat-icon-button { width: 36px; height: 36px; min-width: 36px; min-height: 36px; }
   .sgo-chat-icon-button svg { width: 17px; height: 17px; }
 }
+
+
+/* Open conversation: match the SALLAM GO glass reference without changing behavior */
+.sgo-chat-open-header {
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 14px 12px;
+  background: rgba(12, 18, 47, .72) !important;
+  border-bottom: 1px solid rgba(207,220,255,.16);
+  -webkit-backdrop-filter: blur(24px) saturate(155%);
+  backdrop-filter: blur(24px) saturate(155%);
+}
+.dark .sgo-chat-open-header { background: rgba(12,18,47,.72) !important; }
+.sgo-chat-open-header button:not(:nth-child(2)) {
+  border: 1px solid rgba(210,222,255,.20);
+  background: rgba(255,255,255,.075);
+  color: rgba(240,244,255,.94);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.10);
+}
+.sgo-chat-open-header button svg { color: inherit !important; }
+.sgo-chat-open-header button[aria-label="chat profile open"] { border: 0; background: transparent; box-shadow: none; }
+.sgo-chat-open-header img { border: 1px solid rgba(220,230,255,.38); }
+.sgo-chat-messages {
+  background:
+    radial-gradient(ellipse at 0% 0%, rgba(80,110,220,.10), transparent 48%),
+    radial-gradient(ellipse at 100% 100%, rgba(29,174,196,.08), transparent 42%);
+  scrollbar-width: thin;
+}
+.sgo-chat-messages > div > span,
+.sgo-chat-messages [class*="bg-white/60"] {
+  border: 1px solid rgba(204,218,255,.16);
+  background: rgba(255,255,255,.075);
+  color: rgba(231,237,255,.76);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+.sgo-chat-composer {
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid rgba(204,218,255,.18);
+  background: rgba(10,16,42,.78) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(155%);
+  backdrop-filter: blur(24px) saturate(155%);
+}
+.sgo-chat-composer .rich-editor,
+.sgo-chat-composer [contenteditable="true"] {
+  color: #f5f7ff !important;
+}
+.sgo-chat-composer [contenteditable="true"] {
+  min-height: 42px;
+  padding: 9px 12px;
+  border: 1px solid rgba(207,220,255,.20);
+  border-radius: 17px;
+  background: rgba(255,255,255,.075);
+}
+.sgo-chat-composer button { flex-shrink: 0; }
