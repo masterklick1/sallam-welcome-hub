@@ -112,7 +112,7 @@ export type SallamCallMediaType = 'audio' | 'video';
 
 export function startSallamCallRealtime(input: {
   conversationId: string; callId: string; mediaType: SallamCallMediaType;
-}): Promise<{ callId: string; status: 'ringing'; expiresAt: number }> {
+}): Promise<{ callId: string; status: 'ringing'; expiresAt: number; calleeId: string }> {
   return sendRealtimeCommand({ type: 'call_start', ...input });
 }
 
