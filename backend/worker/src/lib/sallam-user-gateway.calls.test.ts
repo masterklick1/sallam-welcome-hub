@@ -172,4 +172,61 @@ describe("SALLAM call signaling Durable Object", () => {
     expect(send).toHaveBeenCalledOnce();
     expect(JSON.parse(send.mock.calls[0]![0] as string)).toMatchObject({ event: "call_missed", callId });
   });
+  it("does not let a delayed terminal event for an old call clear a newer active call", async () => {
+    const newerCallId = "00000000-0000-4000-8000-0000000000d3";
+    const oldCall = {
+      callId, conversationId, callerId: userA, calleeId: userB, callerDeviceId: deviceA,
+      mediaType: "audio", status: "ringing", createdAt: Date.now() - 5_000, expiresAt: Date.now() + 35_000,
+    };
+    const newerCall = {
+      ...oldCall, callId: newerCallId, status: "ringing", createdAt: Date.now(), expiresAt: Date.now() + 40_000,
+    };
+    const { storage, values } = memoryStorage({
+      "call:active": newerCallId,
+      ["call:" + callId]: oldCall,
+      ["call:" + newerCallId]: newerCall,
+    });
+    const gateway = new SallamUserGateway({ storage, getWebSockets: () => [] } as unknown as DurableObjectState);
+
+    const response = await gateway.fetch(new Request("https://sallam-realtime/call-action", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ callId, action: "cancelled", actorId: userA }),
+    }));
+
+    expect(response.status).toBe(200);
+    expect(values.get("call:active")).toBe(newerCallId);
+    expect(values.has("call:" + newerCallId)).toBe(true);
+    expect(values.has("call:" + callId)).toBe(false);
+  });
+
+  it("accepts a new incoming call after the previous call was cancelled", async () => {
+    const { storage, values } = memoryStorage();
+    const gateway = new SallamUserGateway({ storage, getWebSockets: () => [] } as unknown as DurableObjectState);
+    const newCallId = "00000000-0000-4000-8000-0000000000d4";
+
+    const first = await gateway.fetch(new Request("https://sallam-realtime/call-invite", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        callId, conversationId, callerId: userA, calleeId: userB, callerDeviceId: deviceA,
+        mediaType: "audio", createdAt: Date.now(), expiresAt: Date.now() + 40_000,
+      }),
+    }));
+    const cancelled = await gateway.fetch(new Request("https://sallam-realtime/call-action", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ callId, action: "cancelled", actorId: userA }),
+    }));
+    const second = await gateway.fetch(new Request("https://sallam-realtime/call-invite", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        callId: newCallId, conversationId, callerId: userA, calleeId: userB, callerDeviceId: deviceA,
+        mediaType: "video", createdAt: Date.now(), expiresAt: Date.now() + 40_000,
+      }),
+    }));
+
+    expect(first.status).toBe(200);
+    expect(cancelled.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(values.get("call:active")).toBe(newCallId);
+  });
+
 });
