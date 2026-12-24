@@ -67,6 +67,36 @@ describe("SALLAM private media", () => {
     expect(objects.has(`staging/user-1/${result.uploadId}`)).toBe(true);
   });
 
+  it("stores E2EE ciphertext as opaque application/octet-stream and finalizes staging", async () => {
+    const { bucket, objects } = fakeBucket();
+    const db = { attachment: { findFirst: vi.fn().mockResolvedValue(null) } };
+    const service = new MediaService(db as never, bucket, "user-1");
+    const ciphertext = new Uint8Array([0x00, 0x7f, 0x31, 0x92, 0xaa, 0x10, 0x03, 0x55, 0x21, 0x42, 0x99, 0x08, 0x16, 0x27, 0x38, 0x49]);
+    const uploaded = await service.upload(new Request("https://sallam.test/api/v1/media/upload", {
+      method: "POST",
+      headers: {
+        "content-type": "application/octet-stream",
+        "x-file-name": "encrypted.bin",
+        "x-sallam-e2ee-media": "1",
+      },
+      body: ciphertext,
+    }));
+    expect(uploaded.mimeType).toBe("application/octet-stream");
+    expect(objects.get(`staging/user-1/${uploaded.uploadId}`)?.httpMetadata?.contentType).toBe("application/octet-stream");
+
+    const prepared = await service.prepareMessageAttachment(uploaded.uploadId);
+    expect(prepared).toMatchObject({
+      uploadId: uploaded.uploadId,
+      storageKey: `attachments/${uploaded.uploadId}`,
+      fileName: "encrypted.bin",
+      mimeType: "application/octet-stream",
+      sizeBytes: ciphertext.byteLength,
+    });
+    expect(Array.from(objects.get(prepared.storageKey)?.bytes || [])).toEqual(Array.from(ciphertext));
+    await service.finalizeMessageAttachment(prepared);
+    expect(objects.has(`staging/user-1/${uploaded.uploadId}`)).toBe(false);
+  });
+
   it("rejects a MIME declaration that does not match the file signature", async () => {
     const { bucket } = fakeBucket();
     const service = new MediaService({} as never, bucket, "user-1");
