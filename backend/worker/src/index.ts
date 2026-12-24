@@ -915,6 +915,7 @@ export default {
 
       if (
         url.pathname === "/api/v1/realtime/ticket" ||
+        url.pathname === "/api/v1/calls/ice-servers" ||
         url.pathname === "/api/v1/presence/heartbeat" ||
         url.pathname === "/api/v1/users/me" ||
         url.pathname === "/api/v1/users/me/avatar" ||
