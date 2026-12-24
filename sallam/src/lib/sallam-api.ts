@@ -484,6 +484,12 @@ export async function uploadMySallamAvatar(file: File): Promise<{ avatarKey: str
   return payload.data;
 }
 
+export async function downloadSallamUserAvatar(userId: string): Promise<Blob> {
+  if (!/^[0-9a-f-]{36}$/i.test(userId)) throw new Error("Invalid user ID");
+  const response = await authenticatedBinaryRequest(`/api/v1/users/${encodeURIComponent(userId)}/avatar`, { method: 'GET' });
+  return response.blob();
+}
+
 export async function downloadMySallamAvatar(): Promise<Blob> {
   const response = await authenticatedBinaryRequest('/api/v1/users/me/avatar', { method: 'GET' });
   return response.blob();
