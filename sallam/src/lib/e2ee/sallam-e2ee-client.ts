@@ -3,6 +3,7 @@ import {
   createSignalProtocolClient,
   keys,
 } from "@open-e2ee/signal-protocol-sdk";
+export type { SallamE2EEMediaPayload } from "./media-crypto";
 import { inMemoryStore } from "@open-e2ee/signal-protocol-sdk/local/store/memory";
 import { indexedDbStore } from "@open-e2ee/signal-protocol-sdk/local/store/web";
 import { webSqliteStore } from "@open-e2ee/signal-protocol-sdk/local/store/web-sqlite";
