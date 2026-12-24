@@ -1,5 +1,6 @@
 import type { PrismaClient } from "../generated/prisma/client";
 import { ApiError } from "./api-error";
+import type { MediaService } from "./media-service";
 
 const PROTOCOL_VERSION = 1;
 const ENVELOPE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -31,6 +32,8 @@ export type E2EEEarlyDeliveryHooks = {
   retract: (messageId: string, userIds: string[]) => Promise<void>;
   schedulePersistence?: (task: Promise<{ inserted: number }>, messageId: string) => void;
 };
+
+type E2EEMediaService = Pick<MediaService, "prepareMessageAttachment" | "finalizeMessageAttachment" | "rollbackMessageAttachment">;
 
 const isRecord = (value: unknown): value is JsonRecord =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -483,19 +486,25 @@ export class E2EERelayService {
    * block state and complete active device set. Realtime relay is awaited
    * before persistence is scheduled in the Worker background context.
    */
-  async sendEnvelopesRelayFirst(userId: string, sessionId: string, value: unknown, hooks: E2EEEarlyDeliveryHooks, cachedAccess?: E2EECachedAccessSnapshot | null) {
+  async sendEnvelopesRelayFirst(userId: string, sessionId: string, value: unknown, hooks: E2EEEarlyDeliveryHooks, cachedAccess?: E2EECachedAccessSnapshot | null, mediaService?: E2EEMediaService) {
     if (!isRecord(value) || Object.keys(value).some((key) => !["conversationId", "clientEnvelopeId", "protocolVersion", "envelopes", "isForwarded", "kind", "uploadId"].includes(key)) ||
         !UUID.test(String(value.conversationId ?? "")) ||
         !ID_PATTERN.test(String(value.clientEnvelopeId ?? "")) || value.protocolVersion !== PROTOCOL_VERSION ||
         !Array.isArray(value.envelopes) || value.envelopes.length < 1 || value.envelopes.length > 64) {
       throw new ApiError(422, "VALIDATION_FAILED", "Encrypted envelope request is invalid.");
     }
-    const kind = value.kind ?? "TEXT";
+    const kind = value.kind ?? (value.uploadId !== undefined ? "FILE" : "TEXT");
     if (!["TEXT", "IMAGE", "VIDEO", "AUDIO", "VOICE", "FILE"].includes(String(kind))) {
       throw new ApiError(422, "VALIDATION_FAILED", "Encrypted message kind is invalid.");
     }
     if (value.uploadId !== undefined && (typeof value.uploadId !== "string" || !UUID.test(value.uploadId))) {
       throw new ApiError(422, "VALIDATION_FAILED", "Encrypted media upload reference is invalid.");
+    }
+    if ((kind === "TEXT") !== (value.uploadId === undefined)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Encrypted media messages require exactly one staged upload.");
+    }
+    if (value.uploadId !== undefined && !mediaService) {
+      throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Encrypted media storage is not configured.");
     }
     const conversationId = value.conversationId as string;
     const clientEnvelopeId = value.clientEnvelopeId as string;
@@ -648,7 +657,7 @@ export class E2EERelayService {
     }
 
     const messageId = await stableUuid("sallam:e2ee:message:" + userId + ":" + clientEnvelopeId);
-    if (first.existing_message_id) {
+    if (first.existing_message_id && value.uploadId === undefined) {
       if (first.existing_conversation_id !== conversationId || first.existing_encryption_version !== PROTOCOL_VERSION || first.existing_text !== null) {
         throw new ApiError(409, "CONFLICT", "This message identifier is already used by another message.");
       }
@@ -692,6 +701,10 @@ export class E2EERelayService {
       };
     }));
 
+    const preparedMedia = value.uploadId !== undefined
+      ? await mediaService!.prepareMessageAttachment(value.uploadId)
+      : undefined;
+
     // Deliver before touching the message/envelope tables. If one account's
     // gateway fails, wait for every fan-out attempt, then retract all partial
     // deliveries before reporting failure to the sender.
@@ -700,6 +713,9 @@ export class E2EERelayService {
       await hooks.deliver(prepared);
       console.info("[SALLAM_E2EE_LATENCY]", JSON.stringify({ preflightMs: Math.round(preflightMs), relayMs: Math.round(performance.now() - relayStartedAt), totalMs: Math.round(performance.now() - startedAt), recipientDevices: prepared.length }));
     } catch (error) {
+      if (preparedMedia) await mediaService!.rollbackMessageAttachment(preparedMedia).catch((cleanupError) => {
+        console.error("[SALLAM_E2EE] encrypted media rollback failed after relay error", String(cleanupError));
+      });
       await hooks.retract(messageId, [...new Set([userId, ...prepared.map((item) => item.recipientUserId)])]).catch((retractError) => {
         console.error("[SALLAM_E2EE] failed to retract partial realtime delivery", String(retractError));
       });
@@ -708,7 +724,7 @@ export class E2EERelayService {
 
     const persist = async (): Promise<{ inserted: number }> => {
       try {
-        return await this.db.$transaction(async (tx) => {
+        const persisted = await this.db.$transaction(async (tx) => {
           // Prisma cannot deserialize PostgreSQL's void return type. Cast the
           // advisory-lock result to text so the transaction can continue.
           await tx.$queryRawUnsafe(
@@ -731,11 +747,12 @@ export class E2EERelayService {
 
           const existing = await tx.message.findUnique({
             where: { senderId_clientMessageId: { senderId: userId, clientMessageId: clientEnvelopeId } },
-            select: { id: true, conversationId: true, encryptionVersion: true, text: true, kind: true },
+            select: { id: true, conversationId: true, encryptionVersion: true, text: true, kind: true, attachments: { select: { storageKey: true } } },
           });
           if (existing) {
             if (existing.id !== messageId || existing.conversationId !== conversationId ||
-                existing.encryptionVersion !== PROTOCOL_VERSION || existing.text !== null || existing.kind !== kind) {
+                existing.encryptionVersion !== PROTOCOL_VERSION || existing.text !== null || existing.kind !== kind ||
+                (preparedMedia ? !existing.attachments.some((attachment) => attachment.storageKey === preparedMedia.storageKey) : existing.attachments.length > 0)) {
               throw new ApiError(409, "CONFLICT", "This message identifier is already used by another message.");
             }
             const stored = await tx.e2EEEnvelope.findMany({
@@ -762,6 +779,18 @@ export class E2EERelayService {
             },
             select: { id: true },
           });
+          if (preparedMedia) {
+            await tx.attachment.create({
+              data: {
+                id: preparedMedia.uploadId,
+                messageId,
+                storageKey: preparedMedia.storageKey,
+                fileName: preparedMedia.fileName,
+                mimeType: preparedMedia.mimeType,
+                sizeBytes: BigInt(preparedMedia.sizeBytes),
+              },
+            });
+          }
           const inserted = await tx.e2EEEnvelope.createMany({
             data: prepared.map((item, index) => ({
               id: item.id, messageId, clientEnvelopeId, conversationId, senderUserId: userId, senderDeviceId,
@@ -774,7 +803,14 @@ export class E2EERelayService {
           if (inserted.count !== prepared.length) throw new Error("Not every encrypted envelope was persisted.");
           return { inserted: inserted.count };
         });
+        if (preparedMedia) await mediaService!.finalizeMessageAttachment(preparedMedia).catch((cleanupError) => {
+          console.warn("[SALLAM_E2EE] encrypted media staging cleanup deferred", String(cleanupError));
+        });
+        return persisted;
       } catch (error) {
+        if (preparedMedia) await mediaService!.rollbackMessageAttachment(preparedMedia).catch((cleanupError) => {
+          console.error("[SALLAM_E2EE] encrypted media rollback failed after persistence error", String(cleanupError));
+        });
         await hooks.retract(messageId, [...new Set([userId, ...prepared.map((item) => item.recipientUserId)])]).catch((retractError) => {
           console.error("[SALLAM_E2EE] failed to retract an envelope after persistence failure", String(retractError));
         });
@@ -799,12 +835,25 @@ export class E2EERelayService {
     };
   }
 
-  async sendEnvelopes(userId: string, senderDeviceId: string, value: unknown, hooks?: E2EEEarlyDeliveryHooks) {
-    if (!isRecord(value) || Object.keys(value).some((key) => !["conversationId", "clientEnvelopeId", "protocolVersion", "envelopes", "isForwarded"].includes(key)) ||
+  async sendEnvelopes(userId: string, senderDeviceId: string, value: unknown, hooks?: E2EEEarlyDeliveryHooks, mediaService?: E2EEMediaService) {
+    if (!isRecord(value) || Object.keys(value).some((key) => !["conversationId", "clientEnvelopeId", "protocolVersion", "envelopes", "isForwarded", "kind", "uploadId"].includes(key)) ||
         !UUID.test(String(value.conversationId ?? "")) ||
         !ID_PATTERN.test(String(value.clientEnvelopeId ?? "")) || value.protocolVersion !== PROTOCOL_VERSION ||
         !Array.isArray(value.envelopes) || value.envelopes.length < 1 || value.envelopes.length > 64) {
       throw new ApiError(422, "VALIDATION_FAILED", "Encrypted envelope request is invalid.");
+    }
+    const kind = value.kind ?? (value.uploadId !== undefined ? "FILE" : "TEXT");
+    if (!["TEXT", "IMAGE", "VIDEO", "AUDIO", "VOICE", "FILE"].includes(String(kind))) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Encrypted message kind is invalid.");
+    }
+    if (value.uploadId !== undefined && (typeof value.uploadId !== "string" || !UUID.test(value.uploadId))) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Encrypted media upload reference is invalid.");
+    }
+    if ((kind === "TEXT") !== (value.uploadId === undefined)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Encrypted media messages require exactly one staged upload.");
+    }
+    if (value.uploadId !== undefined && !mediaService) {
+      throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Encrypted media storage is not configured.");
     }
     const conversationId = value.conversationId as string;
     const clientEnvelopeId = value.clientEnvelopeId as string;
@@ -899,6 +948,9 @@ export class E2EERelayService {
     }));
     let earlyDeliveryStarted = false;
     const earlyDeliveryFailure: { kind: "gateway" | "persistence" } = { kind: "persistence" };
+    const preparedMedia = value.uploadId !== undefined
+      ? await mediaService!.prepareMessageAttachment(value.uploadId)
+      : undefined;
 
     try {
       const result = await this.db.$transaction(async (tx) => {
@@ -908,10 +960,10 @@ export class E2EERelayService {
         );
         const existing = await tx.message.findUnique({
           where: { senderId_clientMessageId: { senderId: userId, clientMessageId } },
-          select: { id: true, conversationId: true, encryptionVersion: true, text: true },
+          select: { id: true, conversationId: true, encryptionVersion: true, text: true, kind: true, attachments: { select: { storageKey: true } } },
         });
         if (existing) {
-          if (existing.conversationId !== conversationId || existing.encryptionVersion !== PROTOCOL_VERSION || existing.text !== null) {
+          if (existing.conversationId !== conversationId || existing.encryptionVersion !== PROTOCOL_VERSION || existing.text !== null || existing.kind !== kind || (preparedMedia ? !existing.attachments.some((attachment) => attachment.storageKey === preparedMedia.storageKey) : existing.attachments.length > 0)) {
             throw new ApiError(409, "CONFLICT", "This message identifier is already used by another message.");
           }
           const stored = await tx.e2EEEnvelope.findMany({
@@ -950,6 +1002,19 @@ export class E2EERelayService {
           select: { id: true },
         });
 
+        if (preparedMedia) {
+          await tx.attachment.create({
+            data: {
+              id: preparedMedia.uploadId,
+              messageId,
+              storageKey: preparedMedia.storageKey,
+              fileName: preparedMedia.fileName,
+              mimeType: preparedMedia.mimeType,
+              sizeBytes: BigInt(preparedMedia.sizeBytes),
+            },
+          });
+        }
+
         let inserted: { count: number };
         if (hooks) {
           earlyDeliveryStarted = true;
@@ -986,8 +1051,14 @@ export class E2EERelayService {
         if (inserted.count !== prepared.length) throw new Error("Not every encrypted envelope was persisted.");
         return { id: messageId, inserted: inserted.count, envelopes: prepared };
       });
+      if (preparedMedia) await mediaService!.finalizeMessageAttachment(preparedMedia).catch((cleanupError) => {
+        console.warn("[SALLAM_E2EE] encrypted media staging cleanup deferred", String(cleanupError));
+      });
       return { messageId: result.id, accepted: result.envelopes.length, inserted: result.inserted, envelopes: result.envelopes };
     } catch (error) {
+      if (preparedMedia) await mediaService!.rollbackMessageAttachment(preparedMedia).catch((cleanupError) => {
+        console.error("[SALLAM_E2EE] encrypted media rollback failed", String(cleanupError));
+      });
       if (earlyDeliveryStarted) {
         try {
           await hooks?.retract(messageId, [...new Set([userId, ...prepared.map((item) => item.recipientUserId)])]);
