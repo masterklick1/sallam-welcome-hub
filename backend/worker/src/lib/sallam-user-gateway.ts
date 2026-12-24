@@ -277,7 +277,9 @@ export class SallamUserGateway {
           ...(typeof body.calleeDeviceId === "string" && isUuid(body.calleeDeviceId) ? { calleeDeviceId: body.calleeDeviceId } : {}),
         };
         await tx.put(CALL_PREFIX + body.callId, next);
-        if (status !== "accepted") await tx.delete(CALL_ACTIVE_KEY);
+        if (status !== "accepted" && await tx.get<string>(CALL_ACTIVE_KEY) === body.callId) {
+          await tx.delete(CALL_ACTIVE_KEY);
+        }
         return next;
       });
       if (!updated) return new Response("Call state conflict", { status: 409 });
@@ -524,8 +526,10 @@ export class SallamUserGateway {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(call),
       });
       if (!invite.ok) {
-        await this.state.storage.delete(callKey(call.callId));
-        await this.state.storage.delete(CALL_ACTIVE_KEY);
+        await this.state.storage.transaction(async (tx) => {
+          await tx.delete(callKey(call.callId));
+          if (await tx.get<string>(CALL_ACTIVE_KEY) === call.callId) await tx.delete(CALL_ACTIVE_KEY);
+        });
         this.sendError(socket, command.requestId, invite.status === 409 ? "CALL_BUSY" : "CALL_UNAVAILABLE",
           invite.status === 409 ? "The other person is busy." : "Could not reach the other person.");
         return;
@@ -561,7 +565,9 @@ export class SallamUserGateway {
         if (!current || current.status !== "ringing") return null;
         const next = { ...current, status: action === "accepted" ? "accepted" as const : "rejected" as const, calleeDeviceId: deviceId };
         await tx.put(callKey(command.callId), next);
-        if (action === "rejected") await tx.delete(CALL_ACTIVE_KEY);
+        if (action === "rejected" && await tx.get<string>(CALL_ACTIVE_KEY) === command.callId) {
+          await tx.delete(CALL_ACTIVE_KEY);
+        }
         return next;
       });
       if (!updated) {
@@ -597,7 +603,7 @@ export class SallamUserGateway {
         const current = await tx.get<StoredCall>(callKey(command.callId));
         if (!current || (action === "cancelled" ? current.status !== "ringing" : current.status !== "accepted")) return null;
         await tx.delete(callKey(command.callId));
-        await tx.delete(CALL_ACTIVE_KEY);
+        if (await tx.get<string>(CALL_ACTIVE_KEY) === command.callId) await tx.delete(CALL_ACTIVE_KEY);
         return current;
       });
       if (!updated) {
@@ -668,12 +674,16 @@ export class SallamUserGateway {
   }
 
   async alarm(): Promise<void> {
-    const activeId = await this.state.storage.get<string>(CALL_ACTIVE_KEY);
-    if (!activeId) return;
-    const call = await this.state.storage.get<StoredCall>(CALL_PREFIX + activeId);
-    if (!call || call.status !== "ringing" || call.expiresAt > Date.now()) return;
-    await this.state.storage.delete(CALL_PREFIX + activeId);
-    await this.state.storage.delete(CALL_ACTIVE_KEY);
+    const call = await this.state.storage.transaction(async (tx) => {
+      const activeId = await tx.get<string>(CALL_ACTIVE_KEY);
+      if (!activeId) return null;
+      const current = await tx.get<StoredCall>(CALL_PREFIX + activeId);
+      if (!current || current.status !== "ringing" || current.expiresAt > Date.now()) return null;
+      await tx.delete(CALL_PREFIX + activeId);
+      if (await tx.get<string>(CALL_ACTIVE_KEY) === activeId) await tx.delete(CALL_ACTIVE_KEY);
+      return current;
+    });
+    if (!call) return;
     this.sendLocal({
       event: "call_missed", callId: call.callId, conversationId: call.conversationId,
       userId: call.calleeId, mediaType: call.mediaType,
