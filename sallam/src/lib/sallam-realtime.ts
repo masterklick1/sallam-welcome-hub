@@ -117,7 +117,7 @@ export function sendSallamE2EEEnvelopesRealtime(input: {
   envelopes: Array<{ recipientDeviceId: string; ciphertext: string }>;
   isForwarded?: boolean;
   uploadId?: string;
-  kind?: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE' | 'FILE';
+  kind?: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE' | 'FILE';
 }): Promise<{ messageId: string; accepted: number; envelopeIds: string[] }> {
   return sendRealtimeCommand({ type: "send_e2ee_envelopes", ...input })
 }
