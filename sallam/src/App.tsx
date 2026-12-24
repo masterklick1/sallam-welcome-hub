@@ -218,7 +218,7 @@ export default function App() {
           {view === 'chatList' && <ChatListScreen />}
           {view === 'chat' && <ChatScreen />}
           {(view === 'calls' || view === 'contacts') && null}
-          <BottomNavigation />
+          {view !== 'chat' && <BottomNavigation />}
         </div>
       )}
 
