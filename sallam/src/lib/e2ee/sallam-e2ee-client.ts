@@ -61,6 +61,7 @@ export interface SallamE2EERelayApi {
     clientEnvelopeId: string,
     envelopes: Array<{ recipientDeviceId: string; ciphertext: string }>,
     isForwarded?: boolean,
+    options?: { kind?: "TEXT" | "IMAGE" | "VIDEO" | "AUDIO" | "VOICE" | "FILE"; uploadId?: string },
   ): Promise<{ messageId: string; accepted: number; envelopeIds: string[] }>;
   listPendingEnvelopes(): Promise<RelayEnvelope[]>;
   listConversationEnvelopes(conversationId: string): Promise<RelayEnvelope[]>;
@@ -433,8 +434,9 @@ export class SallamE2EEClient {
     conversationId: string,
     prepared: { clientEnvelopeId: string; envelopes: Array<{ recipientDeviceId: string; ciphertext: string }> },
     isForwarded = false,
+    options: { kind?: "TEXT" | "IMAGE" | "VIDEO" | "AUDIO" | "VOICE" | "FILE"; uploadId?: string } = {},
   ): Promise<{ messageId: string; accepted: number; envelopeIds: string[] }> {
-    return this.api.sendEnvelopes(conversationId, prepared.clientEnvelopeId, prepared.envelopes, isForwarded);
+    return this.api.sendEnvelopes(conversationId, prepared.clientEnvelopeId, prepared.envelopes, isForwarded, options);
   }
 
   async decryptEnvelope(envelope: RelayEnvelope): Promise<string> {
