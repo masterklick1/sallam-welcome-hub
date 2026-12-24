@@ -1423,6 +1423,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         })
         .sort((a, b) => a.ts.getTime() - b.ts.getTime())
 
+      const expiredE2EEMediaMessageIds = new Set<string>()
+      const expiredE2EEAttachmentIds = new Set<string>()
       set((state) => {
         const current = state.messages[conversationId] || []
         const mergedById = new Map(current.map((message) => [message.id, message]))
@@ -1438,7 +1440,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
         for (const [id, message] of mergedById) {
           if (message.isEncrypted && message.text === t('msg.encrypted')) {
             const plaintext = decryptedE2EEMessages.get(id) ?? decryptedE2EEPlaintextCache.get(e2eeMessageCacheKey(conversationId, id))
-            if (plaintext !== undefined) mergedById.set(id, { ...message, text: plaintext })
+            if (plaintext !== undefined) {
+              const mediaPayload = parseSallamE2EEMediaPayload(plaintext)
+              mergedById.set(id, {
+                ...message,
+                text: mediaPayload ? (mediaPayload.text ?? '') : plaintext,
+                ...(mediaPayload ? { kind: mediaPayload.kind } : {}),
+              })
+            }
           }
         }
         for (const update of receiptUpdates) {
@@ -1464,7 +1473,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
         }
         const now = Date.now()
         for (const [id, message] of mergedById) {
-          if (message.expiresAt && message.expiresAt.getTime() <= now) mergedById.delete(id)
+          if (message.expiresAt && message.expiresAt.getTime() <= now) {
+            if (message.isEncrypted) {
+              expiredE2EEMediaMessageIds.add(id)
+              message.attachments?.forEach((attachment) => expiredE2EEAttachmentIds.add(attachment.id))
+            }
+            mergedById.delete(id)
+          }
         }
         const merged = Array.from(mergedById.values())
         merged.sort((a, b) => a.ts.getTime() - b.ts.getTime())
@@ -1480,6 +1495,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         }
       })
       writeSallamMessagesCache(session.userId, conversationId, get().messages[conversationId] || [])
+      for (const id of expiredE2EEMediaMessageIds) decryptedE2EEPlaintextCache.delete(e2eeMessageCacheKey(conversationId, id))
+      for (const id of expiredE2EEAttachmentIds) clearDecryptedMediaUrl(id)
       for (const message of get().messages[conversationId] || []) {
         if (!message.isEncrypted || !message.attachments?.length) continue
         const plaintext = decryptedE2EEMessages.get(message.id) ?? decryptedE2EEPlaintextCache.get(e2eeMessageCacheKey(conversationId, message.id))
