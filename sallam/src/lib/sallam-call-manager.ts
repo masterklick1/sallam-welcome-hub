@@ -2,7 +2,6 @@ import {
   acceptSallamCallRealtime,
   cancelSallamCallRealtime,
   endSallamCallRealtime,
-  getSallamIceServers,
   rejectSallamCallRealtime,
   sendSallamCallAnswerRealtime,
   sendSallamCallIceCandidateRealtime,
@@ -10,6 +9,7 @@ import {
   startSallamCallRealtime,
   type SallamCallMediaType,
 } from '@/lib/sallam-realtime'
+import { getSallamIceServers } from '@/lib/sallam-api'
 import { useChatStore } from '@/store/chatStore'
 
 export type SallamCallStatus = 'idle' | 'incoming' | 'outgoing' | 'connecting' | 'active'
