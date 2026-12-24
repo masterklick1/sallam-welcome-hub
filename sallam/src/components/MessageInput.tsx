@@ -718,7 +718,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
         </button>}
 
         <button type="button" onClick={handlePickImage}
-          className="w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 text-gray-500 dark:text-gray-300 hover:bg-white dark:hover:bg-surface-dark transition-all duration-200 tap-target shadow-sm"
+          className="sgo-attachment-trigger w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 text-gray-500 dark:text-gray-300 hover:bg-white dark:hover:bg-surface-dark transition-all duration-200 tap-target shadow-sm"
           title={sallamMode ? t('input.attach') : t('input.pickImage')}>
           <ImagePlus size={22} />
         </button>
