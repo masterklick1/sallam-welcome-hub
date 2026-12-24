@@ -355,8 +355,8 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
               type="button"
               onClick={() => { void sallamCallManager.startCall(activeChatId, 'audio', chat.name).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось начать аудиозвонок.')) }}
               className="w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 hover:bg-white dark:hover:bg-surface-dark transition-all duration-200 tap-target shadow-sm"
-              aria-label="Аудиозвонок"
-              title="Аудиозвонок"
+              aria-label={t("call.audioButton")}
+              title={t("call.audioButton")}
             >
               <Phone size={19} className="text-gray-700 dark:text-gray-300" />
             </button>
@@ -364,8 +364,8 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
               type="button"
               onClick={() => { void sallamCallManager.startCall(activeChatId, 'video', chat.name).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось начать видеозвонок.')) }}
               className="w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 hover:bg-white dark:hover:bg-surface-dark transition-all duration-200 tap-target shadow-sm"
-              aria-label="Видеозвонок"
-              title="Видеозвонок"
+              aria-label={t("call.videoButton")}
+              title={t("call.videoButton")}
             >
               <Video size={19} className="text-gray-700 dark:text-gray-300" />
             </button>
