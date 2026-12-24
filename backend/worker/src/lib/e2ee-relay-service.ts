@@ -538,6 +538,7 @@ export class E2EERelayService {
       existing_message_id: string | null;
       existing_conversation_id: string | null;
       existing_encryption_version: number | null;
+      existing_kind: string | null;
       existing_text: string | null;
       existing_envelopes: Array<{ id: string; recipient_user_id: string; recipient_device_id: string; ciphertext: string; created_at: string }>;
     };
@@ -552,14 +553,14 @@ export class E2EERelayService {
           sender_is_member: true, encryption_mode: "E2EE", disappear_after_seconds: cachedAccess!.disappearAfterSeconds,
           sender_protocol_device_id: cachedAccess!.senderProtocolDeviceId, blocked: false,
           active_device_id: null, active_user_id: null, active_protocol_device_id: null, has_bundle: null,
-          existing_message_id: null, existing_conversation_id: null, existing_encryption_version: null, existing_text: null,
+          existing_message_id: null, existing_conversation_id: null, existing_encryption_version: null, existing_kind: null, existing_text: null,
           existing_envelopes: [],
         }, ...cachedAccess!.activeDevices.map((device) => ({
           conversation_id: conversationId, conversation_type: "DIRECT", sender_device_id: cachedAccess!.senderDeviceId,
           sender_is_member: true, encryption_mode: "E2EE", disappear_after_seconds: cachedAccess!.disappearAfterSeconds,
           sender_protocol_device_id: cachedAccess!.senderProtocolDeviceId, blocked: false,
           active_device_id: device.id, active_user_id: device.userId, active_protocol_device_id: device.protocolDeviceId, has_bundle: true,
-          existing_message_id: null, existing_conversation_id: null, existing_encryption_version: null, existing_text: null,
+          existing_message_id: null, existing_conversation_id: null, existing_encryption_version: null, existing_kind: null, existing_text: null,
           existing_envelopes: [],
         }))]
       : await this.db.$queryRawUnsafe<PreflightRow[]>(`
@@ -578,6 +579,7 @@ export class E2EERelayService {
           existing."id"::text AS existing_message_id,
           existing."conversationId"::text AS existing_conversation_id,
           existing."encryptionVersion" AS existing_encryption_version,
+          existing."kind"::text AS existing_kind,
           existing."text" AS existing_text,
           COALESCE((
             SELECT jsonb_agg(jsonb_build_object(
@@ -658,7 +660,7 @@ export class E2EERelayService {
 
     const messageId = await stableUuid("sallam:e2ee:message:" + userId + ":" + clientEnvelopeId);
     if (first.existing_message_id && value.uploadId === undefined) {
-      if (first.existing_conversation_id !== conversationId || first.existing_encryption_version !== PROTOCOL_VERSION || first.existing_text !== null) {
+      if (first.existing_conversation_id !== conversationId || first.existing_encryption_version !== PROTOCOL_VERSION || first.existing_kind !== kind || first.existing_text !== null) {
         throw new ApiError(409, "CONFLICT", "This message identifier is already used by another message.");
       }
       const stored = first.existing_envelopes ?? [];
