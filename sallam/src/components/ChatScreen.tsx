@@ -3,7 +3,7 @@ import { formatLastSeen, useT } from '@/lib/i18n'
 import { useUserSettingsStore } from '@/store/userSettingsStore'
 import { useChatStore } from '@/store/chatStore'
 import { isRealtimeConnected, watchSallamPresence } from '@/lib/sallam-realtime'
-import { ArrowLeft, ChevronDown, ChevronUp, EyeOff, Forward, Lock, MoreVertical, Search, Share2, Trash2, Users, X } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronUp, EyeOff, Forward, Lock, MoreVertical, Phone, Search, Share2, Trash2, Users, Video, X } from 'lucide-react'
 import MessageBubble, { ReactionsBar, QUICK_REACTIONS } from './MessageBubble'
 import MessageInput from './MessageInput'
 import ChatProfileModal from './ChatProfileModal'
@@ -11,6 +11,7 @@ import GroupSettingsModal from './GroupSettingsModal'
 import { blockSallamUser, downloadSallamAttachment, unblockSallamUser, setSallamDisappearing, type TranslationLanguage } from '@/lib/sallam-api'
 import { appLock } from '@/lib/app-lock'
 import { hiddenChats, useHiddenChatsState } from '@/lib/hidden-chats'
+import { sallamCallManager } from '@/lib/sallam-call-manager'
 
 const CURRENT_USER_ID = 'usr_me'
 
@@ -348,6 +349,28 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
           </span>
         </button>
 
+        {isSallamChat && !chat.isGroup && (
+          <>
+            <button
+              type="button"
+              onClick={() => { void sallamCallManager.startCall(activeChatId, 'audio', chat.name).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось начать аудиозвонок.')) }}
+              className="w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 hover:bg-white dark:hover:bg-surface-dark transition-all duration-200 tap-target shadow-sm"
+              aria-label="Аудиозвонок"
+              title="Аудиозвонок"
+            >
+              <Phone size={19} className="text-gray-700 dark:text-gray-300" />
+            </button>
+            <button
+              type="button"
+              onClick={() => { void sallamCallManager.startCall(activeChatId, 'video', chat.name).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось начать видеозвонок.')) }}
+              className="w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 hover:bg-white dark:hover:bg-surface-dark transition-all duration-200 tap-target shadow-sm"
+              aria-label="Видеозвонок"
+              title="Видеозвонок"
+            >
+              <Video size={19} className="text-gray-700 dark:text-gray-300" />
+            </button>
+          </>
+        )}
         <button
           onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)}
           className="w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 hover:bg-white dark:hover:bg-surface-dark transition-all duration-200 tap-target shadow-sm"
