@@ -35,6 +35,12 @@ const CONTACTS_CACHE_KEY = 'sallam.contacts.v1'
 // Share one inbox request across auth bootstrap, app initialization and fallback polling.
 let sallamInboxLoadInFlight: Promise<void> | null = null
 
+// Avoid re-downloading group metadata and private avatars on every inbox refresh.
+const SALLAM_GROUP_DETAILS_TTL_MS = 60_000
+const sallamGroupDetailsCheckedAt = new Map<string, number>()
+const sallamGroupDetailsInFlight = new Map<string, Promise<void>>()
+const sallamGroupAvatarUrls = new Map<string, { avatarKey: string; url: string }>()
+
 function readContactsCache(): Chat[] {
   try {
     const userId = readSallamSession()?.userId
@@ -1145,27 +1151,56 @@ export const useChatStore = create<ChatState>((set, get) => ({
         .filter((conversation) => conversation.type === 'GROUP')
         .map((conversation) => conversation.id)
       await Promise.allSettled(groupIds.map(async (groupId) => {
-        const details = await getSallamGroupDetails(groupId)
-        if (!details.avatarKey) return
-        const blob = await downloadSallamGroupAvatar(groupId)
-        const avatarUrl = URL.createObjectURL(blob)
-        const latestSession = readSallamSession()
-        if (!latestSession?.userId || latestSession.userId !== session.userId) {
-          URL.revokeObjectURL(avatarUrl)
-          return
-        }
-        set((state) => ({
-          chats: state.chats.map((chat) => chat.id === groupId ? { ...chat, avatar: avatarUrl, name: details.title, description: details.description || undefined } : chat),
-          groupSettings: {
-            ...state.groupSettings,
-            [groupId]: {
-              ...(state.groupSettings[groupId] || { icon: '👥', groupType: 'private' as const }),
-              avatarUrl,
-              inviteLink: details.inviteLink || '',
-              members: details.members.map((member) => ({ id: member.id, name: member.displayName, role: member.role })),
+        const now = Date.now()
+        if (now - (sallamGroupDetailsCheckedAt.get(groupId) || 0) < SALLAM_GROUP_DETAILS_TTL_MS) return
+        const existingLoad = sallamGroupDetailsInFlight.get(groupId)
+        if (existingLoad) return existingLoad
+
+        const hydrate = (async () => {
+          const details = await getSallamGroupDetails(groupId)
+          let avatarUrl = ''
+          if (details.avatarKey) {
+            const cachedAvatar = sallamGroupAvatarUrls.get(groupId)
+            if (cachedAvatar?.avatarKey === details.avatarKey) {
+              avatarUrl = cachedAvatar.url
+            } else {
+              const blob = await downloadSallamGroupAvatar(groupId)
+              avatarUrl = URL.createObjectURL(blob)
+              if (cachedAvatar) URL.revokeObjectURL(cachedAvatar.url)
+              sallamGroupAvatarUrls.set(groupId, { avatarKey: details.avatarKey, url: avatarUrl })
+            }
+          } else {
+            const cachedAvatar = sallamGroupAvatarUrls.get(groupId)
+            if (cachedAvatar) {
+              URL.revokeObjectURL(cachedAvatar.url)
+              sallamGroupAvatarUrls.delete(groupId)
+            }
+          }
+
+          const latestSession = readSallamSession()
+          if (!latestSession?.userId || latestSession.userId !== session.userId) return
+          set((state) => ({
+            chats: state.chats.map((chat) => chat.id === groupId
+              ? { ...chat, ...(avatarUrl ? { avatar: avatarUrl } : {}), name: details.title, description: details.description || undefined }
+              : chat),
+            groupSettings: {
+              ...state.groupSettings,
+              [groupId]: {
+                ...(state.groupSettings[groupId] || { icon: '👥', groupType: 'private' as const }),
+                ...(avatarUrl ? { avatarUrl } : {}),
+                inviteLink: details.inviteLink || '',
+                members: details.members.map((member) => ({ id: member.id, name: member.displayName, role: member.role })),
+              },
             },
-          },
-        }))
+          }))
+          sallamGroupDetailsCheckedAt.set(groupId, Date.now())
+        })()
+        sallamGroupDetailsInFlight.set(groupId, hydrate)
+        try {
+          await hydrate
+        } finally {
+          if (sallamGroupDetailsInFlight.get(groupId) === hydrate) sallamGroupDetailsInFlight.delete(groupId)
+        }
       }))
   
     })()
