@@ -590,6 +590,10 @@ export class SallamUserGateway {
     }
 
     if (command.type === "call_offer" || command.type === "call_answer" || command.type === "call_ice_candidate") {
+      if ((command.type === "call_offer" && !isCaller) || (command.type === "call_answer" && !isCallee)) {
+        this.sendError(socket, command.requestId, "FORBIDDEN", "Call signaling direction is invalid.");
+        return;
+      }
       if (call.status !== "accepted" || (isCaller && call.callerDeviceId !== deviceId) ||
           (isCallee && call.calleeDeviceId !== deviceId)) {
         this.sendError(socket, command.requestId, "CALL_STATE_CONFLICT", "This device is not the active call endpoint.");
