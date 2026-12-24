@@ -13,7 +13,7 @@ const COMMON_EMOJIS: string[][] = [
   ['🐱', '🦊', '🐼', '🦄', '🐧', '🕊️'],
 ]
 
-export default function EmojiStickerPicker() {
+export default function EmojiStickerPicker({ onSelectEmoji }: { onSelectEmoji?: (emoji: string) => void }) {
   const {
     showEmojiPicker,
     showStickerPicker,
@@ -30,7 +30,8 @@ export default function EmojiStickerPicker() {
   if (!showEmojiPicker && !showStickerPicker) return null
 
   const handleEmojiSelect = (emoji: string) => {
-    sendMessage(emoji)
+    if (onSelectEmoji) onSelectEmoji(emoji)
+    else void sendMessage(emoji)
     setShowEmojiPicker(false)
   }
 

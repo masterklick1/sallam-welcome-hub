@@ -633,7 +633,13 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
   // в”Ђв”Ђв”Ђ Render в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
   return (
     <div ref={containerRef} className={`safe-bottom ${sallamMode ? "bg-white/95 dark:bg-[#111b27] border-t border-slate-200 dark:border-slate-700/70 px-2 pt-2" : ""}`}>
-      {!sallamMode && (showEmojiPicker || showStickerPicker) && <EmojiStickerPicker />}
+      {(showEmojiPicker || showStickerPicker) && <EmojiStickerPicker onSelectEmoji={(emoji) => {
+        const editor = editorRef.current
+        if (!editor) return
+        editor.focus()
+        document.execCommand('insertText', false, emoji)
+        checkEmpty()
+      }} />}
 
       {/* Reply bar */}
       {replyMessage && (
@@ -708,14 +714,16 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
       <div className={`flex items-end gap-2 px-2 py-2 ${sallamMode ? "sgo-chat-composer bg-transparent" : "glass-strong dark:glass-strong-dark border-t border-gray-200/30 dark:border-gray-700/20"}`}>
         <input ref={imageInputRef} type="file" accept={sallamMode ? '*/*' : 'image/*'} multiple className="hidden" onChange={handleImageChange} />
 
-        {!sallamMode && <button type="button" onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+        <button type="button" onPointerDown={(event) => event.preventDefault()} onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+          aria-label={t('input.emoji')}
+          aria-expanded={showEmojiPicker}
           className={`w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200 tap-target shadow-sm ${
             showEmojiPicker
               ? 'bg-gradient-to-br from-brand/25 to-brand/15 text-brand ring-1 ring-brand/30'
               : 'bg-white/70 dark:bg-surface-variant-dark/60 text-gray-500 dark:text-gray-300 hover:bg-white dark:hover:bg-surface-dark'
           }`}>
           <Smile size={22} />
-        </button>}
+        </button>
 
         <button type="button" onClick={handlePickImage}
           className="sgo-attachment-trigger w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 text-gray-500 dark:text-gray-300 hover:bg-white dark:hover:bg-surface-dark transition-all duration-200 tap-target shadow-sm"
