@@ -731,11 +731,11 @@ export class E2EERelayService {
 
           const existing = await tx.message.findUnique({
             where: { senderId_clientMessageId: { senderId: userId, clientMessageId: clientEnvelopeId } },
-            select: { id: true, conversationId: true, encryptionVersion: true, text: true },
+            select: { id: true, conversationId: true, encryptionVersion: true, text: true, kind: true },
           });
           if (existing) {
             if (existing.id !== messageId || existing.conversationId !== conversationId ||
-                existing.encryptionVersion !== PROTOCOL_VERSION || existing.text !== null) {
+                existing.encryptionVersion !== PROTOCOL_VERSION || existing.text !== null || existing.kind !== kind) {
               throw new ApiError(409, "CONFLICT", "This message identifier is already used by another message.");
             }
             const stored = await tx.e2EEEnvelope.findMany({
@@ -939,7 +939,7 @@ export class E2EERelayService {
 
         await tx.message.create({
           data: {
-            id: messageId, conversationId, senderId: userId, clientMessageId, kind: "TEXT", text: null,
+            id: messageId, conversationId, senderId: userId, clientMessageId, kind: kind as "TEXT" | "IMAGE" | "VIDEO" | "AUDIO" | "VOICE" | "FILE", text: null,
             encryptionVersion: PROTOCOL_VERSION, isForwarded: value.isForwarded === true, createdAt: now,
             ...(conversation.disappearAfterSeconds ? { expiresAt: new Date(now.getTime() + conversation.disappearAfterSeconds * 1000) } : {}),
             receipts: {
