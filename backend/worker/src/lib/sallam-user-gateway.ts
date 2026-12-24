@@ -8,6 +8,7 @@ import type { E2EECachedAccessSnapshot, E2EEEarlyDeliveryHooks, E2EEPreparedEnve
 type GatewayEnv = {
   DATABASE_URL?: string;
   SALLAM_REALTIME?: DurableObjectNamespace;
+  SALLAM_MEDIA?: R2Bucket;
   AI?: TranslationAI;
 };
 
@@ -64,8 +65,8 @@ const WATCHER_PREFIX = "watcher:";
 const LAST_SEEN_KEY = "last-seen";
 
 const defaultDatabaseFactory: GatewayDatabaseFactory = async (env) => {
-  const [{ createDatabase }, { ChatService }, { E2EERelayService }] = await Promise.all([
-    import("./database"), import("./chat-service"), import("./e2ee-relay-service"),
+  const [{ createDatabase }, { ChatService }, { E2EERelayService }, { MediaService }] = await Promise.all([
+    import("./database"), import("./chat-service"), import("./e2ee-relay-service"), import("./media-service"),
   ]);
   const prisma = createDatabase(env);
   const e2ee = new E2EERelayService(prisma);
@@ -75,7 +76,11 @@ const defaultDatabaseFactory: GatewayDatabaseFactory = async (env) => {
       (new ChatService(prisma, userId, sessionId) as unknown as {
         loadFullMessage(id: string, conversationId: string): Promise<Record<string, unknown> | null>;
       }).loadFullMessage(messageId, conversationId),
-    sendE2EEEnvelopes: (userId, sessionId, value, hooks, cachedAccess) => e2ee.sendEnvelopesRelayFirst(userId, sessionId, value, hooks, cachedAccess),
+    sendE2EEEnvelopes: (userId, sessionId, value, hooks, cachedAccess) =>
+      e2ee.sendEnvelopesRelayFirst(
+        userId, sessionId, value, hooks, cachedAccess,
+        env.SALLAM_MEDIA ? new MediaService(prisma, env.SALLAM_MEDIA, userId) : undefined,
+      ),
   };
 };
 
