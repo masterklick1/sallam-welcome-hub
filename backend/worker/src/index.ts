@@ -337,8 +337,9 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       if (!existingSystemMessage) {
         const endedAtDate = typeof endedAt === "number" ? new Date(endedAt) : new Date();
         await prisma.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: endedAtDate } });
-        const systemMessage = await prisma.message.create({
-          data: {
+        const systemMessage = await prisma.message.upsert({
+          where: { senderId_clientMessageId: { senderId: callerId, clientMessageId: systemMessageClientId } },
+          create: {
             conversationId,
             senderId: callerId,
             clientMessageId: systemMessageClientId,
@@ -346,6 +347,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
             text: `call:${mediaType}:${callStatus}:${typeof durationSeconds === "number" ? durationSeconds : 0}`,
             createdAt: endedAtDate,
           },
+          update: {},
           include: {
             sender: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } },
             attachments: true,
