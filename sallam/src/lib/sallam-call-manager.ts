@@ -59,6 +59,10 @@ class SallamCallManager {
     return this.state
   }
 
+  clearError(): void {
+    if (this.state.status === 'idle' && this.state.error) this.setState(idleState())
+  }
+
   subscribe(listener: (state: SallamCallViewState) => void): () => void {
     this.listeners.add(listener)
     listener(this.state)
