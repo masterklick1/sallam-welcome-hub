@@ -11,6 +11,7 @@ import {
 } from '@/lib/sallam-realtime'
 import { getSallamIceServers } from '@/lib/sallam-api'
 import { useChatStore } from '@/store/chatStore'
+import { t } from '@/lib/i18n'
 
 export type SallamCallStatus = 'idle' | 'incoming' | 'outgoing' | 'connecting' | 'active'
 export type SallamCallViewState = {
@@ -95,7 +96,7 @@ class SallamCallManager {
   }
 
   async startCall(conversationId: string, mediaType: SallamCallMediaType, peerName?: string): Promise<void> {
-    if (this.state.status !== 'idle') throw new Error('Сначала завершите текущий звонок.')
+    if (this.state.status !== 'idle') throw new Error(t('call.error.active'))
     const callId = crypto.randomUUID()
     this.setState({ status: 'outgoing', callId, conversationId, mediaType, peerName: peerName || this.peerName(conversationId), muted: false, cameraEnabled: mediaType === 'video' })
     try {
@@ -157,11 +158,11 @@ class SallamCallManager {
   }
 
   private peerName(conversationId: string): string {
-    return useChatStore.getState().chats.find((chat) => chat.id === conversationId)?.name || 'Контакт'
+    return useChatStore.getState().chats.find((chat) => chat.id === conversationId)?.name || t('call.contact')
   }
 
   private async preparePeer(mediaType: SallamCallMediaType): Promise<void> {
-    if (!navigator.mediaDevices?.getUserMedia) throw new Error('Браузер не поддерживает доступ к камере и микрофону.')
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error(t('call.error.media'))
     const { iceServers } = await getSallamIceServers()
     const localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: mediaType === 'video' })
     const peer = new RTCPeerConnection({ iceServers })
@@ -210,7 +211,7 @@ class SallamCallManager {
         callId: frame.callId,
         conversationId: frame.conversationId,
         mediaType: frame.mediaType || 'audio',
-        peerName: frame.conversationId ? this.peerName(frame.conversationId) : 'Контакт',
+        peerName: frame.conversationId ? this.peerName(frame.conversationId) : t('call.contact'),
         muted: false,
         cameraEnabled: frame.mediaType === 'video',
       })
@@ -289,7 +290,7 @@ class SallamCallManager {
 
   private fail(error: unknown): void {
     const current = this.state
-    const message = error instanceof Error ? error.message : 'Не удалось установить звонок.'
+    const message = error instanceof Error ? error.message : t('call.error.setup')
     if (current.callId && current.conversationId) {
       if (current.status === 'incoming') {
         void rejectSallamCallRealtime(current.conversationId, current.callId).catch(() => undefined)
