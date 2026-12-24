@@ -715,11 +715,11 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
       {/* Context menu for messages */}
       {contextMenu && (
         <div
-          className="fixed inset-0 z-50"
+          className="sgo-message-action-backdrop fixed inset-0 z-50"
           onClick={() => setContextMenu(null)}
         >
           <div
-            className="absolute bg-white dark:bg-surface-dark rounded-2xl shadow-2xl border border-gray-200/50 dark:border-gray-700/50 py-2 min-w-[200px]"
+            className="sgo-message-action-menu absolute bg-white dark:bg-surface-dark rounded-2xl shadow-2xl border border-gray-200/50 dark:border-gray-700/50 py-2 min-w-[200px]"
             style={{
               right: '12px',
               top: '50%',
@@ -728,7 +728,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
             onClick={(e) => e.stopPropagation()}
           >
             {isSallamChat && menuMessage && !menuMessage.deleted && (
-              <div className="flex justify-between gap-1 px-3 pb-2 mb-1 border-b border-gray-200/60 dark:border-gray-700/60">
+              <div className="sgo-message-action-reactions flex justify-between gap-1 px-3 pb-2 mb-1 border-b border-gray-200/60 dark:border-gray-700/60">
                 {QUICK_REACTIONS.map((emoji) => {
                   const chosen = !!menuMessage.reactions?.some((r) => r.emoji === emoji && r.userId === CURRENT_USER_ID)
                   return (
@@ -741,7 +741,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
                         void reactSallamMessage(contextMenu.messageId, emoji)
                         setContextMenu(null)
                       }}
-                      className={`w-9 h-9 rounded-full text-[22px] leading-none flex items-center justify-center transition-transform active:scale-125 ${chosen ? 'bg-brand/15 ring-1 ring-brand/40' : 'hover:bg-gray-100 dark:hover:bg-surface-variant-dark'}`}
+                      className={`sgo-message-action-reaction w-9 h-9 rounded-full text-[22px] leading-none flex items-center justify-center transition-transform active:scale-125 ${chosen ? 'bg-brand/15 ring-1 ring-brand/40' : 'hover:bg-gray-100 dark:hover:bg-surface-variant-dark'}`}
                     >
                       {emoji}
                     </button>
@@ -751,10 +751,10 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
             )}
             {isSallamChat && menuMessage && !menuMessage.deleted && (
               <>
-                <button type="button" onClick={() => { setForwardMessageId(menuMessage.id); setSelectedForwardChatIds([]); setForwardSearchQuery(''); setContextMenu(null) }} className="w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark flex items-center gap-3">
+                <button type="button" onClick={() => { setForwardMessageId(menuMessage.id); setSelectedForwardChatIds([]); setForwardSearchQuery(''); setContextMenu(null) }} className="sgo-message-action-item w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark flex items-center gap-3">
                   <Forward size={17} /> Переслать
                 </button>
-                <button type="button" onClick={() => { void shareMessage(menuMessage) }} className="w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark flex items-center gap-3">
+                <button type="button" onClick={() => { void shareMessage(menuMessage) }} className="sgo-message-action-item w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark flex items-center gap-3">
                   <Share2 size={17} /> Поделиться
                 </button>
               </>
@@ -764,7 +764,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
                 startReply(contextMenu.messageId)
                 setContextMenu(null)
               }}
-              className="w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark transition-colors flex items-center gap-3"
+              className="sgo-message-action-item w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark transition-colors flex items-center gap-3"
             >
               <span className="text-lg">↩️</span>
               {t('chat.reply')}
@@ -777,7 +777,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
                 }
                 setContextMenu(null)
               }}
-              className="w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark transition-colors flex items-center gap-3"
+              className="sgo-message-action-item w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark transition-colors flex items-center gap-3"
             >
               <span className="text-lg">✏️</span>
               {t('chat.edit')}
@@ -787,18 +787,18 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
                 void deleteMessage(contextMenu.messageId)
                 setContextMenu(null)
               }}
-              className="w-full px-4 py-3 text-left text-[14px] text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors flex items-center gap-3"
+              className="sgo-message-action-item w-full px-4 py-3 text-left text-[14px] text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors flex items-center gap-3"
             >
               <span className="text-lg">🗑️</span>
               {isSallamChat ? t('chat.deleteForAll') : t('chat.remove')}
             </button>}
-            {isSallamChat && menuMessage && !menuMessage.deleted && <button type="button" onClick={() => { void pinSallamMessage(menuMessage.id).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось закрепить сообщение.')); setContextMenu(null) }} className="w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark flex items-center gap-3"><span className="text-lg">📌</span>Закрепить</button>}
+            {isSallamChat && menuMessage && !menuMessage.deleted && <button type="button" onClick={() => { void pinSallamMessage(menuMessage.id).catch((error) => window.alert(error instanceof Error ? error.message : 'Не удалось закрепить сообщение.')); setContextMenu(null) }} className="sgo-message-action-item w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark flex items-center gap-3"><span className="text-lg">📌</span>Закрепить</button>}
             {isSallamChat && <button
               onClick={() => {
                 void hideSallamMessageForMe(contextMenu.messageId)
                 setContextMenu(null)
               }}
-              className="w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark transition-colors flex items-center gap-3"
+              className="sgo-message-action-item w-full px-4 py-3 text-left text-[14px] text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-surface-variant-dark transition-colors flex items-center gap-3"
             >
               <span className="text-lg">🙈</span>
               {t('chat.deleteForMe')}
