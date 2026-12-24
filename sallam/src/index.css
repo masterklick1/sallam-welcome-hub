@@ -1127,3 +1127,42 @@
   background: rgba(255,255,255,.78) !important;
   box-shadow: 0 4px 14px rgba(65,86,132,.08), inset 0 1px 0 rgba(255,255,255,.95);
 }
+
+
+/* SALLAM GO — chat presence and group sender labels (visual only) */
+.sgo-chat-presence { min-height: 17px; line-height: 17px; letter-spacing: .01em; }
+.sgo-chat-typing { display: inline-flex; align-items: center; gap: 6px; color: #9bbcff !important; }
+.sgo-chat-typing::before {
+  content: "";
+  width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%;
+  background: #78a8ff; box-shadow: 0 0 0 3px rgba(120,168,255,.13), 0 0 12px rgba(120,168,255,.48);
+  animation: sgo-presence-pulse 1.5s ease-in-out infinite;
+}
+.sgo-chat-online { display: inline-flex; align-items: center; gap: 6px; color: #65d6b2 !important; }
+.sgo-chat-online::before {
+  content: ""; width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%;
+  background: #55d6a7; box-shadow: 0 0 0 3px rgba(85,214,167,.12), 0 0 10px rgba(85,214,167,.35);
+}
+.sgo-chat-members { color: rgba(205,218,244,.72); }
+.sgo-group-sender-name {
+  display: inline-flex; align-items: center; width: fit-content; max-width: min(78%, 280px);
+  min-height: 23px; margin: 5px 0 2px 5px; padding: 3px 10px;
+  border: 1px solid rgba(139,169,235,.20); border-radius: 999px;
+  color: #b9ccff !important;
+  background: linear-gradient(120deg,rgba(105,139,218,.17),rgba(255,255,255,.045));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.09), 0 3px 10px rgba(0,0,0,.07);
+  -webkit-backdrop-filter: blur(14px) saturate(145%); backdrop-filter: blur(14px) saturate(145%);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+@keyframes sgo-presence-pulse { 0%,100% { opacity: .72; transform: scale(.92); } 50% { opacity: 1; transform: scale(1.08); } }
+@media (prefers-reduced-motion: reduce) { .sgo-chat-typing::before { animation: none; } }
+:root:not(.dark) .sgo-chat-typing { color: #5479c5 !important; }
+:root:not(.dark) .sgo-chat-typing::before { background: #668ee0; box-shadow: 0 0 0 3px rgba(102,142,224,.12),0 0 10px rgba(102,142,224,.25); }
+:root:not(.dark) .sgo-chat-online { color: #218d70 !important; }
+:root:not(.dark) .sgo-chat-online::before { background: #31ad86; box-shadow: 0 0 0 3px rgba(49,173,134,.12); }
+:root:not(.dark) .sgo-chat-members { color: #7786a1; }
+:root:not(.dark) .sgo-group-sender-name {
+  color: #526da7 !important; border-color: rgba(104,126,174,.20);
+  background: linear-gradient(120deg,rgba(255,255,255,.88),rgba(224,234,252,.68));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.96),0 3px 10px rgba(50,68,112,.055);
+}
