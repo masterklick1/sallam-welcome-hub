@@ -66,8 +66,10 @@ export default function CallOverlay() {
               {(call.peerName || 'S').trim().charAt(0).toUpperCase()}
             </div>
           )}
-          <h2 className="text-2xl font-semibold">{call.peerName || t('call.contact')}</h2>
-          <p className="mt-2 text-sm text-white/65">{active ? title : title}{' · '}{call.mediaType === 'video' ? t('call.video') : t('call.audio')}</p>
+          <div className="sgo-call-info">
+            <h2 className="text-2xl font-semibold">{call.peerName || t('call.contact')}</h2>
+            <p className="mt-2 text-sm text-white/65">{active ? title : title}{' · '}{call.mediaType === 'video' ? t('call.video') : t('call.audio')}</p>
+          </div>
         </div>
         <div className="sgo-call-controls relative z-10 flex items-center justify-center gap-3 border-t px-4 py-5">
           {incoming ? (
@@ -83,7 +85,7 @@ export default function CallOverlay() {
                 </button>
               )}
               {call.mediaType === 'video' && (active || call.status === 'connecting') && (
-                <button type="button" onClick={() => sallamCallManager.toggleCamera()} className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 hover:bg-white/20" aria-label={call.cameraEnabled ? t('call.cameraOn') : t('call.cameraOff')}>
+                <button type="button" onClick={() => sallamCallManager.toggleCamera()} className="sgo-call-button flex h-12 w-12 items-center justify-center rounded-full" aria-label={call.cameraEnabled ? t('call.cameraOn') : t('call.cameraOff')}>
                   {call.cameraEnabled ? <Camera size={20} /> : <CameraOff size={20} />}
                 </button>
               )}
@@ -103,14 +105,14 @@ export default function CallOverlay() {
                 <button
                   type="button"
                   onClick={() => { void remoteVideo.current?.requestPictureInPicture().catch((error) => console.warn('SALLAM PiP is unavailable:', error)) }}
-                  className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 hover:bg-white/20"
+                  className="sgo-call-button flex h-12 w-12 items-center justify-center rounded-full"
                   aria-label={t('call.pictureInPicture')}
                   title={t('call.pictureInPicture')}
                 >
                   <PictureInPicture2 size={20} />
                 </button>
               )}
-              <button type="button" onClick={() => { void ((call.status === 'outgoing' || call.status === 'connecting' || call.status === 'ringing') ? sallamCallManager.cancelOutgoing() : sallamCallManager.endCall()) }} className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-white shadow-lg" aria-label={(call.status === 'outgoing' || call.status === 'connecting' || call.status === 'ringing') ? t('call.cancel') : t('call.end')}><PhoneOff size={23} /></button>
+              <button type="button" onClick={() => { void ((call.status === 'outgoing' || call.status === 'connecting' || call.status === 'ringing') ? sallamCallManager.cancelOutgoing() : sallamCallManager.endCall()) }} className="sgo-call-button sgo-call-button--danger flex h-14 w-14 items-center justify-center rounded-full text-white shadow-lg" aria-label={(call.status === 'outgoing' || call.status === 'connecting' || call.status === 'ringing') ? t('call.cancel') : t('call.end')}><PhoneOff size={23} /></button>
             </>
           )}
         </div>
