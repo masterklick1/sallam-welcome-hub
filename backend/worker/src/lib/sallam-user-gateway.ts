@@ -35,7 +35,7 @@ type ClientCommand =
   | { type: "mark_read"; requestId: string; conversationId: string }
   | { type: "typing"; requestId: string; conversationId: string; typing: boolean }
   | { type: "watch_presence"; requestId: string; conversationId: string }
-  | { type: "send_e2ee_envelopes"; requestId: string; conversationId: string; clientEnvelopeId: string; protocolVersion: 1; envelopes: Array<{ recipientDeviceId: string; ciphertext: string }>; isForwarded?: boolean };
+  | { type: "send_e2ee_envelopes"; requestId: string; conversationId: string; clientEnvelopeId: string; protocolVersion: 1; envelopes: Array<{ recipientDeviceId: string; ciphertext: string }>; isForwarded?: boolean; kind?: "TEXT" | "IMAGE" | "VIDEO" | "AUDIO" | "VOICE" | "FILE" };
 
 /** Database client retained for the lifetime of this Durable Object instance. */
 export type GatewayDatabase = {
@@ -265,7 +265,7 @@ export class SallamUserGateway {
 
     if (command.type === "send_e2ee_envelopes" &&
       (typeof command.clientEnvelopeId !== "string" || !ID_PATTERN.test(command.clientEnvelopeId) ||
-        command.protocolVersion !== 1 || (command.isForwarded !== undefined && typeof command.isForwarded !== "boolean") || !Array.isArray(command.envelopes) || command.envelopes.length < 1 || command.envelopes.length > 64 ||
+        command.protocolVersion !== 1 || (command.isForwarded !== undefined && typeof command.isForwarded !== "boolean") || (command.kind !== undefined && !["TEXT", "IMAGE", "VIDEO", "AUDIO", "VOICE", "FILE"].includes(command.kind)) || !Array.isArray(command.envelopes) || command.envelopes.length < 1 || command.envelopes.length > 64 ||
         command.envelopes.some((item) => !item || typeof item.recipientDeviceId !== "string" || !isUuid(item.recipientDeviceId) ||
           typeof item.ciphertext !== "string" || item.ciphertext.length < 24 || item.ciphertext.length > 22_000))) {
       this.sendError(socket, command.requestId, "VALIDATION_FAILED", "Encrypted envelope details are invalid."); return;
