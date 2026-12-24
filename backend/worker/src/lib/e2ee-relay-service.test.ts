@@ -410,6 +410,7 @@ describe("E2EERelayService encrypted envelopes", () => {
       schedulePersistence: (task) => { backgroundTask = task; },
     }, null, mediaService as never);
 
+    if (!backgroundTask) throw new Error("Relay-first persistence was not scheduled.");
     await expect(backgroundTask).resolves.toEqual({ inserted: 1 });
     expect(events.indexOf("prepared-media")).toBeLessThan(events.indexOf("relayed"));
     expect(messageCreate).toHaveBeenCalledWith(expect.objectContaining({
