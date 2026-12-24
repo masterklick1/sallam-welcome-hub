@@ -142,7 +142,7 @@ describe("SALLAM call signaling Durable Object", () => {
     expect((values.get("call:" + callId) as { calleeDeviceId?: string }).calleeDeviceId).toBe(deviceB);
     expect(peerFetch).toHaveBeenCalledOnce();
     expect(first.send).toHaveBeenCalledOnce();
-    expect(second.send).toHaveBeenCalledOnce();
+    expect(second.send).toHaveBeenCalledTimes(2);
     expect(JSON.parse(second.send.mock.calls[0]![0] as string)).toMatchObject({
       event: "call_answered_elsewhere", callId,
     });
