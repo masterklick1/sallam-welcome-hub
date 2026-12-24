@@ -46,39 +46,39 @@ export default function CallOverlay() {
   const title = incoming ? t('call.incoming') : call.status === 'ringing' ? t('call.ringing') : active ? formatCallDuration(call.connectedAt) : t('call.connecting')
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-xl">
-      <section className="relative flex h-[min(760px,94dvh)] w-full max-w-xl flex-col overflow-hidden rounded-[2rem] border border-white/10 bg-slate-900 text-white shadow-2xl">
+    <div className={`sgo-call-overlay sgo-call-overlay--${call.status} fixed inset-0 z-[100] flex items-center justify-center p-3 backdrop-blur-xl`}>
+      <section className="sgo-call-panel relative flex h-[min(760px,94dvh)] w-full max-w-xl flex-col overflow-hidden rounded-[2rem] border border-white/10 text-white shadow-2xl">
         {call.mediaType === 'video' && call.remoteStream && (
-          <video ref={remoteVideo} autoPlay playsInline className="absolute inset-0 h-full w-full -scale-x-100 bg-black object-cover" />
+          <video ref={remoteVideo} autoPlay playsInline className="sgo-call-remote-video absolute inset-0 h-full w-full -scale-x-100 bg-black object-cover" />
         )}
         {call.mediaType === 'video' && call.localStream && (
-          <video ref={localVideo} autoPlay muted playsInline className={`absolute right-4 top-4 z-10 h-28 w-20 rounded-2xl border border-white/20 bg-black object-cover shadow-xl sm:h-40 sm:w-28 ${beautyEnabled ? '[filter:brightness(1.03)_contrast(1.02)_saturate(1.04)]' : ''} ${call.localFacingMode === 'environment' ? '' : '-scale-x-100'}`} />
+          <video ref={localVideo} autoPlay muted playsInline className={`sgo-call-local-video absolute right-4 top-4 z-10 h-28 w-20 rounded-2xl border border-white/20 bg-black object-cover shadow-xl sm:h-40 sm:w-28 ${beautyEnabled ? '[filter:brightness(1.03)_contrast(1.02)_saturate(1.04)]' : ''} ${call.localFacingMode === 'environment' ? '' : '-scale-x-100'}`} />
         )}
         {call.mediaType !== 'video' && (
           <>
             <audio ref={remoteAudio} autoPlay />
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(34,211,238,0.18),_transparent_55%),linear-gradient(145deg,#0f172a,#111827)]" />
+            <div className="sgo-call-audio-backdrop absolute inset-0" />
           </>
         )}
         <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-6 text-center">
           {call.mediaType !== 'video' && (
-            <div className="mb-6 flex h-28 w-28 items-center justify-center rounded-full border border-cyan-300/20 bg-cyan-300/10 text-4xl font-semibold shadow-[0_0_80px_rgba(34,211,238,0.12)]">
+            <div className="sgo-call-avatar mb-6 flex h-28 w-28 items-center justify-center rounded-full border border-cyan-300/20 text-4xl font-semibold"><span className="sgo-call-avatar-ring sgo-call-avatar-ring--one" aria-hidden="true" /><span className="sgo-call-avatar-ring sgo-call-avatar-ring--two" aria-hidden="true" />
               {(call.peerName || 'S').trim().charAt(0).toUpperCase()}
             </div>
           )}
           <h2 className="text-2xl font-semibold">{call.peerName || t('call.contact')}</h2>
           <p className="mt-2 text-sm text-white/65">{active ? title : title}{' · '}{call.mediaType === 'video' ? t('call.video') : t('call.audio')}</p>
         </div>
-        <div className="relative z-10 flex items-center justify-center gap-3 border-t border-white/10 bg-black/20 px-4 py-5">
+        <div className="sgo-call-controls relative z-10 flex items-center justify-center gap-3 border-t px-4 py-5">
           {incoming ? (
             <>
-              <button type="button" onClick={() => { void sallamCallManager.rejectIncoming() }} className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-white shadow-lg" aria-label={t("call.reject")}><PhoneOff size={23} /></button>
-              <button type="button" onClick={() => { void sallamCallManager.acceptIncoming().catch(() => undefined) }} className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500 text-white shadow-lg" aria-label={t("call.accept")}><Phone size={23} /></button>
+              <button type="button" onClick={() => { void sallamCallManager.rejectIncoming() }} className="sgo-call-button sgo-call-button--danger flex h-14 w-14 items-center justify-center rounded-full text-white shadow-lg" aria-label={t("call.reject")}><PhoneOff size={23} /></button>
+              <button type="button" onClick={() => { void sallamCallManager.acceptIncoming().catch(() => undefined) }} className="sgo-call-button sgo-call-button--accept flex h-14 w-14 items-center justify-center rounded-full text-white shadow-lg" aria-label={t("call.accept")}><Phone size={23} /></button>
             </>
           ) : (
             <>
               {(active || call.status === 'connecting' || call.status === 'ringing') && (
-                <button type="button" onClick={() => sallamCallManager.toggleMute()} className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 hover:bg-white/20" aria-label={call.muted ? t('call.unmute') : t('call.mute')}>
+                <button type="button" onClick={() => sallamCallManager.toggleMute()} className="sgo-call-button flex h-12 w-12 items-center justify-center rounded-full" aria-label={call.muted ? t('call.unmute') : t('call.mute')}>
                   {call.muted ? <MicOff size={20} /> : <Mic size={20} />}
                 </button>
               )}
@@ -94,7 +94,7 @@ export default function CallOverlay() {
                   aria-label="Эффект красоты"
                   aria-pressed={beautyEnabled}
                   title={beautyEnabled ? 'Эффект красоты включён' : 'Включить эффект красоты'}
-                  className={`flex h-12 w-12 items-center justify-center rounded-full border transition-colors ${beautyEnabled ? 'border-cyan-300/40 bg-cyan-400/20 text-cyan-100' : 'border-white/10 bg-white/10 text-white hover:bg-white/20'}`}
+                  className={`sgo-call-button flex h-12 w-12 items-center justify-center rounded-full border transition-colors ${beautyEnabled ? 'border-cyan-300/40 bg-cyan-400/20 text-cyan-100' : 'border-white/10 bg-white/10 text-white hover:bg-white/20'}`}
                 >
                   <Sparkles size={20} />
                 </button>
