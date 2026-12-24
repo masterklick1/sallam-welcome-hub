@@ -1002,3 +1002,77 @@
 :root:not(.dark) .sgo-chat-composer .sgo-attachment-trigger{color:#536b9d!important;background:linear-gradient(145deg,rgba(255,255,255,.94),rgba(224,234,252,.78))!important;border-color:rgba(104,126,174,.22);box-shadow:inset 0 1px 0 rgba(255,255,255,.98),0 5px 14px rgba(50,68,112,.07)}
 :root:not(.dark) .sgo-chat-messages .sgo-media-image,:root:not(.dark) .sgo-chat-messages .sgo-media-video{border-color:rgba(104,126,174,.20);background:rgba(255,255,255,.42);box-shadow:0 7px 20px rgba(50,68,112,.09),inset 0 1px 0 rgba(255,255,255,.88)}
 :root:not(.dark) .sgo-chat-messages .sgo-media-file,:root:not(.dark) .sgo-voice-player{color:#30415f;border-color:rgba(104,126,174,.20)!important;background:linear-gradient(140deg,rgba(255,255,255,.88),rgba(235,242,253,.70))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.96),0 7px 18px rgba(50,68,112,.06)}
+
+/* SALLAM GO — message action menu glass finish (presentation only) */
+.sgo-message-action-backdrop {
+  background: rgba(5, 10, 25, .28);
+  -webkit-backdrop-filter: blur(5px) saturate(120%);
+  backdrop-filter: blur(5px) saturate(120%);
+}
+.sgo-message-action-menu {
+  width: min(300px, calc(100vw - 24px));
+  max-height: min(76vh, 620px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 9px;
+  border-radius: 24px !important;
+  border-color: rgba(190, 208, 249, .22) !important;
+  background: linear-gradient(145deg, rgba(31, 45, 79, .94), rgba(17, 27, 53, .91)) !important;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, .34), inset 0 1px 0 rgba(255,255,255,.15) !important;
+  -webkit-backdrop-filter: blur(30px) saturate(165%);
+  backdrop-filter: blur(30px) saturate(165%);
+  scrollbar-width: thin;
+}
+.sgo-message-action-menu .sgo-message-action-reactions {
+  padding: 3px 2px 11px;
+  margin: 0 0 5px;
+  border-color: rgba(190,208,249,.17);
+}
+.sgo-message-action-menu .sgo-message-action-reaction {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 39px;
+  border: 1px solid rgba(190,208,249,.13);
+  background: rgba(255,255,255,.075);
+  filter: drop-shadow(0 3px 8px rgba(0,0,0,.12));
+}
+.sgo-message-action-menu .sgo-message-action-reaction:hover,
+.sgo-message-action-menu .sgo-message-action-reaction[aria-pressed="true"] {
+  background: rgba(113,151,238,.22);
+  border-color: rgba(144,176,255,.38);
+}
+.sgo-message-action-menu .sgo-message-action-item {
+  min-height: 46px;
+  padding-inline: 13px;
+  border-radius: 14px;
+  color: #edf3ff !important;
+  transition: background .16s ease, transform .16s ease;
+}
+.sgo-message-action-menu .sgo-message-action-item:hover {
+  background: rgba(157,181,239,.13) !important;
+}
+.sgo-message-action-menu .sgo-message-action-item:active {
+  transform: scale(.985);
+}
+:root:not(.dark) .sgo-message-action-backdrop {
+  background: rgba(43, 58, 91, .16);
+}
+:root:not(.dark) .sgo-message-action-menu {
+  border-color: rgba(104,126,174,.22) !important;
+  background: linear-gradient(145deg, rgba(255,255,255,.96), rgba(235,242,253,.94)) !important;
+  box-shadow: 0 20px 54px rgba(50,68,112,.20), inset 0 1px 0 rgba(255,255,255,.98) !important;
+}
+:root:not(.dark) .sgo-message-action-menu .sgo-message-action-reactions {
+  border-color: rgba(104,126,174,.18);
+}
+:root:not(.dark) .sgo-message-action-menu .sgo-message-action-reaction {
+  color: #344765;
+  background: rgba(255,255,255,.72);
+  border-color: rgba(104,126,174,.16);
+}
+:root:not(.dark) .sgo-message-action-menu .sgo-message-action-item {
+  color: #30415f !important;
+}
+:root:not(.dark) .sgo-message-action-menu .sgo-message-action-item:hover {
+  background: rgba(100,130,194,.10) !important;
+}
