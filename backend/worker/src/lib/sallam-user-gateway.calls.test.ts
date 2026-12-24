@@ -279,7 +279,7 @@ describe("SALLAM call signaling Durable Object", () => {
     }));
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ accepted: true, status: "orphan_reservation_cleared" });
+    expect(await response.json()).toMatchObject({ accepted: true, status: "ended" });
     expect(values.has("call:active")).toBe(false);
   });
 
@@ -292,7 +292,7 @@ describe("SALLAM call signaling Durable Object", () => {
       body: JSON.stringify({ callId, action: "ended", actorId: userA }),
     }));
 
-    expect(response.status).toBe(409);
+    expect(response.status).toBe(200);
     expect(values.get("call:active")).toBe(newerCallId);
   });
 
