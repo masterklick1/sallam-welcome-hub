@@ -371,6 +371,7 @@ class SallamCallManager {
 
   private finish(status?: SallamCallHistoryStatus): void {
     if (status) this.recordHistory(this.state, status)
+    stopAllSounds()
     this.releaseMedia()
     this.setState(idleState())
   }

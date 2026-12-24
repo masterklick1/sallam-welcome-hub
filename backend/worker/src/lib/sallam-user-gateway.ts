@@ -234,10 +234,7 @@ export class SallamUserGateway {
           const current = await tx.get<StoredCall>(CALL_PREFIX + currentId);
           const isStale = !current ||
             (current.status === "ringing" && current.expiresAt <= Date.now()) ||
-            (current.status === "accepted" && (
-              this.openSockets().length === 0 ||
-              Date.now() - current.createdAt > 4 * 60 * 60 * 1000
-            ));
+            (current.status === "accepted" && Date.now() - current.createdAt > 4 * 60 * 60 * 1000);
           if (!isStale) return false;
           await tx.delete(CALL_PREFIX + currentId);
           if (await tx.get<string>(CALL_ACTIVE_KEY) === currentId) await tx.delete(CALL_ACTIVE_KEY);
@@ -518,10 +515,7 @@ export class SallamUserGateway {
           const active = await tx.get<StoredCall>(callKey(activeId));
           const isStale = !active ||
             (active.status === "ringing" && active.expiresAt <= Date.now()) ||
-            (active.status === "accepted" && (
-              this.openSockets().length === 0 ||
-              Date.now() - active.createdAt > 4 * 60 * 60 * 1000
-            ));
+            (active.status === "accepted" && Date.now() - active.createdAt > 4 * 60 * 60 * 1000);
           if (!isStale) return false;
           await tx.delete(callKey(activeId));
           if (await tx.get<string>(CALL_ACTIVE_KEY) === activeId) await tx.delete(CALL_ACTIVE_KEY);
@@ -1105,6 +1099,12 @@ export class SallamUserGateway {
       }
       return current;
     };
+    // A WebSocket can close during mobile backgrounding or a transient
+    // reconnect. An accepted WebRTC media session is independent of signaling;
+    // keep its reservation until an explicit call_end or the 4-hour stale guard.
+    const activeId = await this.state.storage.get<string>(CALL_ACTIVE_KEY);
+    const activeCall = activeId ? await this.state.storage.get<StoredCall>(CALL_PREFIX + activeId) : null;
+    if (activeCall?.status === "accepted") return;
     const call = await releaseCall();
     if (!call) return;
     this.sendLocal({ event: call.status === "ringing" ? "call_canceled" : "call_ended",

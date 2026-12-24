@@ -296,7 +296,7 @@ describe("SALLAM call signaling Durable Object", () => {
     expect(values.get("call:active")).toBe(newerCallId);
   });
 
-  it("clears an accepted zombie reservation when the account has no open sockets", async () => {
+  it("keeps an accepted WebRTC call reserved when signaling sockets are temporarily offline", async () => {
     const staleCall = {
       callId, conversationId, callerId: userA, calleeId: userB, callerDeviceId: deviceA,
       mediaType: "audio", status: "accepted", createdAt: Date.now() - 60_000, expiresAt: Date.now() + 40_000,
@@ -312,9 +312,9 @@ describe("SALLAM call signaling Durable Object", () => {
       }),
     }));
 
-    expect(response.status).toBe(200);
-    expect(values.get("call:active")).toBe(nextCallId);
-    expect(values.has("call:" + callId)).toBe(false);
+    expect(response.status).toBe(409);
+    expect(values.get("call:active")).toBe(callId);
+    expect(values.has("call:" + callId)).toBe(true);
   });
 
   it("clears a ringing reservation when an ended action arrives out of order", async () => {
@@ -334,7 +334,7 @@ describe("SALLAM call signaling Durable Object", () => {
     expect(values.has("call:" + callId)).toBe(false);
   });
 
-  it("clears the local accepted call and notifies the peer when the last socket closes", async () => {
+  it("preserves an accepted WebRTC call when the last signaling socket closes", async () => {
     const accepted = {
       callId, conversationId, callerId: userA, calleeId: userB, callerDeviceId: deviceA,
       calleeDeviceId: deviceB, mediaType: "audio", status: "accepted", createdAt: Date.now(), expiresAt: Date.now() + 40_000,
@@ -351,10 +351,9 @@ describe("SALLAM call signaling Durable Object", () => {
 
     await gateway.webSocketClose(socket, 1000, "closed", true);
 
-    expect(values.has("call:active")).toBe(false);
-    expect(values.has("call:" + callId)).toBe(false);
-    expect(peerFetch).toHaveBeenCalledOnce();
-    expect(String(peerFetch.mock.calls[0]![0])).toContain("/call-action");
+    expect(values.get("call:active")).toBe(callId);
+    expect(values.has("call:" + callId)).toBe(true);
+    expect(peerFetch).not.toHaveBeenCalled();
   });
 
 });
