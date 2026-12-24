@@ -515,7 +515,7 @@ export default function MessageBubble({
               event.stopPropagation()
               setFullscreenImage(message.imageUrl || null)
             }}
-            className="mb-2 rounded-xl overflow-hidden cursor-zoom-in block"
+            className="sgo-media-image mb-2 rounded-xl overflow-hidden cursor-zoom-in block"
           >
             <img
               src={message.imageUrl}
@@ -554,7 +554,7 @@ export default function MessageBubble({
           if (mimeType.startsWith('video/')) {
             const videoUrl = attachment.localUrl || attachmentUrls[attachment.id]
             return videoUrl
-              ? <video key={attachment.id} src={videoUrl} controls preload="metadata" playsInline className="mb-2 max-w-[260px] max-h-[260px] rounded-xl" />
+              ? <video key={attachment.id} src={videoUrl} controls preload="metadata" playsInline className="sgo-media-video mb-2 max-w-[260px] max-h-[260px] rounded-xl" />
               : <div key={attachment.id} className="mb-2 flex items-center gap-2 rounded-xl bg-black/5 px-3 py-2 text-xs text-gray-500"><LoaderCircle size={14} className="animate-spin" /> Загружается видео</div>
           }
           if (mimeType.startsWith('image/')) {
@@ -581,7 +581,7 @@ export default function MessageBubble({
               </div>
             )
             return (
-              <button key={attachment.id} type="button" onClick={(event) => { event.stopPropagation(); setFullscreenImage(imageUrl) }} className="mb-2 rounded-xl overflow-hidden cursor-zoom-in block">
+              <button key={attachment.id} type="button" onClick={(event) => { event.stopPropagation(); setFullscreenImage(imageUrl) }} className="sgo-media-image mb-2 rounded-xl overflow-hidden cursor-zoom-in block">
                 <span className="relative block">
                   <img src={imageUrl} alt={attachment.fileName} className="max-w-[260px] max-h-[260px] object-contain rounded-xl" loading="lazy" />
                   {message.deliveryStatus === 'SENDING' && <span className="absolute inset-0 flex items-center justify-center bg-black/20"><LoaderCircle size={24} className="animate-spin text-white" /></span>}
@@ -591,7 +591,7 @@ export default function MessageBubble({
             )
           }
           return (
-            <div key={attachment.id} className="mb-2 flex items-center gap-3 rounded-xl border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 px-3 py-2.5 text-left">
+            <div key={attachment.id} className="sgo-media-file mb-2 flex items-center gap-3 rounded-xl border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 px-3 py-2.5 text-left">
               <FileText size={22} className="shrink-0 text-brand" />
               <button type="button" onClick={(event) => { event.stopPropagation(); if (mimeType === 'application/pdf') void handleOpenPdf(attachment); else void handleDownload(attachment) }} className="min-w-0 flex-1 text-left">
                 <span className="block truncate text-[13px]">{attachment.fileName}</span>

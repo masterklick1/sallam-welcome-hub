@@ -8,7 +8,7 @@ export default function FullscreenImageViewer() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/95 backdrop-blur-xl flex items-center justify-center animate-scale-in"
+      className="sgo-fullscreen-viewer fixed inset-0 z-50 bg-black/95 backdrop-blur-xl flex items-center justify-center animate-scale-in"
       onClick={() => setFullscreenImage(null)}
     >
       {/* Close button */}
