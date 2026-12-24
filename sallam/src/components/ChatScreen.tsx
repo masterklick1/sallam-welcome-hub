@@ -285,7 +285,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   if (!chat) {
     return (
       <div className="flex flex-col h-full sgo-screen">
-        <header className="flex items-center gap-3 px-3 pt-4 safe-top pb-3 glass-strong dark:glass-strong-dark z-10">
+        <header className="sgo-chat-open-header flex items-center gap-3 px-3 pt-4 safe-top pb-3 glass-strong dark:glass-strong-dark z-10">
           {!isDesktop && (
             <button
               onClick={goBack}
@@ -631,7 +631,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
       )}
 
       {/* Messages */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-3 pt-4 py-3 pb-4 space-y-1 overscroll-contain">
+      <div ref={scrollRef} className="sgo-chat-messages flex-1 overflow-y-auto px-3 pt-4 py-3 pb-4 space-y-1 overscroll-contain">
         {visibleMessages.map((msg, idx) => {
           const prev = visibleMessages[idx - 1]
           const showTail = !prev || prev.senderId !== msg.senderId

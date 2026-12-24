@@ -705,7 +705,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
       )}
 
       {/* Input row */}
-      <div className={`flex items-end gap-2 px-2 py-2 ${sallamMode ? "bg-transparent" : "glass-strong dark:glass-strong-dark border-t border-gray-200/30 dark:border-gray-700/20"}`}>
+      <div className={`flex items-end gap-2 px-2 py-2 ${sallamMode ? "sgo-chat-composer bg-transparent" : "glass-strong dark:glass-strong-dark border-t border-gray-200/30 dark:border-gray-700/20"}`}>
         <input ref={imageInputRef} type="file" accept={sallamMode ? '*/*' : 'image/*'} multiple className="hidden" onChange={handleImageChange} />
 
         {!sallamMode && <button type="button" onClick={() => setShowEmojiPicker(!showEmojiPicker)}
