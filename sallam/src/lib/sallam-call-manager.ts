@@ -93,7 +93,7 @@ class SallamCallManager {
     window.removeEventListener('sallam-call', this.onCallEvent as EventListener)
     const current = this.state
     if (current.status === 'incoming') this.recordHistory(current, 'REJECTED')
-    else if (current.status === 'outgoing') this.recordHistory(current, 'CANCELLED')
+    else if (current.status === 'outgoing' || current.status === 'connecting' || current.status === 'ringing') this.recordHistory(current, 'CANCELLED')
     else if (current.status === 'active' || current.status === 'connecting') this.recordHistory(current, 'COMPLETED')
     if (current.callId && current.conversationId) {
       const close = current.status === 'outgoing'
@@ -159,11 +159,11 @@ class SallamCallManager {
     const current = this.state
     if (!current.callId || !current.conversationId) return
     const historyStatus: SallamCallHistoryStatus = current.status === 'incoming' ? 'REJECTED'
-      : current.status === 'outgoing' ? 'CANCELLED' : 'COMPLETED'
+      : ['outgoing', 'connecting', 'ringing'].includes(current.status) ? 'CANCELLED' : 'COMPLETED'
     stopAllSounds()
     try {
       if (current.status === 'incoming') await rejectSallamCallRealtime(current.conversationId, current.callId)
-      else if (current.status === 'outgoing') await cancelSallamCallRealtime(current.conversationId, current.callId)
+      else if (['outgoing', 'connecting', 'ringing'].includes(current.status)) await cancelSallamCallRealtime(current.conversationId, current.callId)
       else await endSallamCallRealtime(current.conversationId, current.callId)
     } finally { this.finish(historyStatus) }
   }
