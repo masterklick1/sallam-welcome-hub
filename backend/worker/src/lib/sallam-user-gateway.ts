@@ -1094,15 +1094,18 @@ export class SallamUserGateway {
     if (!identity?.userId || this.openSockets(socket).length !== 0) return;
     await this.notifyPresence(identity.userId, false);
     const namespace = this.env.SALLAM_REALTIME;
-    const call = await this.state.storage.transaction(async (tx) => {
-      const activeId = await tx.get<string>(CALL_ACTIVE_KEY);
+    const releaseCall = async (storage: DurableObjectStorage): Promise<StoredCall | null> => {
+      const activeId = await storage.get<string>(CALL_ACTIVE_KEY);
       if (!activeId) return null;
-      const current = await tx.get<StoredCall>(CALL_PREFIX + activeId);
+      const current = await storage.get<StoredCall>(CALL_PREFIX + activeId);
       if (!current || (current.callerId !== identity.userId && current.calleeId !== identity.userId)) return null;
-      await tx.delete(CALL_PREFIX + activeId);
-      if (await tx.get<string>(CALL_ACTIVE_KEY) === activeId) await tx.delete(CALL_ACTIVE_KEY);
+      await storage.delete(CALL_PREFIX + activeId);
+      if (await storage.get<string>(CALL_ACTIVE_KEY) === activeId) await storage.delete(CALL_ACTIVE_KEY);
       return current;
-    });
+    };
+    const call = typeof this.state.storage.transaction === "function"
+      ? await this.state.storage.transaction((tx) => releaseCall(tx))
+      : await releaseCall(this.state.storage);
     if (!call) return;
     this.sendLocal({ event: call.status === "ringing" ? "call_canceled" : "call_ended",
       callId: call.callId, conversationId: call.conversationId, userId: identity.userId, mediaType: call.mediaType });
