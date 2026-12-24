@@ -265,7 +265,18 @@ export class SallamUserGateway {
       }
       const updated = await this.state.storage.transaction(async (tx) => {
         const call = await tx.get<StoredCall>(CALL_PREFIX + body.callId);
-        if (!call || (body.actorId !== call.callerId && body.actorId !== call.calleeId)) return null;
+        // Terminal delivery is intentionally idempotent. A previous handler may
+        // have removed the call record but crashed before releasing its active key.
+        // Only clear the reservation when it still points to this exact callId.
+        if (!call) {
+          const activeId = await tx.get<string>(CALL_ACTIVE_KEY);
+          if (activeId === body.callId && body.action !== "accepted") {
+            await tx.delete(CALL_ACTIVE_KEY);
+            return { orphanReservationCleared: true as const };
+          }
+          return null;
+        }
+        if (body.actorId !== call.callerId && body.actorId !== call.calleeId) return null;
         const action = body.action as CallAction;
         const allowed = action === "accepted" ? call.status === "ringing" && body.actorId === call.calleeId
           : action === "rejected" ? call.status === "ringing" && body.actorId === call.calleeId
@@ -286,6 +297,9 @@ export class SallamUserGateway {
         return next;
       });
       if (!updated) return new Response("Call state conflict", { status: 409 });
+      if ("orphanReservationCleared" in updated) {
+        return Response.json({ accepted: true, status: "orphan_reservation_cleared" });
+      }
       const event = updated.status === "accepted" ? "call_accepted" : updated.status === "rejected" ? "call_rejected"
         : updated.status === "cancelled" ? "call_canceled" : updated.status === "missed" ? "call_missed" : "call_ended";
       this.sendLocal({
