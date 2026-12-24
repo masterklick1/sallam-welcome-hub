@@ -311,7 +311,8 @@ export class SallamUserGateway {
     const priorSnapshot = await this.readAccess(accessKey);
     let result: Awaited<ReturnType<NonNullable<GatewayDatabase["sendE2EEEnvelopes"]>>>;
     try {
-      result = await database.sendE2EEEnvelopes(identity.userId, identity.sessionId, command, {
+      const { type: _type, requestId: _requestId, ...envelopePayload } = command;
+      result = await database.sendE2EEEnvelopes(identity.userId, identity.sessionId, envelopePayload, {
       deliver: async (envelopes: E2EEPreparedEnvelope[]) => {
         await Promise.all(envelopes.map(async (envelope) => {
           const payload: RealtimeEvent = {
@@ -322,14 +323,14 @@ export class SallamUserGateway {
             protocolVersion: 1, ciphertext: envelope.ciphertext, createdAt: envelope.createdAt.toISOString(),
           };
           if (envelope.recipientUserId === identity.userId) {
-            // Best-effort push: offline devices receive the persisted envelope on next sync.
             this.sendLocal(payload, undefined, envelope.recipientDeviceId);
           } else {
-            // Do not turn a temporarily offline recipient into a failed send / HTTP fallback.
-            this.state.waitUntil(this.relay([envelope.recipientUserId], payload).catch((error) => {
+            // Complete realtime fan-out before acknowledging the sender. Offline
+            // recipients still receive the persisted envelope through pending sync.
+            await this.relay([envelope.recipientUserId], payload).catch((error) => {
               console.warn("[SALLAM_E2EE] realtime push deferred to pending-envelope sync", String(error));
               return [];
-            }));
+            });
           }
         }));
       },
