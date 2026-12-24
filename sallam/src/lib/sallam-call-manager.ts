@@ -94,9 +94,9 @@ class SallamCallManager {
     const current = this.state
     if (current.status === 'incoming') this.recordHistory(current, 'REJECTED')
     else if (current.status === 'outgoing' || current.status === 'connecting' || current.status === 'ringing') this.recordHistory(current, 'CANCELLED')
-    else if (current.status === 'active' || current.status === 'connecting') this.recordHistory(current, 'COMPLETED')
+    else if (current.status === 'active') this.recordHistory(current, 'COMPLETED')
     if (current.callId && current.conversationId) {
-      const close = current.status === 'outgoing'
+      const close = ['outgoing', 'connecting', 'ringing'].includes(current.status)
         ? cancelSallamCallRealtime(current.conversationId, current.callId)
         : current.status === 'incoming'
           ? rejectSallamCallRealtime(current.conversationId, current.callId)
@@ -149,7 +149,7 @@ class SallamCallManager {
 
   async cancelOutgoing(): Promise<void> {
     const current = this.state
-    if (current.status !== 'outgoing' || !current.callId || !current.conversationId) return
+    if (!['outgoing', 'connecting', 'ringing'].includes(current.status) || !current.callId || !current.conversationId) return
     stopAllSounds()
     try { await cancelSallamCallRealtime(current.conversationId, current.callId) }
     finally { this.finish('CANCELLED') }
@@ -251,6 +251,7 @@ class SallamCallManager {
         muted: false,
         cameraEnabled: frame.mediaType === 'video',
       })
+      playIncomingRingtone()
       return
     }
     if (frame.callId !== this.state.callId) return
@@ -337,7 +338,7 @@ class SallamCallManager {
     if (current.callId && current.conversationId) {
       if (current.status === 'incoming') {
         void rejectSallamCallRealtime(current.conversationId, current.callId).catch(() => undefined)
-      } else if (current.status === 'outgoing') {
+      } else if (['outgoing', 'connecting', 'ringing'].includes(current.status)) {
         void cancelSallamCallRealtime(current.conversationId, current.callId)
           .catch(() => endSallamCallRealtime(current.conversationId!, current.callId!))
           .catch(() => undefined)
