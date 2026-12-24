@@ -301,6 +301,8 @@ describe("SallamUserGateway E2EE fast path", () => {
     } as unknown as DurableObjectState;
 
     let receivedPayload: unknown;
+    let markPayloadReceived!: () => void;
+    const payloadReceived = new Promise<void>((resolve) => { markPayloadReceived = resolve; });
     const envelope = {
       id: "00000000-0000-4000-8000-0000000000e1",
       messageId: "00000000-0000-4000-8000-0000000000e2",
@@ -319,6 +321,7 @@ describe("SallamUserGateway E2EE fast path", () => {
         deliver: (items: typeof envelope[]) => Promise<void>;
       }) => {
         receivedPayload = value;
+        markPayloadReceived();
         await hooks.deliver([envelope]);
         return { messageId: envelope.messageId, accepted: 1, inserted: 1, envelopes: [envelope] };
       },
@@ -334,8 +337,7 @@ describe("SallamUserGateway E2EE fast path", () => {
       envelopes: [{ recipientDeviceId, ciphertext: "A".repeat(32) }],
     }));
 
-    await Promise.resolve();
-    await Promise.resolve();
+    await payloadReceived;
     expect(send).not.toHaveBeenCalled();
     expect(receivedPayload).toEqual({
       conversationId,
