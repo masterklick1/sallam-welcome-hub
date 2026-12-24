@@ -3,6 +3,7 @@ import { ApiError } from "./api-error";
 
 type Bucket = R2Bucket;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
+const MAX_ENCRYPTED_FILE_BYTES = MAX_FILE_BYTES + 16;
 const ALLOWED_TYPES = new Set([
   "image/jpeg", "image/png", "image/webp", "image/gif", "image/svg+xml", "image/heic",
   "application/pdf", "application/msword",
@@ -49,9 +50,14 @@ export class MediaService {
   ) {}
 
   async upload(request: Request) {
+    const encryptedMedia = request.headers.get("x-sallam-e2ee-media") === "1";
+    const maxBytes = encryptedMedia ? MAX_ENCRYPTED_FILE_BYTES : MAX_FILE_BYTES;
     const declaredLength = Number(request.headers.get("content-length") || 0);
-    if (declaredLength > MAX_FILE_BYTES) throw new ApiError(413, "PAYLOAD_TOO_LARGE", "File exceeds the 20 MB limit.");
+    if (declaredLength > maxBytes) throw new ApiError(413, "PAYLOAD_TOO_LARGE", "File exceeds the 20 MB limit.");
     const claimedType = (request.headers.get("content-type") || "").split(";")[0]!.trim().toLowerCase();
+    if (encryptedMedia && claimedType !== "application/octet-stream") {
+      throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Encrypted media must use application/octet-stream.");
+    }
     if (!isAllowedType(claimedType)) throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "This file type is not supported.");
     const reader = request.body?.getReader();
     if (!reader) throw new ApiError(422, "VALIDATION_FAILED", "File body is missing.");
@@ -61,7 +67,7 @@ export class MediaService {
       const { done, value } = await reader.read();
       if (done) break;
       totalBytes += value.byteLength;
-      if (totalBytes > MAX_FILE_BYTES) {
+      if (totalBytes > maxBytes) {
         await reader.cancel();
         throw new ApiError(413, "PAYLOAD_TOO_LARGE", "File exceeds the 20 MB limit.");
       }
@@ -74,7 +80,7 @@ export class MediaService {
       raw.set(chunk, offset);
       offset += chunk.byteLength;
     }
-    const actualType = detectMime(raw, claimedType);
+    const actualType = encryptedMedia ? "application/octet-stream" : detectMime(raw, claimedType);
     if (actualType !== claimedType) throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "File content does not match its media type.");
     const encodedName = request.headers.get("x-file-name") || "file";
     let decodedName = "file";
@@ -225,7 +231,8 @@ export class MediaService {
     const fileName = safeFileName(staged.customMetadata?.fileName || "file");
     const sizeBytes = Number(staged.customMetadata?.sizeBytes || staged.size);
     const extension = fileName.includes(".") ? fileName.slice(fileName.lastIndexOf(".")).toLowerCase() : "";
-    if (!isAllowedType(mimeType) || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > MAX_FILE_BYTES || BLOCKED_EXTENSIONS.has(extension)) {
+    const maxBytes = mimeType === "application/octet-stream" ? MAX_ENCRYPTED_FILE_BYTES : MAX_FILE_BYTES;
+    if (!isAllowedType(mimeType) || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > maxBytes || BLOCKED_EXTENSIONS.has(extension)) {
       throw new ApiError(422, "VALIDATION_FAILED", "Uploaded file metadata is invalid.");
     }
     const stagedObject = await this.bucket.get(stagingKey);
