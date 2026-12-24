@@ -1,3 +1,4 @@
+import { playIncomingRingtone, playRingback, stopAllSounds } from '@/lib/sallam-call-sounds'
 import {
   acceptSallamCallRealtime,
   cancelSallamCallRealtime,
@@ -13,7 +14,7 @@ import { authorizeSallamCall, getSallamIceServers, readSallamSession, recordSall
 import { useChatStore } from '@/store/chatStore'
 import { t } from '@/lib/i18n'
 
-export type SallamCallStatus = 'idle' | 'incoming' | 'outgoing' | 'connecting' | 'active'
+export type SallamCallStatus = 'idle' | 'incoming' | 'outgoing' | 'connecting' | 'ringing' | 'active'
 export type SallamCallViewState = {
   status: SallamCallStatus
   callId?: string
@@ -29,6 +30,8 @@ export type SallamCallViewState = {
   calleeId?: string
   startedAt?: number
   answeredAt?: number
+  connectedAt?: number
+  localFacingMode?: string
 }
 
 type CallEvent = {
@@ -90,16 +93,17 @@ class SallamCallManager {
     window.removeEventListener('sallam-call', this.onCallEvent as EventListener)
     const current = this.state
     if (current.status === 'incoming') this.recordHistory(current, 'REJECTED')
-    else if (current.status === 'outgoing') this.recordHistory(current, 'CANCELLED')
-    else if (current.status === 'active' || current.status === 'connecting') this.recordHistory(current, 'COMPLETED')
+    else if (current.status === 'outgoing' || current.status === 'connecting' || current.status === 'ringing') this.recordHistory(current, 'CANCELLED')
+    else if (current.status === 'active') this.recordHistory(current, 'COMPLETED')
     if (current.callId && current.conversationId) {
-      const close = current.status === 'outgoing'
+      const close = ['outgoing', 'connecting', 'ringing'].includes(current.status)
         ? cancelSallamCallRealtime(current.conversationId, current.callId)
         : current.status === 'incoming'
           ? rejectSallamCallRealtime(current.conversationId, current.callId)
           : endSallamCallRealtime(current.conversationId, current.callId)
       void close.catch(() => undefined)
     }
+    stopAllSounds()
     this.releaseMedia()
     this.setState(idleState())
   }
@@ -107,14 +111,23 @@ class SallamCallManager {
   async startCall(conversationId: string, mediaType: SallamCallMediaType, peerName?: string): Promise<void> {
     if (this.state.status !== 'idle') throw new Error(t('call.error.active'))
     const callId = crypto.randomUUID()
-    this.setState({ status: 'outgoing', callId, conversationId, mediaType, peerName: peerName || this.peerName(conversationId), muted: false, cameraEnabled: mediaType === 'video', callerId: readSallamSession()?.userId, startedAt: Date.now() })
+    this.setState({ status: 'connecting', callId, conversationId, mediaType, peerName: peerName || this.peerName(conversationId), muted: false, cameraEnabled: mediaType === 'video', callerId: readSallamSession()?.userId, startedAt: Date.now() })
     try {
-      await this.preparePeer(mediaType)
+      await this.preparePeer(mediaType, callId)
+      if (this.state.callId !== callId || !['connecting', 'outgoing'].includes(this.state.status)) return
       // Validate the one-to-one conversation once and prime the durable AccessSnapshot.
       await authorizeSallamCall(conversationId)
+      if (this.state.callId !== callId || !['connecting', 'outgoing'].includes(this.state.status)) return
       const started = await startSallamCallRealtime({ conversationId, callId, mediaType })
-      this.setState({ ...this.state, calleeId: started.calleeId })
+      if (this.state.callId !== callId || !['connecting', 'outgoing'].includes(this.state.status)) return
+      if (this.state.answeredAt) {
+        this.setState({ ...this.state, calleeId: started.calleeId })
+        return
+      }
+      this.setState({ ...this.state, status: 'ringing', calleeId: started.calleeId })
+      playRingback()
     } catch (error) {
+      if (this.state.callId !== callId) return
       this.fail(error)
       throw error
     }
@@ -123,6 +136,7 @@ class SallamCallManager {
   async acceptIncoming(): Promise<void> {
     const current = this.state
     if (current.status !== 'incoming' || !current.callId || !current.conversationId || !current.mediaType) return
+    stopAllSounds()
     try {
       await this.preparePeer(current.mediaType)
       this.setState({ ...this.state, status: 'connecting', answeredAt: Date.now() })
@@ -136,13 +150,15 @@ class SallamCallManager {
   async rejectIncoming(): Promise<void> {
     const current = this.state
     if (current.status !== 'incoming' || !current.callId || !current.conversationId) return
+    stopAllSounds()
     try { await rejectSallamCallRealtime(current.conversationId, current.callId) }
     finally { this.finish('REJECTED') }
   }
 
   async cancelOutgoing(): Promise<void> {
     const current = this.state
-    if (current.status !== 'outgoing' || !current.callId || !current.conversationId) return
+    if (!['outgoing', 'connecting', 'ringing'].includes(current.status) || !current.callId || !current.conversationId) return
+    stopAllSounds()
     try { await cancelSallamCallRealtime(current.conversationId, current.callId) }
     finally { this.finish('CANCELLED') }
   }
@@ -151,10 +167,11 @@ class SallamCallManager {
     const current = this.state
     if (!current.callId || !current.conversationId) return
     const historyStatus: SallamCallHistoryStatus = current.status === 'incoming' ? 'REJECTED'
-      : current.status === 'outgoing' ? 'CANCELLED' : 'COMPLETED'
+      : ['outgoing', 'connecting', 'ringing'].includes(current.status) ? 'CANCELLED' : 'COMPLETED'
+    stopAllSounds()
     try {
       if (current.status === 'incoming') await rejectSallamCallRealtime(current.conversationId, current.callId)
-      else if (current.status === 'outgoing') await cancelSallamCallRealtime(current.conversationId, current.callId)
+      else if (['outgoing', 'connecting', 'ringing'].includes(current.status)) await cancelSallamCallRealtime(current.conversationId, current.callId)
       else await endSallamCallRealtime(current.conversationId, current.callId)
     } finally { this.finish(historyStatus) }
   }
@@ -175,13 +192,18 @@ class SallamCallManager {
     return useChatStore.getState().chats.find((chat) => chat.id === conversationId)?.name || t('call.contact')
   }
 
-  private async preparePeer(mediaType: SallamCallMediaType): Promise<void> {
+  private async preparePeer(mediaType: SallamCallMediaType, expectedCallId?: string): Promise<void> {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error(t('call.error.media'))
     // Request media directly from the user's click/answer gesture before network work.
-    const localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: mediaType === 'video' })
+    const videoConstraints: MediaTrackConstraints = { facingMode: 'user', width: { ideal: 1280, max: 1920 }, height: { ideal: 720, max: 1080 }, frameRate: { ideal: 30, max: 60 } }
+    const localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: mediaType === 'video' ? videoConstraints : false })
     let iceServers: RTCIceServer[]
     try {
       ({ iceServers } = await getSallamIceServers())
+      if (expectedCallId && this.state.callId !== expectedCallId) {
+        localStream.getTracks().forEach((track) => track.stop())
+        return
+      }
     } catch (error) {
       localStream.getTracks().forEach((track) => track.stop())
       throw error
@@ -208,7 +230,8 @@ class SallamCallManager {
       if (peer.connectionState === 'connected') {
         if (this.disconnectTimer !== null) window.clearTimeout(this.disconnectTimer)
         this.disconnectTimer = null
-        this.setState({ ...this.state, status: 'active' })
+        stopAllSounds()
+        this.setState({ ...this.state, status: 'active', connectedAt: this.state.connectedAt ?? Date.now() })
       } else if (peer.connectionState === 'failed' || peer.connectionState === 'closed') {
         void this.endCall()
       } else if (peer.connectionState === 'disconnected') {
@@ -216,7 +239,8 @@ class SallamCallManager {
         this.disconnectTimer = window.setTimeout(() => { void this.endCall() }, 8000)
       }
     }
-    this.setState({ ...this.state, localStream })
+    const facingMode = localStream.getVideoTracks()[0]?.getSettings().facingMode
+    this.setState({ ...this.state, localStream, localFacingMode: facingMode })
   }
 
   private onCallEvent = (event: Event): void => {
@@ -239,11 +263,12 @@ class SallamCallManager {
         muted: false,
         cameraEnabled: frame.mediaType === 'video',
       })
+      playIncomingRingtone()
       return
     }
     if (frame.callId !== this.state.callId) return
     if (frame.event === 'call_accepted') {
-      if (this.state.status !== 'outgoing' || !this.peer) return
+      if (!['outgoing', 'connecting', 'ringing'].includes(this.state.status) || !this.peer) return
       this.setState({ ...this.state, answeredAt: this.state.answeredAt ?? Date.now() })
       void this.createOffer()
     } else if (frame.event === 'call_offer') {
@@ -325,7 +350,7 @@ class SallamCallManager {
     if (current.callId && current.conversationId) {
       if (current.status === 'incoming') {
         void rejectSallamCallRealtime(current.conversationId, current.callId).catch(() => undefined)
-      } else if (current.status === 'outgoing') {
+      } else if (['outgoing', 'connecting', 'ringing'].includes(current.status)) {
         void cancelSallamCallRealtime(current.conversationId, current.callId)
           .catch(() => endSallamCallRealtime(current.conversationId!, current.callId!))
           .catch(() => undefined)
@@ -333,6 +358,7 @@ class SallamCallManager {
         void endSallamCallRealtime(current.conversationId, current.callId).catch(() => undefined)
       }
     }
+    stopAllSounds()
     this.recordHistory(current, current.status === 'incoming' ? 'REJECTED' : 'FAILED')
     this.releaseMedia()
     this.setState({ ...idleState(), error: message })

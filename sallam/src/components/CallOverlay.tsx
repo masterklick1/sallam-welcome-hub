@@ -3,6 +3,11 @@ import { Camera, CameraOff, Mic, MicOff, Phone, PhoneOff, PictureInPicture2, X }
 import { sallamCallManager, type SallamCallViewState } from '@/lib/sallam-call-manager'
 import { useT } from '@/lib/i18n'
 
+function formatCallDuration(connectedAt?: number): string {
+  const seconds = connectedAt ? Math.max(0, Math.floor((Date.now() - connectedAt) / 1000)) : 0
+  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
+}
+
 export default function CallOverlay() {
   const t = useT()
   const [call, setCall] = useState<SallamCallViewState>(() => sallamCallManager.getState())
@@ -11,6 +16,12 @@ export default function CallOverlay() {
   const remoteAudio = useRef<HTMLAudioElement>(null)
 
   useEffect(() => sallamCallManager.subscribe(setCall), [])
+  const [, setClock] = useState(0)
+  useEffect(() => {
+    if (call.status !== 'active') return
+    const timer = window.setInterval(() => setClock((value) => value + 1), 1000)
+    return () => window.clearInterval(timer)
+  }, [call.status, call.connectedAt])
   useEffect(() => {
     if (localVideo.current) localVideo.current.srcObject = call.localStream || null
     if (remoteVideo.current) remoteVideo.current.srcObject = call.remoteStream || null
@@ -31,16 +42,16 @@ export default function CallOverlay() {
 
   const incoming = call.status === 'incoming'
   const active = call.status === 'active'
-  const title = incoming ? t('call.incoming') : call.status === 'outgoing' ? t('call.outgoing') : active ? t('call.active') : t('call.connecting')
+  const title = incoming ? t('call.incoming') : call.status === 'ringing' ? t('call.ringing') : active ? formatCallDuration(call.connectedAt) : t('call.connecting')
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-xl">
       <section className="relative flex h-[min(760px,94dvh)] w-full max-w-xl flex-col overflow-hidden rounded-[2rem] border border-white/10 bg-slate-900 text-white shadow-2xl">
         {call.mediaType === 'video' && call.remoteStream && (
-          <video ref={remoteVideo} autoPlay playsInline className="absolute inset-0 h-full w-full bg-black object-cover" />
+          <video ref={remoteVideo} autoPlay playsInline className="absolute inset-0 h-full w-full bg-black object-cover [filter:brightness(1.03)_contrast(1.02)_saturate(1.04)]" />
         )}
         {call.mediaType === 'video' && call.localStream && (
-          <video ref={localVideo} autoPlay muted playsInline className="absolute right-4 top-4 z-10 h-28 w-20 rounded-2xl border border-white/20 bg-black object-cover shadow-xl sm:h-40 sm:w-28" />
+          <video ref={localVideo} autoPlay muted playsInline className={`absolute right-4 top-4 z-10 h-28 w-20 rounded-2xl border border-white/20 bg-black object-cover shadow-xl [filter:brightness(1.03)_contrast(1.02)_saturate(1.04)] sm:h-40 sm:w-28 ${call.localFacingMode === 'environment' ? '' : '-scale-x-100'}`} />
         )}
         {call.mediaType !== 'video' && (
           <>
@@ -55,7 +66,7 @@ export default function CallOverlay() {
             </div>
           )}
           <h2 className="text-2xl font-semibold">{call.peerName || t('call.contact')}</h2>
-          <p className="mt-2 text-sm text-white/65">{title}{' · '}{call.mediaType === 'video' ? t('call.video') : t('call.audio')}</p>
+          <p className="mt-2 text-sm text-white/65">{active ? title : title}{' · '}{call.mediaType === 'video' ? t('call.video') : t('call.audio')}</p>
         </div>
         <div className="relative z-10 flex items-center justify-center gap-3 border-t border-white/10 bg-black/20 px-4 py-5">
           {incoming ? (
@@ -65,7 +76,7 @@ export default function CallOverlay() {
             </>
           ) : (
             <>
-              {(active || call.status === 'connecting') && (
+              {(active || call.status === 'connecting' || call.status === 'ringing') && (
                 <button type="button" onClick={() => sallamCallManager.toggleMute()} className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 hover:bg-white/20" aria-label={call.muted ? t('call.unmute') : t('call.mute')}>
                   {call.muted ? <MicOff size={20} /> : <Mic size={20} />}
                 </button>
@@ -86,7 +97,7 @@ export default function CallOverlay() {
                   <PictureInPicture2 size={20} />
                 </button>
               )}
-              <button type="button" onClick={() => { void (call.status === 'outgoing' ? sallamCallManager.cancelOutgoing() : sallamCallManager.endCall()) }} className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-white shadow-lg" aria-label={call.status === 'outgoing' ? t('call.cancel') : t('call.end')}><PhoneOff size={23} /></button>
+              <button type="button" onClick={() => { void ((call.status === 'outgoing' || call.status === 'connecting' || call.status === 'ringing') ? sallamCallManager.cancelOutgoing() : sallamCallManager.endCall()) }} className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-white shadow-lg" aria-label={(call.status === 'outgoing' || call.status === 'connecting' || call.status === 'ringing') ? t('call.cancel') : t('call.end')}><PhoneOff size={23} /></button>
             </>
           )}
         </div>
