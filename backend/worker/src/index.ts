@@ -271,6 +271,76 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     let changedMessageId: string | null = null;
     if ((path === "/api/calls/ice-servers" || path === "/api/v1/calls/ice-servers") && request.method === "GET") {
       data = { iceServers: buildSallamIceServers(env) };
+    } else if (path === "/api/v1/calls/history" && request.method === "POST") {
+      const body = await readJsonBody(request) as Record<string, unknown>;
+      const callId = body.callId;
+      const conversationId = body.conversationId;
+      const callerId = body.callerId;
+      const calleeId = body.calleeId;
+      const mediaType = body.mediaType;
+      const status = body.status;
+      const startedAt = body.startedAt;
+      const answeredAt = body.answeredAt;
+      const endedAt = body.endedAt;
+      const durationSeconds = body.durationSeconds;
+      if (!isUuid(callId) || !isUuid(conversationId) || !isUuid(callerId) || !isUuid(calleeId) ||
+          callerId === calleeId || (mediaType !== "AUDIO" && mediaType !== "VIDEO") ||
+          !["MISSED", "REJECTED", "CANCELLED", "COMPLETED", "FAILED"].includes(String(status)) ||
+          typeof startedAt !== "number" || !Number.isFinite(startedAt) ||
+          startedAt > Date.now() + 300_000 || startedAt < Date.now() - 30 * 24 * 60 * 60_000 ||
+          (answeredAt !== undefined && answeredAt !== null && (typeof answeredAt !== "number" || !Number.isFinite(answeredAt))) ||
+          (endedAt !== undefined && endedAt !== null && (typeof endedAt !== "number" || !Number.isFinite(endedAt))) ||
+          (durationSeconds !== undefined && durationSeconds !== null && (!Number.isInteger(durationSeconds) || Number(durationSeconds) < 0 || Number(durationSeconds) > 86_400))) {
+        throw new ApiError(400, "VALIDATION_FAILED", "Call history details are invalid.");
+      }
+      if (session.userId !== callerId && session.userId !== calleeId) {
+        throw new ApiError(403, "FORBIDDEN", "You are not a participant in this call.");
+      }
+      const conversation = await prisma.conversation.findFirst({
+        where: { id: conversationId, type: "DIRECT" },
+        select: { id: true },
+      });
+      if (!conversation) throw new ApiError(404, "CONVERSATION_NOT_FOUND", "Direct conversation was not found.");
+      const members = await prisma.conversationMember.findMany({
+        where: { conversationId, leftAt: null, userId: { in: [callerId, calleeId] } },
+        select: { userId: true },
+      });
+      if (members.length !== 2) throw new ApiError(403, "FORBIDDEN", "Both call participants must belong to this conversation.");
+      const existing = await prisma.call.findUnique({ where: { id: callId } });
+      if (existing && (existing.conversationId !== conversationId || existing.callerId !== callerId || existing.calleeId !== calleeId)) {
+        throw new ApiError(409, "CALL_ID_CONFLICT", "This call ID is already associated with another call.");
+      }
+      const callStatus = status as "MISSED" | "REJECTED" | "CANCELLED" | "COMPLETED" | "FAILED";
+      data = await prisma.call.upsert({
+        where: { id: callId },
+        create: {
+          id: callId, conversationId, callerId, calleeId,
+          mediaType: mediaType === "VIDEO" ? "VIDEO" : "AUDIO",
+          status: callStatus,
+          startedAt: new Date(startedAt),
+          answeredAt: typeof answeredAt === "number" ? new Date(answeredAt) : null,
+          endedAt: typeof endedAt === "number" ? new Date(endedAt) : new Date(),
+          durationSeconds: typeof durationSeconds === "number" ? durationSeconds : null,
+        },
+        update: {
+          status: callStatus,
+          answeredAt: typeof answeredAt === "number" ? new Date(answeredAt) : undefined,
+          endedAt: typeof endedAt === "number" ? new Date(endedAt) : new Date(),
+          durationSeconds: typeof durationSeconds === "number" ? durationSeconds : undefined,
+        },
+      });
+    } else if (/^\/api\/v1\/conversations\/[0-9a-f-]{36}\/calls$/i.test(path) && request.method === "GET") {
+      const conversationId = path.split("/")[4]!;
+      const conversation = await prisma.conversation.findFirst({
+        where: { id: conversationId, type: "DIRECT", members: { some: { userId: session.userId, leftAt: null } } },
+        select: { id: true },
+      });
+      if (!conversation) throw new ApiError(404, "CONVERSATION_NOT_FOUND", "Direct conversation was not found.");
+      data = await prisma.call.findMany({
+        where: { conversationId },
+        orderBy: { startedAt: "desc" },
+        take: 50,
+      });
     } else if (path === "/api/v1/realtime/ticket" && request.method === "POST") {
       data = await createRealtimeTicket(session.userId, session.sessionId, session.deviceId, env.SALLAM_ACCESS_TOKEN_SECRET!);
     } else if (path === "/api/v1/media/upload" && request.method === "POST" && media) {
@@ -916,6 +986,8 @@ export default {
       if (
         url.pathname === "/api/v1/realtime/ticket" ||
         url.pathname === "/api/v1/calls/ice-servers" ||
+        url.pathname === "/api/v1/calls/history" ||
+        /^\/api\/v1\/conversations\/[0-9a-f-]{36}\/calls$/i.test(url.pathname) ||
         url.pathname === "/api/calls/ice-servers" ||
         url.pathname === "/api/v1/presence/heartbeat" ||
         url.pathname === "/api/v1/users/me" ||
