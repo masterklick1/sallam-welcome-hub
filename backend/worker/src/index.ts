@@ -34,6 +34,8 @@ export interface Env {
   TURN_URL?: string;
   TURN_USERNAME?: string;
   TURN_CREDENTIAL?: string;
+  TURN_KEY_ID?: string;
+  TURN_KEY_API_TOKEN?: string;
 }
 
 type HealthPayload = {
@@ -270,7 +272,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     let createdMessage: { conversationId: string; message: unknown } | null = null;
     let changedMessageId: string | null = null;
     if ((path === "/api/calls/ice-servers" || path === "/api/v1/calls/ice-servers") && request.method === "GET") {
-      data = { iceServers: buildSallamIceServers(env) };
+      data = { iceServers: await buildSallamIceServers(env) };
     } else if (path === "/api/v1/calls/authorize" && request.method === "POST") {
       const body = await readJsonBody(request) as Record<string, unknown>;
       const conversationId = body.conversationId;
