@@ -81,6 +81,15 @@ class SallamCallManager {
     if (!this.started) return
     this.started = false
     window.removeEventListener('sallam-call', this.onCallEvent as EventListener)
+    const current = this.state
+    if (current.callId && current.conversationId) {
+      const close = current.status === 'outgoing'
+        ? cancelSallamCallRealtime(current.conversationId, current.callId)
+        : current.status === 'incoming'
+          ? rejectSallamCallRealtime(current.conversationId, current.callId)
+          : endSallamCallRealtime(current.conversationId, current.callId)
+      void close.catch(() => undefined)
+    }
     this.releaseMedia()
     this.setState(idleState())
   }
@@ -153,10 +162,8 @@ class SallamCallManager {
 
   private async preparePeer(mediaType: SallamCallMediaType): Promise<void> {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('Браузер не поддерживает доступ к камере и микрофону.')
-    const [{ iceServers }, localStream] = await Promise.all([
-      getSallamIceServers(),
-      navigator.mediaDevices.getUserMedia({ audio: true, video: mediaType === 'video' }),
-    ])
+    const { iceServers } = await getSallamIceServers()
+    const localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: mediaType === 'video' })
     const peer = new RTCPeerConnection({ iceServers })
     this.peer = peer
     this.pendingCandidates = []
@@ -281,7 +288,19 @@ class SallamCallManager {
   }
 
   private fail(error: unknown): void {
+    const current = this.state
     const message = error instanceof Error ? error.message : 'Не удалось установить звонок.'
+    if (current.callId && current.conversationId) {
+      if (current.status === 'incoming') {
+        void rejectSallamCallRealtime(current.conversationId, current.callId).catch(() => undefined)
+      } else if (current.status === 'outgoing') {
+        void cancelSallamCallRealtime(current.conversationId, current.callId)
+          .catch(() => endSallamCallRealtime(current.conversationId!, current.callId!))
+          .catch(() => undefined)
+      } else {
+        void endSallamCallRealtime(current.conversationId, current.callId).catch(() => undefined)
+      }
+    }
     this.releaseMedia()
     this.setState({ ...idleState(), error: message })
   }
@@ -302,7 +321,6 @@ class SallamCallManager {
       this.peer = null
     }
     this.state.localStream?.getTracks().forEach((track) => track.stop())
-    this.state.remoteStream?.getTracks().forEach((track) => track.stop())
     this.pendingCandidates = []
   }
 
