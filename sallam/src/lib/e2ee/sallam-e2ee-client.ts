@@ -332,6 +332,10 @@ export class SallamE2EEClient {
     }
   }
 
+  forgetDecryptedMessage(messageId: string): void {
+    this.decryptedMessages.delete(messageId);
+  }
+
   invalidateConversationDevices(conversationId: string): void {
     const addresses = this.conversationSessionAddresses.get(conversationId);
     if (addresses) {
