@@ -346,6 +346,12 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
             kind: "SYSTEM",
             text: `call:${mediaType}:${callStatus}:${typeof durationSeconds === "number" ? durationSeconds : 0}`,
             createdAt: endedAtDate,
+            receipts: {
+              create: members.filter((member) => member.userId !== callerId).map((member) => ({
+                userId: member.userId,
+                status: "SENT" as const,
+              })),
+            },
           },
           update: {},
           include: {
