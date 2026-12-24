@@ -1505,6 +1505,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
       })
       writeSallamMessagesCache(session.userId, conversationId, get().messages[conversationId] || [])
       for (const id of expiredE2EEMediaMessageIds) decryptedE2EEPlaintextCache.delete(e2eeMessageCacheKey(conversationId, id))
+      if (expiredE2EEMediaMessageIds.size) {
+        void getSallamE2EEClient().then((client) => {
+          for (const id of expiredE2EEMediaMessageIds) client.forgetDecryptedMessage(id)
+        }).catch(() => undefined)
+      }
       for (const id of expiredE2EEAttachmentIds) clearDecryptedMediaUrl(id)
       for (const message of get().messages[conversationId] || []) {
         if (!message.isEncrypted || !message.attachments?.length) continue
