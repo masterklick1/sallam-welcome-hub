@@ -137,14 +137,14 @@ export function parseSallamE2EEMediaPayload(plaintext: string): SallamE2EEMediaP
       typeof payload.mediaKey !== 'string' || typeof payload.iv !== 'string' ||
       typeof payload.fileName !== 'string' || payload.fileName.length < 1 || payload.fileName.length > 180 ||
       typeof payload.mimeType !== 'string' || payload.mimeType.length < 1 || payload.mimeType.length > 160 ||
-      !Number.isSafeInteger(payload.sizeBytes) || (payload.sizeBytes as number) < 1 || (payload.sizeBytes as number) > MAX_MEDIA_BYTES ||
+      typeof payload.sizeBytes !== 'number' || !Number.isSafeInteger(payload.sizeBytes) || payload.sizeBytes < 1 || payload.sizeBytes > MAX_MEDIA_BYTES ||
       !['IMAGE', 'VIDEO', 'AUDIO', 'VOICE', 'FILE'].includes(String(payload.kind))) return null;
   try {
     if (mediaBase64ToBytes(payload.mediaKey).byteLength !== KEY_BYTES || mediaBase64ToBytes(payload.iv).byteLength !== IV_BYTES) return null;
   } catch { return null; }
   for (const field of ['durationMs', 'width', 'height'] as const) {
     const number = payload[field];
-    if (number !== undefined && (!Number.isSafeInteger(number) || (number as number) < 0 || (number as number) > 100_000)) return null;
+    if (number !== undefined && (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 0 || number > 100_000)) return null;
   }
   return {
     v: 1,
