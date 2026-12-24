@@ -315,7 +315,7 @@ const rows = {
   'call.audioButton': ['Аудиозвонок', 'Audio call', 'Audio qoʻngʻiroq', 'Аудиоқоңырау', 'Занги аудио'],
   'call.videoButton': ['Видеозвонок', 'Video call', 'Video qoʻngʻiroq', 'Бейнеқоңырау', 'Занги видео'],
   'call.incoming': ['Входящий звонок', 'Incoming call', 'Kiruvchi qoʻngʻiroq', 'Кіріс қоңырау', 'Занги воридотӣ'],
-  'call.outgoing': ['Вызов…', 'Calling…', 'Chaqirilmoqda…', 'Қоңырау шалуда…', 'Занг зада мешавад…'],
+  'call.ringing': ['Идут гудки…', 'Ringing…', 'Jiringlamoqda…', 'Шақыруда…', 'Занг зада истодааст…'],\n  'call.outgoing': ['Вызов…', 'Calling…', 'Chaqirilmoqda…', 'Қоңырау шалуда…', 'Занг зада мешавад…'],
   'call.connecting': ['Подключение…', 'Connecting…', 'Ulanmoqda…', 'Қосылуда…', 'Пайваст мешавад…'],
   'call.active': ['Звонок', 'Call', 'Qoʻngʻiroq', 'Қоңырау', 'Занг'],
   'call.audio': ['аудио', 'audio', 'audio', 'аудио', 'аудио'],
