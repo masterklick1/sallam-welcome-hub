@@ -195,7 +195,20 @@ function writeSallamMessagesCache(userId: string, conversationId: string, messag
     // Never place decrypted E2EE plaintext in localStorage. It is cached separately
     // in IndexedDB under a non-extractable device-local AES-GCM key.
     userCache[conversationId] = messages.slice(-50).map((message) =>
-      message.isEncrypted ? { ...message, text: t('msg.encrypted') } : message,
+      message.isEncrypted
+        ? {
+            ...message,
+            text: t('msg.encrypted'),
+            // E2EE names, MIME details and blob: URLs are transient decrypted metadata.
+            // Keep only the opaque attachment reference in localStorage.
+            attachments: message.attachments?.map((attachment) => ({
+              id: attachment.id,
+              fileName: 'encrypted.bin',
+              mimeType: 'application/octet-stream',
+              sizeBytes: 0,
+            })),
+          }
+        : message,
     )
     const conversations = Object.keys(userCache)
     while (conversations.length > 20) delete userCache[conversations.shift()!]
