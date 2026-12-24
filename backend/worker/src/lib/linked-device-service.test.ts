@@ -31,12 +31,16 @@ describe("LinkedDeviceService device pairing", () => {
       deviceName: "My laptop",
     });
     expect(create).toHaveBeenCalledOnce();
-    expect(create.mock.calls[0][0].data).toMatchObject({
-      id: result.challengeId,
-      expiresAt: new Date(NOW.getTime() + 120_000),
-    });
-    expect(create.mock.calls[0][0].data.secretHash).not.toBe(result.secret);
-    expect(create.mock.calls[0][0].data.secretHash).toHaveLength(64);
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        id: result.challengeId,
+        expiresAt: new Date(NOW.getTime() + 120_000),
+        secretHash: expect.any(String),
+      }),
+    }));
+    const storedData = create.mock.calls[0]?.[0]?.data;
+    expect(storedData?.secretHash).not.toBe(result.secret);
+    expect(storedData?.secretHash).toHaveLength(64);
   });
 
   it("approves a valid, unused challenge for the authenticated account", async () => {
