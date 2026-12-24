@@ -12,7 +12,7 @@ import { getSallamE2EEClient } from '@/lib/e2ee'
 import { cacheSallamE2EEMessage, readSallamE2EEMessageCache } from '@/lib/e2ee/message-cache'
 import { downloadSallamAttachment } from '@/lib/sallam-api'
 import {
-  cacheDecryptedMediaBlob, clearDecryptedMediaUrl, decryptMediaBlob, getCachedDecryptedMediaBlob,
+  cacheDecryptedMediaBlob, clearDecryptedMediaUrl, decryptMediaBlob, encryptMediaFile, getCachedDecryptedMediaBlob,
   getDecryptedMediaUrl, mediaBase64ToBytes, mediaBytesToBase64, parseSallamE2EEMediaPayload,
   setDecryptedMediaUrl,
 } from '@/lib/e2ee/media-crypto'
