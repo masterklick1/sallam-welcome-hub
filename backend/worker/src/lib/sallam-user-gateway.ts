@@ -210,7 +210,9 @@ export class SallamUserGateway {
         const currentId = await tx.get<string>(CALL_ACTIVE_KEY);
         if (currentId) {
           const current = await tx.get<StoredCall>(CALL_PREFIX + currentId);
-          if (current && (current.status === "ringing" || current.status === "accepted")) return false;
+          if (current && current.status === "accepted") return false;
+          if (current && current.status === "ringing" && current.expiresAt > Date.now()) return false;
+          await tx.delete(CALL_PREFIX + currentId);
           await tx.delete(CALL_ACTIVE_KEY);
         }
         const call: StoredCall = { ...body as StoredCall, status: "ringing" };
@@ -481,7 +483,9 @@ export class SallamUserGateway {
         const activeId = await tx.get<string>(CALL_ACTIVE_KEY);
         if (activeId) {
           const active = await tx.get<StoredCall>(callKey(activeId));
-          if (active && (active.status === "ringing" || active.status === "accepted")) return false;
+          if (active && active.status === "accepted") return false;
+          if (active && active.status === "ringing" && active.expiresAt > Date.now()) return false;
+          await tx.delete(callKey(activeId));
           await tx.delete(CALL_ACTIVE_KEY);
         }
         await tx.put(callKey(call.callId), call);
