@@ -39,7 +39,9 @@ export function mapSallamConversationToChat(
     : undefined
   const lastMessage = conversation.lastMessage
   const preview = lastMessage
-    ? (lastMessage.encryptionVersion ? t('msg.encrypted') : (lastMessage.text?.trim() || messageKindLabel(lastMessage.kind)))
+    ? (lastMessage.encryptionVersion ? t('msg.encrypted') : (lastMessage.kind === 'SYSTEM'
+      ? formatCallSystemText(lastMessage.text)
+      : (lastMessage.text?.trim() || messageKindLabel(lastMessage.kind))))
     : undefined
 
   return {
