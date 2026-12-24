@@ -113,10 +113,13 @@ class SallamCallManager {
     const callId = crypto.randomUUID()
     this.setState({ status: 'connecting', callId, conversationId, mediaType, peerName: peerName || this.peerName(conversationId), muted: false, cameraEnabled: mediaType === 'video', callerId: readSallamSession()?.userId, startedAt: Date.now() })
     try {
-      await this.preparePeer(mediaType)
+      await this.preparePeer(mediaType, callId)
+      if (this.state.callId !== callId || !['connecting', 'outgoing'].includes(this.state.status)) return
       // Validate the one-to-one conversation once and prime the durable AccessSnapshot.
       await authorizeSallamCall(conversationId)
+      if (this.state.callId !== callId || !['connecting', 'outgoing'].includes(this.state.status)) return
       const started = await startSallamCallRealtime({ conversationId, callId, mediaType })
+      if (this.state.callId !== callId || !['connecting', 'outgoing'].includes(this.state.status)) return
       this.setState({ ...this.state, status: 'ringing', calleeId: started.calleeId })
       playRingback()
     } catch (error) {
@@ -184,7 +187,7 @@ class SallamCallManager {
     return useChatStore.getState().chats.find((chat) => chat.id === conversationId)?.name || t('call.contact')
   }
 
-  private async preparePeer(mediaType: SallamCallMediaType): Promise<void> {
+  private async preparePeer(mediaType: SallamCallMediaType, expectedCallId?: string): Promise<void> {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error(t('call.error.media'))
     // Request media directly from the user's click/answer gesture before network work.
     const videoConstraints: MediaTrackConstraints = { facingMode: 'user', width: { ideal: 1280, max: 1920 }, height: { ideal: 720, max: 1080 }, frameRate: { ideal: 30, max: 60 } }
@@ -192,6 +195,10 @@ class SallamCallManager {
     let iceServers: RTCIceServer[]
     try {
       ({ iceServers } = await getSallamIceServers())
+      if (expectedCallId && this.state.callId !== expectedCallId) {
+        localStream.getTracks().forEach((track) => track.stop())
+        return
+      }
     } catch (error) {
       localStream.getTracks().forEach((track) => track.stop())
       throw error
