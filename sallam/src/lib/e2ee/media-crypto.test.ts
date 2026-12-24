@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { decryptMediaBlob, encryptMediaFile, getDecryptedMediaUrl, mediaBase64ToBytes, mediaBytesToBase64, setDecryptedMediaUrl, clearDecryptedMediaUrl } from './media-crypto';
+import {
+  decryptMediaBlob, encryptMediaFile, getDecryptedMediaUrl, mediaBase64ToBytes, mediaBytesToBase64,
+  parseSallamE2EEMediaPayload, setDecryptedMediaUrl, clearDecryptedMediaUrl,
+} from './media-crypto';
 
 describe('SALLAM E2EE media crypto', () => {
   it('encrypts and decrypts media with AES-256-GCM', async () => {
@@ -30,6 +33,23 @@ describe('SALLAM E2EE media crypto', () => {
     expect(getDecryptedMediaUrl('attachment-1')).toBe(url);
     clearDecryptedMediaUrl('attachment-1');
     expect(getDecryptedMediaUrl('attachment-1')).toBeNull();
+  });
+
+  it('parses authenticated media payloads and leaves legacy plaintext untouched', () => {
+    const payload = {
+      v: 1,
+      type: 'media',
+      text: 'caption',
+      mediaKey: mediaBytesToBase64(new Uint8Array(32).fill(7)),
+      iv: mediaBytesToBase64(new Uint8Array(12).fill(3)),
+      fileName: 'photo.jpg',
+      mimeType: 'image/jpeg',
+      sizeBytes: 1234,
+      kind: 'IMAGE',
+    };
+    expect(parseSallamE2EEMediaPayload(JSON.stringify(payload))).toEqual(payload);
+    expect(parseSallamE2EEMediaPayload('old plain text')).toBeNull();
+    expect(parseSallamE2EEMediaPayload(JSON.stringify({ ...payload, mediaKey: 'bad' }))).toBeNull();
   });
 
   it('rejects empty and oversized media before encryption', async () => {
