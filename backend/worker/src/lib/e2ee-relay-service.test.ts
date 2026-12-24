@@ -349,6 +349,86 @@ describe("E2EERelayService encrypted envelopes", () => {
     expect(envelopeCreateMany).toHaveBeenCalledOnce();
   });
 
+  it("persists the E2EE attachment row atomically after relay-first delivery", async () => {
+    const events: string[] = [];
+    const uploadId = "00000000-0000-4000-8000-0000000000d1";
+    const preparedMedia = {
+      uploadId,
+      stagingKey: `staging/${USER}/${uploadId}`,
+      storageKey: `attachments/${uploadId}`,
+      fileName: "encrypted.bin",
+      mimeType: "application/octet-stream",
+      sizeBytes: 128,
+      alreadyCommitted: false,
+    };
+    let backgroundTask: Promise<{ inserted: number }> | null = null;
+    const query = vi.fn().mockResolvedValue([{
+      conversation_id: CHAT, conversation_type: "DIRECT", encryption_mode: "E2EE",
+      disappear_after_seconds: null, sender_device_id: DEVICE, sender_is_member: true,
+      sender_protocol_device_id: 3, blocked: false, active_device_id: DEVICE,
+      active_user_id: USER, active_protocol_device_id: 3, has_bundle: true,
+      existing_message_id: null, existing_conversation_id: null, existing_encryption_version: null,
+      existing_kind: null, existing_text: null, existing_envelopes: [],
+    }, {
+      conversation_id: CHAT, conversation_type: "DIRECT", encryption_mode: "E2EE",
+      disappear_after_seconds: null, sender_protocol_device_id: 3, blocked: false,
+      active_device_id: PEER_DEVICE, active_user_id: PEER, active_protocol_device_id: 1,
+      has_bundle: true, existing_message_id: null, existing_conversation_id: null,
+      existing_encryption_version: null, existing_kind: null, existing_text: null, existing_envelopes: [],
+    }]);
+    const messageCreate = vi.fn().mockResolvedValue({ id: "message" });
+    const attachmentCreate = vi.fn().mockResolvedValue({ id: uploadId });
+    const envelopeCreateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+      $queryRawUnsafe: vi.fn().mockResolvedValue([]),
+      session: { findFirst: vi.fn().mockResolvedValue({ id: "active-session" }) },
+      conversationMember: { findFirst: vi.fn().mockResolvedValue({ id: "active-membership" }) },
+      userBlock: { findFirst: vi.fn().mockResolvedValue(null) },
+      message: { findUnique: vi.fn().mockResolvedValue(null), create: messageCreate },
+      attachment: { create: attachmentCreate },
+      e2EEEnvelope: { createMany: envelopeCreateMany },
+    }));
+    const mediaService = {
+      prepareMessageAttachment: vi.fn().mockImplementation(async () => {
+        events.push("prepared-media");
+        return preparedMedia;
+      }),
+      finalizeMessageAttachment: vi.fn().mockImplementation(async () => { events.push("finalized-media"); }),
+      rollbackMessageAttachment: vi.fn(),
+    };
+    const service = new E2EERelayService({ $queryRawUnsafe: query, $transaction: transaction } as never);
+    const result = await service.sendEnvelopesRelayFirst(USER, "00000000-0000-4000-8000-0000000000a4", {
+      conversationId: CHAT,
+      clientEnvelopeId: "message-media-123",
+      protocolVersion: 1,
+      kind: "IMAGE",
+      uploadId,
+      envelopes: [{ recipientDeviceId: PEER_DEVICE, ciphertext: KEY }],
+    }, {
+      deliver: vi.fn().mockImplementation(async () => { events.push("relayed"); }),
+      retract: vi.fn().mockResolvedValue(undefined),
+      schedulePersistence: (task) => { backgroundTask = task; },
+    }, null, mediaService as never);
+
+    await expect(backgroundTask).resolves.toEqual({ inserted: 1 });
+    expect(events.indexOf("prepared-media")).toBeLessThan(events.indexOf("relayed"));
+    expect(messageCreate).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ kind: "IMAGE", text: null, encryptionVersion: 1 }),
+    }));
+    expect(attachmentCreate).toHaveBeenCalledWith({
+      data: {
+        id: uploadId,
+        messageId: result.messageId,
+        storageKey: preparedMedia.storageKey,
+        fileName: "encrypted.bin",
+        mimeType: "application/octet-stream",
+        sizeBytes: 128n,
+      },
+    });
+    expect(mediaService.finalizeMessageAttachment).toHaveBeenCalledWith(preparedMedia);
+    expect(mediaService.rollbackMessageAttachment).not.toHaveBeenCalled();
+  });
+
   it("stores opaque ciphertext linked to a metadata-only message and every active device", async () => {
     const findMany = vi.fn()
       .mockResolvedValueOnce([{ id: PEER_DEVICE, userId: PEER }])
