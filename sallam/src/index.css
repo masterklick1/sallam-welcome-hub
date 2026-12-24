@@ -667,3 +667,67 @@
     bottom: calc(88px + env(safe-area-inset-bottom, 0px));
   }
 }
+
+
+/* SALLAM GO — balanced single-surface message composer */
+.sgo-chat-composer {
+  background: linear-gradient(180deg, rgba(17, 29, 58, .94), rgba(11, 20, 46, .97)) !important;
+  border-top: 1px solid rgba(150, 177, 235, .16);
+  box-shadow: 0 -10px 28px rgba(3, 9, 28, .18);
+}
+.sgo-chat-composer .relative.flex-1 {
+  background: linear-gradient(145deg, rgba(255,255,255,.105), rgba(255,255,255,.065)) !important;
+  border: 1px solid rgba(177, 198, 239, .22) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.07), 0 5px 18px rgba(0,0,0,.10);
+  transition: border-color .18s ease, background .18s ease, box-shadow .18s ease;
+}
+.sgo-chat-composer .relative.flex-1:focus-within {
+  border-color: rgba(116, 157, 255, .48) !important;
+  background: linear-gradient(145deg, rgba(255,255,255,.13), rgba(255,255,255,.075)) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 0 0 3px rgba(91, 132, 235, .10);
+}
+.sgo-chat-composer [contenteditable="true"] {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: #f1f5ff !important;
+  caret-color: #8eb5ff;
+  padding: 9px 0 !important;
+}
+.sgo-chat-composer [contenteditable="true"]:empty:before {
+  color: rgba(207, 218, 241, .58);
+}
+.sgo-chat-composer > button,
+.sgo-chat-composer button[title] {
+  color: #c6d3ef;
+}
+.sgo-chat-composer button[title] {
+  background: rgba(116, 145, 205, .13);
+  border: 1px solid rgba(174, 195, 236, .12);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.06);
+}
+.sgo-chat-composer button[title]:hover {
+  background: rgba(116, 145, 205, .22);
+  color: #fff;
+}
+:root:not(.dark) .sgo-chat-composer {
+  background: linear-gradient(180deg, rgba(241,246,255,.97), rgba(229,237,251,.98)) !important;
+  border-top-color: rgba(92, 119, 174, .18);
+  box-shadow: 0 -8px 24px rgba(47, 68, 112, .08);
+}
+:root:not(.dark) .sgo-chat-composer .relative.flex-1 {
+  background: linear-gradient(145deg, rgba(255,255,255,.98), rgba(246,249,255,.96)) !important;
+  border-color: rgba(91, 117, 168, .22) !important;
+  box-shadow: inset 0 1px 2px rgba(47, 68, 112, .04), 0 4px 14px rgba(47, 68, 112, .06);
+}
+:root:not(.dark) .sgo-chat-composer .relative.flex-1:focus-within {
+  border-color: rgba(76, 119, 211, .42) !important;
+  box-shadow: 0 0 0 3px rgba(76, 119, 211, .09);
+}
+:root:not(.dark) .sgo-chat-composer [contenteditable="true"] {
+  color: #263653 !important;
+  caret-color: #426fcb;
+}
+:root:not(.dark) .sgo-chat-composer [contenteditable="true"]:empty:before {
+  color: #8491aa;
+}
