@@ -177,7 +177,7 @@ class SallamCallManager {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error(t('call.error.media'))
     // Request media directly from the user's click/answer gesture before network work.
     const localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: mediaType === 'video' })
-    let iceServers
+    let iceServers: RTCIceServer[]
     try {
       ({ iceServers } = await getSallamIceServers())
     } catch (error) {
