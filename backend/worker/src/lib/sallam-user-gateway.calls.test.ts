@@ -279,7 +279,7 @@ describe("SALLAM call signaling Durable Object", () => {
     }));
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ accepted: true, status: "orphan_reservation_cleared" });
+    expect(await response.json()).toMatchObject({ accepted: true, status: "ended" });
     expect(values.has("call:active")).toBe(false);
   });
 
@@ -292,8 +292,69 @@ describe("SALLAM call signaling Durable Object", () => {
       body: JSON.stringify({ callId, action: "ended", actorId: userA }),
     }));
 
-    expect(response.status).toBe(409);
+    expect(response.status).toBe(200);
     expect(values.get("call:active")).toBe(newerCallId);
+  });
+
+  it("clears an accepted zombie reservation when the account has no open sockets", async () => {
+    const staleCall = {
+      callId, conversationId, callerId: userA, calleeId: userB, callerDeviceId: deviceA,
+      mediaType: "audio", status: "accepted", createdAt: Date.now() - 60_000, expiresAt: Date.now() + 40_000,
+    };
+    const { storage, values } = memoryStorage({ "call:active": callId, ["call:" + callId]: staleCall });
+    const gateway = new SallamUserGateway({ storage, getWebSockets: () => [] } as unknown as DurableObjectState);
+    const nextCallId = "00000000-0000-4000-8000-0000000000d5";
+    const response = await gateway.fetch(new Request("https://sallam-realtime/call-invite", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        callId: nextCallId, conversationId, callerId: userA, calleeId: userB, callerDeviceId: deviceA,
+        mediaType: "video", createdAt: Date.now(), expiresAt: Date.now() + 40_000,
+      }),
+    }));
+
+    expect(response.status).toBe(200);
+    expect(values.get("call:active")).toBe(nextCallId);
+    expect(values.has("call:" + callId)).toBe(false);
+  });
+
+  it("clears a ringing reservation when an ended action arrives out of order", async () => {
+    const ringing = {
+      callId, conversationId, callerId: userA, calleeId: userB, callerDeviceId: deviceA,
+      mediaType: "audio", status: "ringing", createdAt: Date.now(), expiresAt: Date.now() + 40_000,
+    };
+    const { storage, values } = memoryStorage({ "call:active": callId, ["call:" + callId]: ringing });
+    const gateway = new SallamUserGateway({ storage, getWebSockets: () => [] } as unknown as DurableObjectState);
+    const response = await gateway.fetch(new Request("https://sallam-realtime/call-action", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ callId, action: "ended", actorId: userB }),
+    }));
+
+    expect(response.status).toBe(200);
+    expect(values.has("call:active")).toBe(false);
+    expect(values.has("call:" + callId)).toBe(false);
+  });
+
+  it("clears the local accepted call and notifies the peer when the last socket closes", async () => {
+    const accepted = {
+      callId, conversationId, callerId: userA, calleeId: userB, callerDeviceId: deviceA,
+      calleeDeviceId: deviceB, mediaType: "audio", status: "accepted", createdAt: Date.now(), expiresAt: Date.now() + 40_000,
+    };
+    const { storage, values } = memoryStorage({ "call:active": callId, ["call:" + callId]: accepted });
+    const { socket } = makeSocket(userB, sessionA, deviceB);
+    const peerFetch = vi.fn(async (_input: RequestInfo | URL) => Response.json({ accepted: true }));
+    const namespace = {
+      idFromName: (name: string) => ({ toString: () => name }),
+      get: () => ({ fetch: peerFetch }),
+    } as unknown as DurableObjectNamespace;
+    const state = { id: { toString: () => userB }, storage, getWebSockets: () => [socket] } as unknown as DurableObjectState;
+    const gateway = new SallamUserGateway(state, { SALLAM_REALTIME: namespace });
+
+    await gateway.webSocketClose(socket, 1000, "closed", true);
+
+    expect(values.has("call:active")).toBe(false);
+    expect(values.has("call:" + callId)).toBe(false);
+    expect(peerFetch).toHaveBeenCalledOnce();
+    expect(String(peerFetch.mock.calls[0]![0])).toContain("/call-action");
   });
 
 });
