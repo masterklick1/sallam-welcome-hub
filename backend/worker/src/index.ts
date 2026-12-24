@@ -271,6 +271,40 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     let changedMessageId: string | null = null;
     if ((path === "/api/calls/ice-servers" || path === "/api/v1/calls/ice-servers") && request.method === "GET") {
       data = { iceServers: buildSallamIceServers(env) };
+    } else if (path === "/api/v1/calls/authorize" && request.method === "POST") {
+      const body = await readJsonBody(request) as Record<string, unknown>;
+      const conversationId = body.conversationId;
+      if (!isUuid(conversationId)) {
+        throw new ApiError(400, "VALIDATION_FAILED", "Conversation ID is invalid.");
+      }
+      const conversation = await prisma.conversation.findFirst({
+        where: {
+          id: conversationId,
+          type: "DIRECT",
+          members: { some: { userId: session.userId, leftAt: null } },
+        },
+        select: {
+          members: { where: { leftAt: null }, select: { userId: true } },
+        },
+      });
+      const participants = conversation?.members.map((member) => member.userId) ?? [];
+      const peerId = participants.find((userId) => userId !== session.userId);
+      if (!conversation || participants.length !== 2 || !peerId) {
+        throw new ApiError(403, "FORBIDDEN", "Calls are available only in an active one-to-one conversation.");
+      }
+      if (!env.SALLAM_REALTIME) {
+        throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Call signaling is not configured.");
+      }
+      const gateway = env.SALLAM_REALTIME.get(env.SALLAM_REALTIME.idFromName(session.userId));
+      const authorization = await gateway.fetch("https://sallam-realtime/call-authorize", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sessionId: session.sessionId, conversationId, peerId }),
+      });
+      if (!authorization.ok) {
+        throw new ApiError(403, "PRIVACY_RESTRICTED", "Calls are unavailable for this conversation.");
+      }
+      data = { authorized: true, peerId };
     } else if (path === "/api/v1/calls/history" && request.method === "POST") {
       const body = await readJsonBody(request) as Record<string, unknown>;
       const callId = body.callId;
@@ -1021,6 +1055,7 @@ export default {
         url.pathname === "/api/v1/realtime/ticket" ||
         url.pathname === "/api/v1/calls/ice-servers" ||
         url.pathname === "/api/v1/calls/history" ||
+        url.pathname === "/api/v1/calls/authorize" ||
         /^\/api\/v1\/conversations\/[0-9a-f-]{36}\/calls$/i.test(url.pathname) ||
         url.pathname === "/api/calls/ice-servers" ||
         url.pathname === "/api/v1/presence/heartbeat" ||
