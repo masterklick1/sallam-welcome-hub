@@ -40,6 +40,7 @@ type CallEvent = {
   userId?: string
   mediaType?: SallamCallMediaType
   expiresAt?: number
+  createdAt?: number
   sdp?: string
   candidate?: string
   sdpMid?: string | null
