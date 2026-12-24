@@ -329,6 +329,32 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
           durationSeconds: typeof durationSeconds === "number" ? durationSeconds : undefined,
         },
       });
+      const systemMessageClientId = `call:${callId}`;
+      const existingSystemMessage = await prisma.message.findUnique({
+        where: { senderId_clientMessageId: { senderId: callerId, clientMessageId: systemMessageClientId } },
+        select: { id: true },
+      });
+      if (!existingSystemMessage) {
+        const endedAtDate = typeof endedAt === "number" ? new Date(endedAt) : new Date();
+        await prisma.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: endedAtDate } });
+        const systemMessage = await prisma.message.create({
+          data: {
+            conversationId,
+            senderId: callerId,
+            clientMessageId: systemMessageClientId,
+            kind: "SYSTEM",
+            text: `call:${mediaType}:${callStatus}:${typeof durationSeconds === "number" ? durationSeconds : 0}`,
+            createdAt: endedAtDate,
+          },
+          include: {
+            sender: { select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true } },
+            attachments: true,
+            receipts: true,
+          },
+        });
+        createdMessage = { conversationId, message: systemMessage };
+        realtimeRecipients = members.map((member) => member.userId);
+      }
     } else if (/^\/api\/v1\/conversations\/[0-9a-f-]{36}\/calls$/i.test(path) && request.method === "GET") {
       const conversationId = path.split("/")[4]!;
       const conversation = await prisma.conversation.findFirst({
