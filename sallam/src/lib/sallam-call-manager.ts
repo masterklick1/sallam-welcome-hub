@@ -36,6 +36,7 @@ type CallEvent = {
   callId?: string
   conversationId?: string
   callerId?: string
+  calleeId?: string
   userId?: string
   mediaType?: SallamCallMediaType
   expiresAt?: number
@@ -87,6 +88,9 @@ class SallamCallManager {
     this.started = false
     window.removeEventListener('sallam-call', this.onCallEvent as EventListener)
     const current = this.state
+    if (current.status === 'incoming') this.recordHistory(current, 'REJECTED')
+    else if (current.status === 'outgoing') this.recordHistory(current, 'CANCELLED')
+    else if (current.status === 'active' || current.status === 'connecting') this.recordHistory(current, 'COMPLETED')
     if (current.callId && current.conversationId) {
       const close = current.status === 'outgoing'
         ? cancelSallamCallRealtime(current.conversationId, current.callId)
