@@ -396,8 +396,8 @@ export default function MessageBubble({
 
   if (message.kind === 'SYSTEM') {
     return (
-      <div className="flex w-full justify-center py-1.5" aria-live="polite">
-        <div className="max-w-[88%] rounded-full border border-black/5 dark:border-white/10 bg-black/5 dark:bg-white/10 px-3.5 py-1.5 text-center text-[11px] leading-relaxed text-gray-600 dark:text-gray-300 shadow-sm">
+      <div className="sgo-system-message flex w-full justify-center py-1.5" aria-live="polite">
+        <div className="sgo-system-message-chip max-w-[88%] rounded-full border border-black/5 dark:border-white/10 bg-black/5 dark:bg-white/10 px-3.5 py-1.5 text-center text-[11px] leading-relaxed text-gray-600 dark:text-gray-300 shadow-sm">
           {message.text}
         </div>
       </div>
@@ -487,14 +487,14 @@ export default function MessageBubble({
         )}
 
         {message.isForwarded && (
-          <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium italic text-gray-500 dark:text-gray-400 select-none">
+          <div className="sgo-forwarded-label mb-1 flex items-center gap-1.5 text-[11px] font-medium italic text-gray-500 dark:text-gray-400 select-none">
             <span className="not-italic text-[12px]">↪️</span><span>Переслано</span>
           </div>
         )}
 
         {/* Reply */}
         {message.replyTo && (
-          <div className="mb-2 pl-2.5 py-1.5 pr-1.5 rounded-lg border-l-[3px] border-brand/50 bg-brand/5 dark:bg-brand/10">
+          <div className="sgo-quoted-reply mb-2 pl-2.5 py-1.5 pr-1.5 rounded-lg border-l-[3px] border-brand/50 bg-brand/5 dark:bg-brand/10">
             <p className="text-[11px] text-brand font-semibold truncate">{message.replyTo.senderName}</p>
             <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{message.replyTo.text}</p>
           </div>
