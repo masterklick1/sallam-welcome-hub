@@ -1422,3 +1422,10 @@
 @supports (height: 100dvh) {
   .sgo-create-group-dialog { max-height: min(90dvh, 760px); }
 }
+
+
+/* Keep the chat profile sheet within short and legacy mobile viewports. */
+.sgo-chat-profile-dialog { max-height: min(92vh, 840px); }
+@supports (height: 100dvh) {
+  .sgo-chat-profile-dialog { max-height: min(92dvh, 840px); }
+}
