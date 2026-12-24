@@ -484,11 +484,15 @@ export class E2EERelayService {
    * before persistence is scheduled in the Worker background context.
    */
   async sendEnvelopesRelayFirst(userId: string, sessionId: string, value: unknown, hooks: E2EEEarlyDeliveryHooks, cachedAccess?: E2EECachedAccessSnapshot | null) {
-    if (!isRecord(value) || Object.keys(value).some((key) => !["conversationId", "clientEnvelopeId", "protocolVersion", "envelopes", "isForwarded"].includes(key)) ||
+    if (!isRecord(value) || Object.keys(value).some((key) => !["conversationId", "clientEnvelopeId", "protocolVersion", "envelopes", "isForwarded", "kind"].includes(key)) ||
         !UUID.test(String(value.conversationId ?? "")) ||
         !ID_PATTERN.test(String(value.clientEnvelopeId ?? "")) || value.protocolVersion !== PROTOCOL_VERSION ||
         !Array.isArray(value.envelopes) || value.envelopes.length < 1 || value.envelopes.length > 64) {
       throw new ApiError(422, "VALIDATION_FAILED", "Encrypted envelope request is invalid.");
+    }
+    const kind = value.kind ?? "TEXT";
+    if (!["TEXT", "IMAGE", "VIDEO", "AUDIO", "VOICE", "FILE"].includes(String(kind))) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Encrypted message kind is invalid.");
     }
     const conversationId = value.conversationId as string;
     const clientEnvelopeId = value.clientEnvelopeId as string;
@@ -746,7 +750,7 @@ export class E2EERelayService {
           await tx.message.create({
             data: {
               id: messageId, conversationId, senderId: userId, clientMessageId: clientEnvelopeId,
-              kind: "TEXT", text: null, encryptionVersion: PROTOCOL_VERSION, isForwarded: value.isForwarded === true, createdAt: now,
+              kind: kind as "TEXT" | "IMAGE" | "VIDEO" | "AUDIO" | "VOICE" | "FILE", text: null, encryptionVersion: PROTOCOL_VERSION, isForwarded: value.isForwarded === true, createdAt: now,
               ...(first.disappear_after_seconds ? { expiresAt: new Date(now.getTime() + first.disappear_after_seconds * 1000) } : {}),
               receipts: {
                 create: [...new Set(prepared.map((item) => item.recipientUserId).filter((id) => id !== userId))]
