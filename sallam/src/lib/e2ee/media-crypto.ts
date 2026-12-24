@@ -108,8 +108,10 @@ export async function decryptMediaBlob(encryptedBuffer: ArrayBuffer, rawKey: Uin
   if (rawKey.byteLength !== KEY_BYTES || iv.byteLength !== IV_BYTES || encryptedBuffer.byteLength < 16 || encryptedBuffer.byteLength > MAX_MEDIA_BYTES + 16) {
     throw new Error('Encrypted media payload is invalid.');
   }
-  const key = await crypto.subtle.importKey('raw', rawKey, { name: 'AES-GCM' }, false, ['decrypt']);
-  const decryptedBuffer = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, encryptedBuffer);
+  const keyData = rawKey.slice().buffer as ArrayBuffer;
+  const ivData = iv.slice().buffer as ArrayBuffer;
+  const key = await crypto.subtle.importKey('raw', keyData, { name: 'AES-GCM' }, false, ['decrypt']);
+  const decryptedBuffer = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: ivData }, key, encryptedBuffer);
   return new Blob([decryptedBuffer], { type: mimeType || 'application/octet-stream' });
 }
 
@@ -169,8 +171,10 @@ export async function cacheDecryptedMediaBlob(attachmentId: string, blob: Blob):
   try {
     const key = await getOrCreateMediaCacheKey(db);
     const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
+    const ivData = iv.slice().buffer as ArrayBuffer;
+    const additionalData = new TextEncoder().encode(attachmentId).buffer as ArrayBuffer;
     const ciphertext = await crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(attachmentId) },
+      { name: 'AES-GCM', iv: ivData, additionalData },
       key,
       await blob.arrayBuffer(),
     );
@@ -191,8 +195,10 @@ export async function getCachedDecryptedMediaBlob(attachmentId: string): Promise
     if (!record) return null;
     const key = await getOrCreateMediaCacheKey(db);
     try {
+      const ivData = record.iv.slice().buffer as ArrayBuffer;
+      const additionalData = new TextEncoder().encode(attachmentId).buffer as ArrayBuffer;
       const plaintext = await crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv: record.iv, additionalData: new TextEncoder().encode(attachmentId) },
+        { name: 'AES-GCM', iv: ivData, additionalData },
         key,
         record.ciphertext,
       );
