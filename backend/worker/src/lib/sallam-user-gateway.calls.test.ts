@@ -165,9 +165,10 @@ describe("SALLAM call signaling Durable Object", () => {
 
     await gateway.alarm();
 
-    expect(values.get("call:active")).toBe(callId);
-    expect(values.has("call:" + callId)).toBe(true);
-    expect(peerFetch).not.toHaveBeenCalled();
+    expect(values.has("call:active")).toBe(false);
+    expect(values.has("call:" + callId)).toBe(false);
+    expect(peerFetch).toHaveBeenCalledOnce();
+    expect(String(peerFetch.mock.calls[0]![0])).toContain("/call-action");
     expect(send).toHaveBeenCalledOnce();
     expect(JSON.parse(send.mock.calls[0]![0] as string)).toMatchObject({ event: "call_missed", callId });
   });
@@ -350,10 +351,9 @@ describe("SALLAM call signaling Durable Object", () => {
 
     await gateway.webSocketClose(socket, 1000, "closed", true);
 
-    expect(values.has("call:active")).toBe(false);
-    expect(values.has("call:" + callId)).toBe(false);
-    expect(peerFetch).toHaveBeenCalledOnce();
-    expect(String(peerFetch.mock.calls[0]![0])).toContain("/call-action");
+    expect(values.get("call:active")).toBe(callId);
+    expect(values.has("call:" + callId)).toBe(true);
+    expect(peerFetch).not.toHaveBeenCalled();
   });
 
 });
