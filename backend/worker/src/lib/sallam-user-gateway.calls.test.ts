@@ -36,7 +36,7 @@ describe("SALLAM call signaling Durable Object", () => {
   it("creates an outgoing call from the in-memory direct-chat access snapshot and schedules the 40-second alarm", async () => {
     const accessKey = `access:${sessionA}:${conversationId}`;
     const { storage } = memoryStorage({
-      [accessKey]: { recipientIds: [userB], at: Date.now() },
+      [accessKey]: { recipientIds: [userB], at: Date.now(), directConversationId: conversationId },
     });
     const { socket, send } = makeSocket();
     const peerFetch = vi.fn(async (_input: RequestInfo | URL) => Response.json({ accepted: true }));
@@ -61,6 +61,32 @@ describe("SALLAM call signaling Durable Object", () => {
     expect(send).toHaveBeenCalledOnce();
     expect(JSON.parse(send.mock.calls[0]![0] as string)).toMatchObject({
       type: "command_ack", result: { callId, status: "ringing" },
+    });
+  });
+
+  it("does not allow group access snapshots to start a one-to-one call", async () => {
+    const accessKey = `access:${sessionA}:${conversationId}`;
+    const { storage } = memoryStorage({
+      [accessKey]: { recipientIds: [userB], at: Date.now() },
+    });
+    const { socket, send } = makeSocket();
+    const peerFetch = vi.fn(async (_input: RequestInfo | URL) => Response.json({ accepted: true }));
+    const namespace = {
+      idFromName: (name: string) => ({ toString: () => name }),
+      get: () => ({ fetch: peerFetch }),
+    } as unknown as DurableObjectNamespace;
+    const state = { storage, getWebSockets: () => [socket] } as unknown as DurableObjectState;
+    const gateway = new SallamUserGateway(state, { SALLAM_REALTIME: namespace });
+
+    await gateway.webSocketMessage(socket, JSON.stringify({
+      type: "call_start", requestId: "call-request-0002", conversationId,
+      callId: "00000000-0000-4000-8000-0000000000d2", mediaType: "audio",
+    }));
+
+    expect(peerFetch).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledOnce();
+    expect(JSON.parse(send.mock.calls[0]![0] as string)).toMatchObject({
+      type: "command_error", error: { code: "ACCESS_NOT_READY" },
     });
   });
 
