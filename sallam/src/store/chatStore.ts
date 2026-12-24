@@ -50,7 +50,7 @@ async function hydrateSallamE2EEMedia(
         ...state.messages,
         [conversationId]: (state.messages[conversationId] || []).map((message) => message.id !== messageId ? message : {
           ...message,
-          text: payload.text ?? message.text,
+          text: payload.text ?? '',
           kind: payload.kind,
           attachments: message.attachments?.map((attachment) => attachment.id === attachmentId
             ? { ...attachment, fileName: payload.fileName, mimeType: payload.mimeType, sizeBytes: payload.sizeBytes, localUrl: existingUrl }
@@ -89,7 +89,7 @@ async function hydrateSallamE2EEMedia(
         applied = true
         return {
           ...message,
-          text: payload.text ?? message.text,
+          text: payload.text ?? '',
           kind: payload.kind,
           attachments: message.attachments.map((attachment) => attachment.id === attachmentId
             ? {
@@ -1402,7 +1402,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           const mediaPayload = parseSallamE2EEMediaPayload(plaintext)
           return {
             ...message,
-            text: mediaPayload?.text ?? plaintext,
+            text: mediaPayload ? (mediaPayload.text ?? '') : plaintext,
             ...(mediaPayload ? { kind: mediaPayload.kind } : {}),
           }
         })
@@ -1510,7 +1510,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       chatId: conversationId,
       senderId: ownMessage ? CURRENT_USER_ID : senderUserId,
       senderName: ownMessage ? t('common.you') : (chat?.name || t('common.user')),
-      text: mediaPayload?.text ?? plaintext,
+      text: mediaPayload ? (mediaPayload.text ?? '') : plaintext,
       ...(mediaPayload ? { kind: mediaPayload.kind } : {}),
       isEncrypted: true,
       ts: messageTime,
@@ -1549,7 +1549,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const cachedPlaintext = decryptedE2EEPlaintextCache.get(e2eeMessageCacheKey(sallamMessage.conversationId, sallamMessage.id))
     const cachedMediaPayload = cachedPlaintext ? parseSallamE2EEMediaPayload(cachedPlaintext) : null
     const mappedWithCache = mapped.isEncrypted && cachedPlaintext !== undefined
-      ? { ...mapped, text: cachedMediaPayload?.text ?? cachedPlaintext, ...(cachedMediaPayload ? { kind: cachedMediaPayload.kind } : {}) }
+      ? { ...mapped, text: cachedMediaPayload ? (cachedMediaPayload.text ?? '') : cachedPlaintext, ...(cachedMediaPayload ? { kind: cachedMediaPayload.kind } : {}) }
       : mapped
     set((state) => {
       const current = state.messages[sallamMessage.conversationId] || []
@@ -1594,7 +1594,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         set((state) => {
           const current = state.messages[sallamMessage.conversationId] || []
           const next = current.map((item) => item.id === sallamMessage.id && item.isEncrypted
-            ? { ...item, text: mediaPayload?.text ?? plaintext, ...(mediaPayload ? { kind: mediaPayload.kind } : {}) }
+            ? { ...item, text: mediaPayload ? (mediaPayload.text ?? '') : plaintext, ...(mediaPayload ? { kind: mediaPayload.kind } : {}) }
             : item)
           const last = next[next.length - 1]
           return {
