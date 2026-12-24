@@ -3,7 +3,7 @@ import type { SallamConversation, SallamMessage } from './sallam-api'
 import { t } from './i18n'
 
 function formatCallSystemText(value: string | null | undefined): string {
-  const match = value?.match(/^call:(AUDIO|VIDEO):(MISSED|REJECTED|CANCELLED|COMPLETED|FAILED):(\\d+)$/i)
+  const match = value?.match(/^call:(AUDIO|VIDEO):(MISSED|REJECTED|CANCELLED|COMPLETED|FAILED):(\d+)$/i)
   if (!match) return value?.trim() || t('msg.kind.message')
   const mediaKey = match[1].toUpperCase() === 'VIDEO' ? 'call.system.video' : 'call.system.audio'
   const statusKeys = {
