@@ -1,41 +1,39 @@
 import { describe, expect, it } from 'vitest';
-import { createEncryptedMediaDescriptor, decryptMediaBlob, encryptMediaBlob } from './media-crypto';
+import { decryptMediaBlob, encryptMediaFile, getDecryptedMediaUrl, mediaBase64ToBytes, mediaBytesToBase64, setDecryptedMediaUrl, clearDecryptedMediaUrl } from './media-crypto';
 
 describe('SALLAM E2EE media crypto', () => {
-  it('encrypts media and decrypts it with the descriptor carried in E2EE payload', async () => {
+  it('encrypts and decrypts media with AES-256-GCM', async () => {
     const original = new File(['private voice payload'], 'voice.webm', { type: 'audio/webm' });
-    const encrypted = await encryptMediaBlob(original);
-    const descriptor = createEncryptedMediaDescriptor(original, encrypted);
-    expect(await encrypted.ciphertext.text()).not.toContain('private voice payload');
-    const decrypted = await decryptMediaBlob(encrypted.ciphertext, descriptor);
+    const encrypted = await encryptMediaFile(original);
+    expect(await encrypted.encryptedBlob.text()).not.toContain('private voice payload');
+    const decrypted = await decryptMediaBlob(await encrypted.encryptedBlob.arrayBuffer(), encrypted.rawKey, encrypted.iv, original.type);
     expect(await decrypted.text()).toBe('private voice payload');
     expect(decrypted.type).toBe('audio/webm');
-    expect(descriptor.fileName).toBe('voice.webm');
-    expect(descriptor.sizeBytes).toBe(original.size);
   });
 
   it('rejects ciphertext tampering', async () => {
-    const original = new Blob(['private image bytes'], { type: 'image/png' });
-    const encrypted = await encryptMediaBlob(original);
-    const bytes = new Uint8Array(await encrypted.ciphertext.arrayBuffer());
+    const encrypted = await encryptMediaFile(new Blob(['private image bytes']));
+    const bytes = new Uint8Array(await encrypted.encryptedBlob.arrayBuffer());
     bytes[0] ^= 0xff;
-    await expect(decryptMediaBlob(new Blob([bytes]), {
-      key: encrypted.key, iv: encrypted.iv, algorithm: encrypted.algorithm, version: encrypted.version, mimeType: 'image/png',
-    })).rejects.toThrow();
+    await expect(decryptMediaBlob(bytes.buffer, encrypted.rawKey, encrypted.iv, 'image/png')).rejects.toThrow();
   });
 
-  it('rejects invalid key material and unsupported versions', async () => {
-    const encrypted = await encryptMediaBlob(new Blob(['x']));
-    await expect(decryptMediaBlob(encrypted.ciphertext, {
-      key: 'bad', iv: encrypted.iv, algorithm: 'AES-GCM', version: 1, mimeType: 'application/octet-stream',
-    })).rejects.toThrow();
-    await expect(decryptMediaBlob(encrypted.ciphertext, {
-      key: encrypted.key, iv: encrypted.iv, algorithm: 'AES-GCM', version: 2, mimeType: 'application/octet-stream',
-    } as never)).rejects.toThrow('Unsupported encrypted media format.');
+  it('round-trips key material through base64', async () => {
+    const encrypted = await encryptMediaFile(new Blob(['payload']));
+    expect(mediaBase64ToBytes(mediaBytesToBase64(encrypted.rawKey))).toEqual(encrypted.rawKey);
+    expect(mediaBase64ToBytes(mediaBytesToBase64(encrypted.iv))).toEqual(encrypted.iv);
+  });
+
+  it('keeps decrypted URLs in memory and revokes them on clear', () => {
+    const url = URL.createObjectURL(new Blob(['private']));
+    setDecryptedMediaUrl('attachment-1', url);
+    expect(getDecryptedMediaUrl('attachment-1')).toBe(url);
+    clearDecryptedMediaUrl('attachment-1');
+    expect(getDecryptedMediaUrl('attachment-1')).toBeNull();
   });
 
   it('rejects empty and oversized media before encryption', async () => {
-    await expect(encryptMediaBlob(new Blob([]))).rejects.toThrow('Media file size is invalid.');
-    await expect(encryptMediaBlob(new Blob([new Uint8Array(20 * 1024 * 1024 + 1)]))).rejects.toThrow('Media file size is invalid.');
+    await expect(encryptMediaFile(new Blob([]))).rejects.toThrow('Media file must be between 1 byte and 20 MB.');
+    await expect(encryptMediaFile(new Blob([new Uint8Array(20 * 1024 * 1024 + 1)]))).rejects.toThrow('Media file must be between 1 byte and 20 MB.');
   });
 });
