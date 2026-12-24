@@ -84,11 +84,17 @@ export class SallamE2EERelayHttpApi implements SallamE2EERelayApi {
     clientEnvelopeId: string,
     envelopes: Array<{ recipientDeviceId: string; ciphertext: string }>,
     isForwarded = false,
+    options: { kind?: "TEXT" | "IMAGE" | "VIDEO" | "AUDIO" | "VOICE" | "FILE"; uploadId?: string } = {},
   ): Promise<{ messageId: string; accepted: number; envelopeIds: string[] }> {
     return this.request(
       `/api/v1/e2ee/conversations/${encodeURIComponent(conversationId)}/envelopes`,
       "POST",
-      { clientEnvelopeId, protocolVersion: 1, envelopes, ...(isForwarded ? { isForwarded: true } : {}) },
+      {
+        clientEnvelopeId, protocolVersion: 1, envelopes,
+        ...(isForwarded ? { isForwarded: true } : {}),
+        ...(options.kind ? { kind: options.kind } : {}),
+        ...(options.uploadId ? { uploadId: options.uploadId } : {}),
+      },
     );
   }
 
