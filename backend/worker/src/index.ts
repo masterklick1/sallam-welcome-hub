@@ -56,7 +56,7 @@ function corsHeaders(request: Request, env: Env): Headers {
   );
   const headers = new Headers({
     "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-    "access-control-allow-headers": "authorization, content-type, idempotency-key, x-request-id, x-file-name",
+    "access-control-allow-headers": "authorization, content-type, idempotency-key, x-request-id, x-file-name, x-sallam-e2ee-media",
     "access-control-max-age": "86400",
     vary: "Origin",
   });
