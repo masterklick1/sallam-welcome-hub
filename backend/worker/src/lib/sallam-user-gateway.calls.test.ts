@@ -115,6 +115,39 @@ describe("SALLAM call signaling Durable Object", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("allows only the first device to accept an incoming call", async () => {
+    const secondDeviceId = "00000000-0000-4000-8000-0000000000b4";
+    const call = {
+      callId, conversationId, callerId: userA, calleeId: userB, callerDeviceId: deviceA,
+      mediaType: "video", status: "ringing", createdAt: Date.now(), expiresAt: Date.now() + 40_000,
+    };
+    const { storage, values } = memoryStorage({ "call:active": callId, ["call:" + callId]: call });
+    const first = makeSocket(userB, sessionA, deviceB);
+    const second = makeSocket(userB, sessionA, secondDeviceId);
+    const peerFetch = vi.fn(async (_input: RequestInfo | URL) => Response.json({ accepted: true }));
+    const namespace = {
+      idFromName: (name: string) => ({ toString: () => name }),
+      get: () => ({ fetch: peerFetch }),
+    } as unknown as DurableObjectNamespace;
+    const state = { storage, getWebSockets: () => [first.socket, second.socket] } as unknown as DurableObjectState;
+    const gateway = new SallamUserGateway(state, { SALLAM_REALTIME: namespace });
+
+    await gateway.webSocketMessage(first.socket, JSON.stringify({
+      type: "call_accept", requestId: "call-accept-first", conversationId, callId,
+    }));
+    await gateway.webSocketMessage(second.socket, JSON.stringify({
+      type: "call_accept", requestId: "call-accept-second", conversationId, callId,
+    }));
+
+    expect((values.get("call:" + callId) as { calleeDeviceId?: string }).calleeDeviceId).toBe(deviceB);
+    expect(peerFetch).toHaveBeenCalledOnce();
+    expect(first.send).toHaveBeenCalledOnce();
+    expect(second.send).toHaveBeenCalledOnce();
+    expect(JSON.parse(second.send.mock.calls[0]![0] as string)).toMatchObject({
+      event: "call_answered_elsewhere", callId,
+    });
+  });
+
   it("uses the Durable Object alarm to expire an unanswered call and notify the callee", async () => {
     const call = {
       callId, conversationId, callerId: userA, calleeId: userB, callerDeviceId: deviceA,
