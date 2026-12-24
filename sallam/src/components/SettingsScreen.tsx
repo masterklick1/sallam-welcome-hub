@@ -282,7 +282,7 @@ export default function SettingsScreen() {
         .slice(0, 2)
 
       return (
-        <div className="px-4 py-5 space-y-5">
+        <div className="px-4 py-5 space-y-5 sgo-profile-panel">
           <div className="flex flex-col items-center">
             <div className="relative">
               {avatarDataUrl ? (
@@ -889,7 +889,7 @@ export default function SettingsScreen() {
               : t('settings.title')
 
   return (
-    <div className="flex flex-col h-full sgo-screen">
+    <div className="flex flex-col h-full sgo-screen sgo-settings-screen">
       <header className="flex items-center gap-3 px-3 pt-12 pb-3 safe-top glass-strong dark:glass-strong-dark z-10">
         <button
           onClick={handleBack}

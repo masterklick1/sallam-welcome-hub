@@ -814,3 +814,116 @@
 :root:not(.dark) .sgo-tab-screen .sgo-tab-avatar{border-color:rgba(255,255,255,.82);box-shadow:0 5px 14px rgba(65,91,190,.14),inset 0 1px 0 rgba(255,255,255,.4)}
 :root:not(.dark) .sgo-tab-screen .sgo-tab-call-icon{background:rgba(38,173,149,.12);border-color:rgba(38,151,132,.18)}
 :root:not(.dark) .sgo-tab-screen .sgo-tab-call-icon.is-missed{background:rgba(220,75,105,.10);border-color:rgba(200,75,105,.18)}
+
+
+/* SALLAM GO — profile and settings frosted-glass finish (visual only) */
+.sgo-settings-screen { color: #edf3ff; }
+.sgo-settings-screen > header {
+  background: linear-gradient(135deg, rgba(24, 39, 79, .78), rgba(18, 27, 58, .62)) !important;
+  border-bottom: 1px solid rgba(188, 207, 255, .16);
+  box-shadow: 0 8px 28px rgba(2, 8, 28, .14), inset 0 1px 0 rgba(255,255,255,.12);
+  -webkit-backdrop-filter: blur(26px) saturate(155%);
+  backdrop-filter: blur(26px) saturate(155%);
+}
+.sgo-settings-screen .glass,
+.sgo-settings-screen .glass-dark,
+.sgo-settings-screen aside,
+.sgo-settings-screen section.glass {
+  background: linear-gradient(145deg, rgba(255,255,255,.105), rgba(255,255,255,.045)) !important;
+  border: 1px solid rgba(194, 211, 255, .17);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.10), 0 10px 28px rgba(2,8,28,.12);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  backdrop-filter: blur(24px) saturate(150%);
+}
+.sgo-settings-screen [class*="text-gray-900"],
+.sgo-settings-screen [class*="text-gray-800"] { color: #f1f5ff !important; }
+.sgo-settings-screen [class*="text-gray-700"] { color: #d5def3 !important; }
+.sgo-settings-screen [class*="text-gray-500"],
+.sgo-settings-screen [class*="text-gray-400"] { color: #aab8d5 !important; }
+.sgo-settings-screen button.transition-colors:hover,
+.sgo-settings-screen aside button:hover { background-color: rgba(151,177,239,.12); }
+.sgo-settings-screen .mb-6 > h3 {
+  color: #aebfe4 !important;
+  letter-spacing: .14em;
+}
+.sgo-settings-screen .mb-6 > .mx-4 {
+  border-color: rgba(192,210,255,.17);
+  overflow: hidden;
+}
+.sgo-settings-screen .mb-6 > .mx-4 > button { min-height: 62px; }
+.sgo-settings-screen input:not([type="radio"]):not([type="checkbox"]),
+.sgo-settings-screen textarea,
+.sgo-settings-screen select {
+  color: #f2f6ff !important;
+  background: rgba(255,255,255,.075) !important;
+  border: 1px solid rgba(190,208,249,.20) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.06);
+}
+.sgo-settings-screen input::placeholder,
+.sgo-settings-screen textarea::placeholder { color: rgba(199,212,239,.48) !important; }
+.sgo-settings-screen input:focus,
+.sgo-settings-screen textarea:focus,
+.sgo-settings-screen select:focus {
+  border-color: rgba(126,166,255,.58) !important;
+  box-shadow: 0 0 0 3px rgba(91,132,235,.12) !important;
+}
+.sgo-profile-panel { max-width: 720px; margin-inline: auto; }
+.sgo-profile-panel > div:first-child {
+  padding: 22px 18px 18px;
+  border: 1px solid rgba(190,208,249,.16);
+  border-radius: 26px;
+  background: radial-gradient(ellipse at 50% 0%, rgba(94,132,231,.20), transparent 72%), linear-gradient(145deg,rgba(255,255,255,.09),rgba(255,255,255,.035));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.10), 0 12px 30px rgba(2,8,28,.12);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  backdrop-filter: blur(22px) saturate(145%);
+}
+.sgo-profile-panel img,
+.sgo-profile-panel > div:first-child > div > div {
+  border: 2px solid rgba(207,224,255,.48);
+  box-shadow: 0 8px 26px rgba(63,101,204,.28), 0 0 0 5px rgba(126,157,229,.10);
+}
+.sgo-profile-panel > div:first-child > div > button {
+  width: 36px; height: 36px;
+  background: linear-gradient(145deg,#78a8ff,#7665df) !important;
+  border: 2px solid rgba(255,255,255,.72);
+}
+.sgo-profile-panel > div:first-child > div > button svg { color: white !important; }
+.sgo-profile-panel label { color: #d8e2f7 !important; }
+.sgo-profile-panel button.w-full { box-shadow: 0 9px 24px rgba(74,111,220,.22); }
+.sgo-settings-screen .h-px.bg-gray-200\/50 { background: rgba(190,208,249,.12); }
+:root:not(.dark) .sgo-settings-screen { color: #263653; }
+:root:not(.dark) .sgo-settings-screen > header {
+  background: linear-gradient(135deg,rgba(255,255,255,.88),rgba(237,243,255,.76)) !important;
+  border-bottom-color: rgba(104,126,174,.18);
+  box-shadow: 0 8px 24px rgba(50,68,112,.06), inset 0 1px 0 rgba(255,255,255,.96);
+}
+:root:not(.dark) .sgo-settings-screen .glass,
+:root:not(.dark) .sgo-settings-screen .glass-dark,
+:root:not(.dark) .sgo-settings-screen aside,
+:root:not(.dark) .sgo-settings-screen section.glass {
+  background: linear-gradient(145deg,rgba(255,255,255,.88),rgba(237,243,253,.72)) !important;
+  border-color: rgba(104,126,174,.18);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.96), 0 8px 24px rgba(50,68,112,.06);
+}
+:root:not(.dark) .sgo-settings-screen [class*="text-gray-900"],
+:root:not(.dark) .sgo-settings-screen [class*="text-gray-800"] { color: #263653 !important; }
+:root:not(.dark) .sgo-settings-screen [class*="text-gray-700"] { color: #40516f !important; }
+:root:not(.dark) .sgo-settings-screen [class*="text-gray-500"],
+:root:not(.dark) .sgo-settings-screen [class*="text-gray-400"] { color: #7786a1 !important; }
+:root:not(.dark) .sgo-settings-screen input:not([type="radio"]):not([type="checkbox"]),
+:root:not(.dark) .sgo-settings-screen textarea,
+:root:not(.dark) .sgo-settings-screen select {
+  color: #263653 !important;
+  background: rgba(255,255,255,.82) !important;
+  border-color: rgba(104,126,174,.22) !important;
+  box-shadow: inset 0 1px 2px rgba(50,68,112,.035);
+}
+:root:not(.dark) .sgo-settings-screen input::placeholder,
+:root:not(.dark) .sgo-settings-screen textarea::placeholder { color: #8793aa !important; }
+:root:not(.dark) .sgo-settings-screen .mb-6 > h3 { color: #71809d !important; }
+:root:not(.dark) .sgo-profile-panel > div:first-child {
+  background: radial-gradient(ellipse at 50% 0%,rgba(111,151,237,.14),transparent 72%),linear-gradient(145deg,rgba(255,255,255,.92),rgba(239,244,253,.78));
+  border-color: rgba(104,126,174,.18);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.98),0 10px 26px rgba(50,68,112,.06);
+}
+:root:not(.dark) .sgo-profile-panel label { color: #40516f !important; }
