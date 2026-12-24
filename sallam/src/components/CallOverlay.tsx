@@ -75,7 +75,7 @@ export default function CallOverlay() {
                   {call.cameraEnabled ? <Camera size={20} /> : <CameraOff size={20} />}
                 </button>
               )}
-              {call.mediaType === 'video' && active && call.remoteStream && document.pictureInPictureEnabled && remoteVideo.current && (
+              {call.mediaType === 'video' && active && call.remoteStream && document.pictureInPictureEnabled && (
                 <button
                   type="button"
                   onClick={() => { void remoteVideo.current?.requestPictureInPicture().catch((error) => console.warn('SALLAM PiP is unavailable:', error)) }}
