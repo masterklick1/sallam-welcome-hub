@@ -339,11 +339,11 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[16px] font-semibold text-gray-900 dark:text-gray-100">{chat.name}</span>
-            <span className="block truncate text-[12px] text-gray-500 dark:text-gray-400">
-              {chat.typing ? <span className="font-medium text-brand">{t('chat.typing')}</span>
+            <span className="sgo-chat-presence block truncate text-[12px] text-gray-500 dark:text-gray-400">
+              {chat.typing ? <span className="sgo-chat-typing font-medium text-brand">{t('chat.typing')}</span>
                 : chat.presenceHidden ? <span>{t('chat.lastSeenRecently')}</span>
-                : chat.online ? <span className="text-online">{t('chat.online')}</span>
-                : chat.isGroup ? <span className="inline-flex items-center gap-1"><Users size={11} />{t('chat.members', { n: chat.membersCount ?? 0 })}</span>
+                : chat.online ? <span className="sgo-chat-online text-online">{t('chat.online')}</span>
+                : chat.isGroup ? <span className="sgo-chat-members inline-flex items-center gap-1"><Users size={11} />{t('chat.members', { n: chat.membersCount ?? 0 })}</span>
                 : chat.lastSeenAt ? formatLastSeen(language, chat.lastSeenAt) : (chat.lastSeenText || t('chat.offline'))}
             </span>
           </span>
@@ -654,7 +654,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
 
               {/* Grouped sender name for first message in group */}
               {!isOwn && showTail && chat.isGroup && (
-                <p className="text-[12px] font-semibold text-brand ml-1">
+                <p className="sgo-group-sender-name text-[12px] font-semibold text-brand ml-1">
                   {msg.senderName}
                 </p>
               )}
