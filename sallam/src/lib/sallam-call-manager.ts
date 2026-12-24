@@ -120,9 +120,14 @@ class SallamCallManager {
       if (this.state.callId !== callId || !['connecting', 'outgoing'].includes(this.state.status)) return
       const started = await startSallamCallRealtime({ conversationId, callId, mediaType })
       if (this.state.callId !== callId || !['connecting', 'outgoing'].includes(this.state.status)) return
+      if (this.state.answeredAt) {
+        this.setState({ ...this.state, calleeId: started.calleeId })
+        return
+      }
       this.setState({ ...this.state, status: 'ringing', calleeId: started.calleeId })
       playRingback()
     } catch (error) {
+      if (this.state.callId !== callId) return
       this.fail(error)
       throw error
     }
