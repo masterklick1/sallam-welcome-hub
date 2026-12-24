@@ -316,6 +316,10 @@ export type SallamCallHistoryRecord = {
   durationSeconds?: number | null
 }
 
+export function authorizeSallamCall(conversationId: string): Promise<{ authorized: true; peerId: string }> {
+  return request('/api/v1/calls/authorize', { conversationId }, requireAccessToken())
+}
+
 export function recordSallamCallHistory(input: {
   callId: string
   conversationId: string
