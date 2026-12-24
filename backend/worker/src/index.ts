@@ -12,7 +12,7 @@ import { E2EERelayService } from "./lib/e2ee-relay-service";
 import { MessageMutationService } from "./lib/message-mutation-service";
 import { MediaService } from "./lib/media-service";
 import { createRealtimeTicket, verifyRealtimeTicket } from "./lib/realtime-ticket";
-import { markRealtimeDelivered } from "./lib/realtime-store";
+import { isUuid, markRealtimeDelivered } from "./lib/realtime-store";
 import { SallamUserGateway } from "./lib/sallam-user-gateway";
 import { PrivacyService, loadLivePrivacy, purgeExpiredMessages } from "./lib/privacy-service";
 import { AccountSecurityService } from "./lib/account-security-service";
@@ -300,7 +300,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
         where: { id: conversationId, type: "DIRECT" },
         select: { id: true },
       });
-      if (!conversation) throw new ApiError(404, "CONVERSATION_NOT_FOUND", "Direct conversation was not found.");
+      if (!conversation) throw new ApiError(404, "NOT_FOUND", "Direct conversation was not found.");
       const members = await prisma.conversationMember.findMany({
         where: { conversationId, leftAt: null, userId: { in: [callerId, calleeId] } },
         select: { userId: true },
@@ -308,7 +308,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       if (members.length !== 2) throw new ApiError(403, "FORBIDDEN", "Both call participants must belong to this conversation.");
       const existing = await prisma.call.findUnique({ where: { id: callId } });
       if (existing && (existing.conversationId !== conversationId || existing.callerId !== callerId || existing.calleeId !== calleeId)) {
-        throw new ApiError(409, "CALL_ID_CONFLICT", "This call ID is already associated with another call.");
+        throw new ApiError(409, "CONFLICT", "This call ID is already associated with another call.");
       }
       const callStatus = status as "MISSED" | "REJECTED" | "CANCELLED" | "COMPLETED" | "FAILED";
       data = await prisma.call.upsert({
@@ -324,9 +324,9 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
         },
         update: {
           status: callStatus,
-          answeredAt: typeof answeredAt === "number" ? new Date(answeredAt) : undefined,
+          ...(typeof answeredAt === "number" ? { answeredAt: new Date(answeredAt) } : {}),
           endedAt: typeof endedAt === "number" ? new Date(endedAt) : new Date(),
-          durationSeconds: typeof durationSeconds === "number" ? durationSeconds : undefined,
+          ...(typeof durationSeconds === "number" ? { durationSeconds } : {}),
         },
       });
       const systemMessageClientId = `call:${callId}`;
