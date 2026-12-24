@@ -363,7 +363,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
         where: { id: conversationId, type: "DIRECT", members: { some: { userId: session.userId, leftAt: null } } },
         select: { id: true },
       });
-      if (!conversation) throw new ApiError(404, "CONVERSATION_NOT_FOUND", "Direct conversation was not found.");
+      if (!conversation) throw new ApiError(404, "NOT_FOUND", "Direct conversation was not found.");
       data = await prisma.call.findMany({
         where: { conversationId },
         orderBy: { startedAt: "desc" },
