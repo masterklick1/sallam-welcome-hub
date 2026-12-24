@@ -1579,19 +1579,18 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
       for (const id of expiredE2EEAttachmentIds) clearDecryptedMediaUrl(id)
       for (const message of get().messages[conversationId] || []) {
-        if (!message.isEncrypted || !message.attachments?.length) continue
+        if (!message.isEncrypted) continue
         const plaintext = decryptedE2EEMessages.get(message.id) ?? decryptedE2EEPlaintextCache.get(e2eeMessageCacheKey(conversationId, message.id))
         if (!plaintext) continue
         const mediaPayload = parseSallamE2EEMediaPayload(plaintext)
-        const attachment = message.attachments.find((item) => !item.localUrl)
-        if (mediaPayload) {
-          const hydrate = attachment
-            ? hydrateSallamE2EEMedia(conversationId, message.id, attachment.id, mediaPayload)
-            : recoverSallamE2EEMediaAttachment(conversationId, message.id, mediaPayload)
-          void hydrate.catch((error) => {
-            console.warn('SALLAM encrypted media could not be decrypted:', error)
-          })
-        }
+        if (!mediaPayload) continue
+        const attachment = message.attachments?.find((item) => !item.localUrl)
+        const hydrate = attachment
+          ? hydrateSallamE2EEMedia(conversationId, message.id, attachment.id, mediaPayload)
+          : recoverSallamE2EEMediaAttachment(conversationId, message.id, mediaPayload)
+        void hydrate.catch((error) => {
+          console.warn('SALLAM encrypted media could not be decrypted:', error)
+        })
       }
 
       if (incoming.length > 0 || !cursor || !hasLocalHistory) {
