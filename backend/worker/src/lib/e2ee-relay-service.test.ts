@@ -430,6 +430,23 @@ describe("E2EERelayService encrypted envelopes", () => {
     expect(mediaService.rollbackMessageAttachment).not.toHaveBeenCalled();
   });
 
+  it("requires a staged upload and configured media storage for encrypted media kinds", async () => {
+    const service = new E2EERelayService({} as never);
+    const base = {
+      conversationId: CHAT,
+      clientEnvelopeId: "message-media-123",
+      protocolVersion: 1,
+      envelopes: [{ recipientDeviceId: PEER_DEVICE, ciphertext: KEY }],
+    };
+    await expect(service.sendEnvelopes(USER, DEVICE, { ...base, kind: "IMAGE" }))
+      .rejects.toMatchObject({ status: 422, code: "VALIDATION_FAILED" });
+    await expect(service.sendEnvelopes(USER, DEVICE, {
+      ...base,
+      kind: "IMAGE",
+      uploadId: "00000000-0000-4000-8000-0000000000d1",
+    })).rejects.toMatchObject({ status: 503, code: "SERVICE_NOT_CONFIGURED" });
+  });
+
   it("stores opaque ciphertext linked to a metadata-only message and every active device", async () => {
     const findMany = vi.fn()
       .mockResolvedValueOnce([{ id: PEER_DEVICE, userId: PEER }])
