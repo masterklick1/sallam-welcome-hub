@@ -262,3 +262,95 @@ describe("SallamUserGateway database connection reuse", () => {
     ]);
   });
 });
+
+
+describe("SallamUserGateway E2EE fast path", () => {
+  it("strips WebSocket protocol fields and waits for realtime envelope relay before ACK", async () => {
+    const userId = "00000000-0000-4000-8000-0000000000a1";
+    const sessionId = "00000000-0000-4000-8000-0000000000a2";
+    const conversationId = "00000000-0000-4000-8000-0000000000c1";
+    const recipientUserId = "00000000-0000-4000-8000-0000000000b1";
+    const recipientDeviceId = "00000000-0000-4000-8000-0000000000b2";
+    const send = vi.fn();
+    const socket = {
+      send,
+      close: vi.fn(),
+      deserializeAttachment: () => ({ userId, sessionId }),
+    } as unknown as WebSocket;
+
+    let releaseBroadcast!: () => void;
+    const broadcastGate = new Promise<void>((resolve) => { releaseBroadcast = resolve; });
+    const namespace = {
+      idFromName: (id: string) => ({ toString: () => `gateway:${id}` }),
+      get: () => ({
+        fetch: async () => {
+          await broadcastGate;
+          return Response.json({ delivered: 1 });
+        },
+      }),
+    };
+    const storage = {
+      get: vi.fn(async () => undefined),
+      put: vi.fn(async () => undefined),
+      delete: vi.fn(async () => undefined),
+    };
+    const state = {
+      id: { toString: () => "gateway:sender" },
+      getWebSockets: () => [socket],
+      storage,
+    } as unknown as DurableObjectState;
+
+    let receivedPayload: unknown;
+    const envelope = {
+      id: "00000000-0000-4000-8000-0000000000e1",
+      messageId: "00000000-0000-4000-8000-0000000000e2",
+      conversationId,
+      senderUserId: userId,
+      senderDeviceId: "00000000-0000-4000-8000-0000000000a3",
+      senderProtocolDeviceId: 3,
+      recipientUserId,
+      recipientDeviceId,
+      protocolVersion: 1,
+      ciphertext: "A".repeat(32),
+      createdAt: new Date("2026-12-24T07:00:00.000Z"),
+    };
+    const database = {
+      sendE2EEEnvelopes: async (_userId: string, _sessionId: string, value: unknown, hooks: {
+        deliver: (items: typeof envelope[]) => Promise<void>;
+      }) => {
+        receivedPayload = value;
+        await hooks.deliver([envelope]);
+        return { messageId: envelope.messageId, accepted: 1, inserted: 1, envelopes: [envelope] };
+      },
+    };
+    const gateway = new SallamUserGateway(state, { SALLAM_REALTIME: namespace as unknown as DurableObjectNamespace }, async () => database as never);
+
+    const commandPromise = gateway.webSocketMessage(socket, JSON.stringify({
+      type: "send_e2ee_envelopes",
+      requestId: "request-12345678",
+      conversationId,
+      clientEnvelopeId: "client-envelope-12345678",
+      protocolVersion: 1,
+      envelopes: [{ recipientDeviceId, ciphertext: "A".repeat(32) }],
+    }));
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(send).not.toHaveBeenCalled();
+    expect(receivedPayload).toEqual({
+      conversationId,
+      clientEnvelopeId: "client-envelope-12345678",
+      protocolVersion: 1,
+      envelopes: [{ recipientDeviceId, ciphertext: "A".repeat(32) }],
+    });
+
+    releaseBroadcast();
+    await commandPromise;
+    expect(send).toHaveBeenCalledOnce();
+    expect(JSON.parse(send.mock.calls[0]![0] as string)).toMatchObject({
+      type: "command_ack",
+      requestId: "request-12345678",
+      result: { messageId: envelope.messageId, accepted: 1 },
+    });
+  });
+});
