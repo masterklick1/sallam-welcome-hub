@@ -252,7 +252,7 @@ class SallamCallManager {
     }
     if (frame.callId !== this.state.callId) return
     if (frame.event === 'call_accepted') {
-      if (this.state.status !== 'outgoing' || !this.peer) return
+      if (!['outgoing', 'connecting', 'ringing'].includes(this.state.status) || !this.peer) return
       this.setState({ ...this.state, answeredAt: this.state.answeredAt ?? Date.now() })
       void this.createOffer()
     } else if (frame.event === 'call_offer') {
