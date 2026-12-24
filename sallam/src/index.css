@@ -1414,3 +1414,11 @@
   .sgo-viewport-dialog { max-height: min(80dvh, 680px); }
   .sgo-viewport-scroll { max-height: 48dvh; }
 }
+
+
+/* Keep group creation usable when mobile browser chrome or keyboard reduces the viewport. */
+.sgo-create-group-dialog { max-height: min(90vh, 760px); }
+.sgo-create-group-content { overscroll-behavior: contain; }
+@supports (height: 100dvh) {
+  .sgo-create-group-dialog { max-height: min(90dvh, 760px); }
+}
