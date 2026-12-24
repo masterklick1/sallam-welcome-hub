@@ -46,8 +46,8 @@ export default function SearchScreen() {
   }, [hiddenPeerIds, hiddenState.ids, hiddenState.unlocked, searchResults])
 
   return (
-    <div className="flex flex-col h-full sgo-screen">
-      <header className="flex items-center gap-3 px-3 pt-12 pb-3 safe-top glass-strong dark:glass-strong-dark z-10">
+    <div className="flex flex-col h-full sgo-screen sgo-search-screen">
+      <header className="sgo-search-header flex items-center gap-3 px-3 pt-12 pb-3 safe-top glass-strong dark:glass-strong-dark z-10">
         <button
           onClick={() => {
             setSearchQuery('')
@@ -67,7 +67,7 @@ export default function SearchScreen() {
       </div>
 
       <div className="px-4 pb-3">
-        <div className="sgo-glass sgo-glass-focus flex items-center gap-2.5 px-4 h-12 rounded-2xl">
+        <div className="sgo-search-field sgo-glass sgo-glass-focus flex items-center gap-2.5 px-4 h-12 rounded-2xl">
           <Search size={18} className="text-gray-400 flex-shrink-0" />
           <input
             type="text"
@@ -80,7 +80,7 @@ export default function SearchScreen() {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto overscroll-contain">
+      <div className="sgo-search-results flex-1 overflow-y-auto overscroll-contain">
         {searchError && searchQuery.trim().length >= 2 && (
           <div className="mx-4 my-2 rounded-xl border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
             {t('list.searchError', { error: searchError })}
