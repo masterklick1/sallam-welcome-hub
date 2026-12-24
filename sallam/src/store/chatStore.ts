@@ -135,7 +135,9 @@ function writeContactsCache(chats: Chat[]) {
     const userId = readSallamSession()?.userId
     if (!userId) return
     const parsed = JSON.parse(localStorage.getItem(CONTACTS_CACHE_KEY) || '{}') as Record<string, Chat[]>
-    parsed[userId] = chats
+    parsed[userId] = chats.map((chat) => chat.encryptionMode === 'E2EE'
+      ? { ...chat, lastMessage: t('msg.encrypted') }
+      : chat)
     const users = Object.keys(parsed)
     while (users.length > 5) delete parsed[users.shift()!]
     localStorage.setItem(CONTACTS_CACHE_KEY, JSON.stringify(parsed))
