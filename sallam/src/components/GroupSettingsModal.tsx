@@ -159,7 +159,7 @@ export default function GroupSettingsModal() {
       onClick={closeGroupSettingsModal}
     >
       <div
-        className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white dark:bg-surface-dark border border-gray-200/60 dark:border-gray-700/40 shadow-2xl"
+        className="sgo-group-settings-dialog flex w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white dark:bg-surface-dark border border-gray-200/60 dark:border-gray-700/40 shadow-2xl"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200/60 dark:border-gray-700/40">
