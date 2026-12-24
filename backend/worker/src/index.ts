@@ -269,7 +269,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     let realtimeRecipients: string[] = [];
     let createdMessage: { conversationId: string; message: unknown } | null = null;
     let changedMessageId: string | null = null;
-    if (path === "/api/v1/calls/ice-servers" && request.method === "GET") {
+    if ((path === "/api/calls/ice-servers" || path === "/api/v1/calls/ice-servers") && request.method === "GET") {
       data = { iceServers: buildSallamIceServers(env) };
     } else if (path === "/api/v1/realtime/ticket" && request.method === "POST") {
       data = await createRealtimeTicket(session.userId, session.sessionId, session.deviceId, env.SALLAM_ACCESS_TOKEN_SECRET!);
@@ -916,6 +916,7 @@ export default {
       if (
         url.pathname === "/api/v1/realtime/ticket" ||
         url.pathname === "/api/v1/calls/ice-servers" ||
+        url.pathname === "/api/calls/ice-servers" ||
         url.pathname === "/api/v1/presence/heartbeat" ||
         url.pathname === "/api/v1/users/me" ||
         url.pathname === "/api/v1/users/me/avatar" ||
