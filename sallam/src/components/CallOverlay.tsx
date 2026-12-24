@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, CameraOff, Mic, MicOff, Phone, PhoneOff, PictureInPicture2, X } from 'lucide-react'
+import { Camera, CameraOff, Mic, MicOff, Phone, PhoneOff, PictureInPicture2, Sparkles, X } from 'lucide-react'
 import { sallamCallManager, type SallamCallViewState } from '@/lib/sallam-call-manager'
 import { useT } from '@/lib/i18n'
 
@@ -11,6 +11,7 @@ function formatCallDuration(connectedAt?: number): string {
 export default function CallOverlay() {
   const t = useT()
   const [call, setCall] = useState<SallamCallViewState>(() => sallamCallManager.getState())
+  const [beautyEnabled, setBeautyEnabled] = useState(true)
   const localVideo = useRef<HTMLVideoElement>(null)
   const remoteVideo = useRef<HTMLVideoElement>(null)
   const remoteAudio = useRef<HTMLAudioElement>(null)
@@ -48,10 +49,10 @@ export default function CallOverlay() {
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-xl">
       <section className="relative flex h-[min(760px,94dvh)] w-full max-w-xl flex-col overflow-hidden rounded-[2rem] border border-white/10 bg-slate-900 text-white shadow-2xl">
         {call.mediaType === 'video' && call.remoteStream && (
-          <video ref={remoteVideo} autoPlay playsInline className="absolute inset-0 h-full w-full -scale-x-100 bg-black object-cover [filter:brightness(1.03)_contrast(1.02)_saturate(1.04)]" />
+          <video ref={remoteVideo} autoPlay playsInline className="absolute inset-0 h-full w-full -scale-x-100 bg-black object-cover" />
         )}
         {call.mediaType === 'video' && call.localStream && (
-          <video ref={localVideo} autoPlay muted playsInline className={`absolute right-4 top-4 z-10 h-28 w-20 rounded-2xl border border-white/20 bg-black object-cover shadow-xl [filter:brightness(1.03)_contrast(1.02)_saturate(1.04)] sm:h-40 sm:w-28 ${call.localFacingMode === 'environment' ? '' : '-scale-x-100'}`} />
+          <video ref={localVideo} autoPlay muted playsInline className={`absolute right-4 top-4 z-10 h-28 w-20 rounded-2xl border border-white/20 bg-black object-cover shadow-xl sm:h-40 sm:w-28 ${beautyEnabled ? '[filter:brightness(1.03)_contrast(1.02)_saturate(1.04)]' : ''} ${call.localFacingMode === 'environment' ? '' : '-scale-x-100'}`} />
         )}
         {call.mediaType !== 'video' && (
           <>
@@ -84,6 +85,18 @@ export default function CallOverlay() {
               {call.mediaType === 'video' && (active || call.status === 'connecting') && (
                 <button type="button" onClick={() => sallamCallManager.toggleCamera()} className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 hover:bg-white/20" aria-label={call.cameraEnabled ? t('call.cameraOn') : t('call.cameraOff')}>
                   {call.cameraEnabled ? <Camera size={20} /> : <CameraOff size={20} />}
+                </button>
+              )}
+              {call.mediaType === 'video' && active && (
+                <button
+                  type="button"
+                  onClick={() => setBeautyEnabled((enabled) => !enabled)}
+                  aria-label="Эффект красоты"
+                  aria-pressed={beautyEnabled}
+                  title={beautyEnabled ? 'Эффект красоты включён' : 'Включить эффект красоты'}
+                  className={`flex h-12 w-12 items-center justify-center rounded-full border transition-colors ${beautyEnabled ? 'border-cyan-300/40 bg-cyan-400/20 text-cyan-100' : 'border-white/10 bg-white/10 text-white hover:bg-white/20'}`}
+                >
+                  <Sparkles size={20} />
                 </button>
               )}
               {call.mediaType === 'video' && active && call.remoteStream && document.pictureInPictureEnabled && (
