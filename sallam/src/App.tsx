@@ -12,6 +12,8 @@ import FullscreenImageViewer from '@/components/FullscreenImageViewer'
 import { MessageCircle } from 'lucide-react'
 import LoginScreen from '@/components/auth/LoginScreen'
 import AppLockOverlay from '@/components/AppLockOverlay'
+import CallOverlay from '@/components/CallOverlay'
+import { sallamCallManager } from '@/lib/sallam-call-manager'
 import { heartbeatSallamPresence, readSallamSession, joinSallamGroupByInvite } from '@/lib/sallam-api'
 import { isRealtimeConnected, startSallamRealtime, stopSallamRealtime } from '@/lib/sallam-realtime'
 
@@ -44,6 +46,13 @@ export default function App() {
     if (!isAuthenticated) return
     startSallamRealtime()
     return () => stopSallamRealtime()
+  }, [isAuthenticated])
+
+  // Call signaling shares the authenticated realtime socket but owns a separate
+  // WebRTC lifecycle. It never changes the message/E2EE transport.
+  useEffect(() => {
+    if (!isAuthenticated) return
+    return sallamCallManager.start()
   }, [isAuthenticated])
 
   // Invite links are resolved only after the user has authenticated.
@@ -207,6 +216,7 @@ export default function App() {
       )}
 
       {fullscreenImage && <FullscreenImageViewer />}
+      <CallOverlay />
       <AppLockOverlay />
     </div>
   )
