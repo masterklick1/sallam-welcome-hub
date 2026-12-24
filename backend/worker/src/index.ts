@@ -920,7 +920,8 @@ export default {
         /^\/api\/v1\/conversations\/[0-9a-f-]{36}(?:\/pin)?$/i.test(url.pathname) ||
         url.pathname === "/api/v1/conversations" ||
         url.pathname === "/api/v1/groups" ||
-        /^\/api\/v1\/groups\/(?:join\/[A-Za-z0-9_-]{16,64}|[0-9a-f-]{36}(?:\/members(?:\/[0-9a-f-]{36})?|\/invite\/regenerate|\/avatar|\/owner)?)$/i.test(url.pathname) ||
+        url.pathname === "/api/v1/groups/discover" ||
+        /^\/api\/v1\/groups\/(?:join\/[A-Za-z0-9_-]{16,64}|[0-9a-f-]{36}(?:\/join|\/members(?:\/[0-9a-f-]{36})?|\/invite\/regenerate|\/avatar|\/owner)?)$/i.test(url.pathname) ||
         url.pathname === "/api/v1/messages" ||
         url.pathname === "/api/v1/translate" ||
         url.pathname === "/api/v1/media/upload" ||
