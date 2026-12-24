@@ -22,6 +22,10 @@ type RealtimeFrame =
   | { event: 'e2ee_consent_requested'; conversationId: string; requesterUserId: string }
   | { event: 'e2ee_consent_declined'; conversationId: string; userId: string }
   | { event: 'e2ee_envelope'; id: string; messageId: string; conversationId: string; senderUserId: string; senderDeviceId: string; senderProtocolDeviceId: number; protocolVersion: 1; ciphertext: string; createdAt: string; targetDeviceId?: string }
+  | { event: 'call_invite'; callId: string; conversationId: string; callerId: string; calleeId: string; callerDeviceId: string; mediaType: 'audio' | 'video'; createdAt: number; expiresAt: number }
+  | { event: 'call_accepted' | 'call_rejected' | 'call_canceled' | 'call_ended' | 'call_missed' | 'call_answered_elsewhere'; callId: string; conversationId: string; userId: string; mediaType: 'audio' | 'video' }
+  | { event: 'call_offer' | 'call_answer'; callId: string; conversationId: string; userId: string; sdp: string }
+  | { event: 'call_ice_candidate'; callId: string; conversationId: string; userId: string; candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null }
 
 let socket: WebSocket | null = null
 let reconnectTimer: number | null = null
@@ -102,6 +106,44 @@ function sendRealtimeCommand<T>(command: Record<string, unknown>): Promise<T> {
       reject(new Error('Could not send SALLAM realtime command'))
     }
   })
+}
+
+export type SallamCallMediaType = 'audio' | 'video';
+
+export function startSallamCallRealtime(input: {
+  conversationId: string; callId: string; mediaType: SallamCallMediaType;
+}): Promise<{ callId: string; status: 'ringing'; expiresAt: number; calleeId: string }> {
+  return sendRealtimeCommand({ type: 'call_start', ...input });
+}
+
+export function acceptSallamCallRealtime(conversationId: string, callId: string): Promise<{ callId: string; status: 'accepted' }> {
+  return sendRealtimeCommand({ type: 'call_accept', conversationId, callId });
+}
+
+export function rejectSallamCallRealtime(conversationId: string, callId: string): Promise<{ callId: string; status: 'rejected' }> {
+  return sendRealtimeCommand({ type: 'call_reject', conversationId, callId });
+}
+
+export function cancelSallamCallRealtime(conversationId: string, callId: string): Promise<{ callId: string; status: 'cancelled' }> {
+  return sendRealtimeCommand({ type: 'call_cancel', conversationId, callId });
+}
+
+export function endSallamCallRealtime(conversationId: string, callId: string): Promise<{ callId: string; status: 'ended' }> {
+  return sendRealtimeCommand({ type: 'call_end', conversationId, callId });
+}
+
+export function sendSallamCallOfferRealtime(conversationId: string, callId: string, sdp: string): Promise<{ accepted: boolean }> {
+  return sendRealtimeCommand({ type: 'call_offer', conversationId, callId, sdp });
+}
+
+export function sendSallamCallAnswerRealtime(conversationId: string, callId: string, sdp: string): Promise<{ accepted: boolean }> {
+  return sendRealtimeCommand({ type: 'call_answer', conversationId, callId, sdp });
+}
+
+export function sendSallamCallIceCandidateRealtime(input: {
+  conversationId: string; callId: string; candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null;
+}): Promise<{ accepted: boolean }> {
+  return sendRealtimeCommand({ type: 'call_ice_candidate', ...input });
 }
 
 export function sendSallamMessageRealtime(input: {
@@ -288,6 +330,10 @@ async function connect(currentGeneration: number): Promise<void> {
         return
       }
       const frame = parsed as unknown as RealtimeFrame
+      if (typeof frame.event === 'string' && frame.event.startsWith('call_')) {
+        window.dispatchEvent(new CustomEvent('sallam-call', { detail: frame }))
+        return
+      }
       const state = useChatStore.getState()
       if (frame.event === 'typing') {
         if (typeof frame.conversationId === 'string' && frame.userId !== session.userId) applyTyping(frame.conversationId, frame.typing === true)

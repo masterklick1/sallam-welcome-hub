@@ -13,6 +13,25 @@ type GatewayEnv = {
 };
 
 type SocketIdentity = { userId: string; sessionId: string; deviceId?: string };
+type CallMediaType = "audio" | "video";
+type CallStatus = "ringing" | "accepted" | "rejected" | "cancelled" | "ended" | "missed";
+type StoredCall = {
+  callId: string;
+  conversationId: string;
+  callerId: string;
+  calleeId: string;
+  callerDeviceId: string;
+  calleeDeviceId?: string;
+  mediaType: CallMediaType;
+  status: CallStatus;
+  createdAt: number;
+  expiresAt: number;
+};
+type CallAction = "accepted" | "rejected" | "cancelled" | "ended" | "missed";
+const CALL_ACTIVE_KEY = "call:active";
+const CALL_PREFIX = "call:";
+const CALL_RING_TIMEOUT_MS = 40_000;
+
 type ReceiptUpdate = { messageId: string; senderId: string; receipts: Array<{ userId: string; status: string; deliveredAt: string | null; readAt: string | null }> };
 type RealtimeEvent =
   | { event: "message_created" | "message_updated"; conversationId: string; message: Record<string, unknown> }
@@ -29,14 +48,23 @@ type RealtimeEvent =
   | { event: "conversation_updated"; conversationId: string; disappearAfterSeconds?: number | null; encryptionMode?: "PLAINTEXT" | "E2EE" }
   | { event: "e2ee_consent_requested"; conversationId: string; requesterUserId: string }
   | { event: "e2ee_consent_declined"; conversationId: string; userId: string }
-  | { event: "e2ee_envelope"; id: string; envelopeId: string; messageId: string; conversationId: string; senderUserId: string; senderDeviceId: string; senderProtocolDeviceId: number; targetDeviceId: string; protocolVersion: number; ciphertext: string; createdAt: string };
+  | { event: "e2ee_envelope"; id: string; envelopeId: string; messageId: string; conversationId: string; senderUserId: string; senderDeviceId: string; senderProtocolDeviceId: number; targetDeviceId: string; protocolVersion: number; ciphertext: string; createdAt: string }
+  | { event: "call_invite"; callId: string; conversationId: string; callerId: string; calleeId: string; callerDeviceId: string; mediaType: CallMediaType; createdAt: number; expiresAt: number }
+  | { event: "call_accepted" | "call_rejected" | "call_canceled" | "call_ended" | "call_missed" | "call_answered_elsewhere"; callId: string; conversationId: string; userId: string; mediaType: CallMediaType }
+  | { event: "call_offer" | "call_answer"; callId: string; conversationId: string; userId: string; sdp: string }
+  | { event: "call_ice_candidate"; callId: string; conversationId: string; userId: string; candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null };
 
 type ClientCommand =
   | { type: "send_message"; requestId: string; conversationId: string; clientMessageId: string; text: string; replyToId?: string; translateFrom?: string; translateTo?: string; isForwarded?: boolean }
   | { type: "mark_read"; requestId: string; conversationId: string }
   | { type: "typing"; requestId: string; conversationId: string; typing: boolean }
   | { type: "watch_presence"; requestId: string; conversationId: string }
-  | { type: "send_e2ee_envelopes"; requestId: string; conversationId: string; clientEnvelopeId: string; protocolVersion: 1; envelopes: Array<{ recipientDeviceId: string; ciphertext: string }>; isForwarded?: boolean; uploadId?: string; kind?: "TEXT" | "IMAGE" | "VIDEO" | "AUDIO" | "VOICE" | "FILE" };
+  | { type: "send_e2ee_envelopes"; requestId: string; conversationId: string; clientEnvelopeId: string; protocolVersion: 1; envelopes: Array<{ recipientDeviceId: string; ciphertext: string }>; isForwarded?: boolean; uploadId?: string; kind?: "TEXT" | "IMAGE" | "VIDEO" | "AUDIO" | "VOICE" | "FILE" }
+  | { type: "call_start"; requestId: string; conversationId: string; callId: string; mediaType: CallMediaType }
+  | { type: "call_accept" | "call_reject" | "call_cancel" | "call_end"; requestId: string; conversationId: string; callId: string }
+  | { type: "call_offer"; requestId: string; conversationId: string; callId: string; sdp: string }
+  | { type: "call_answer"; requestId: string; conversationId: string; callId: string; sdp: string }
+  | { type: "call_ice_candidate"; requestId: string; conversationId: string; callId: string; candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null };
 
 /** Database client retained for the lifetime of this Durable Object instance. */
 export type GatewayDatabase = {
@@ -49,7 +77,7 @@ export type GatewayDatabaseFactory = (env: GatewayEnv) => Promise<GatewayDatabas
 // A sender/recipient snapshot confirmed by the database for this session and
 // conversation. While it is fresh, messages are relayed before they are stored;
 // the stored write re-validates everything and retracts the message on failure.
-type AccessSnapshot = { sender?: RealtimeSender; recipientIds: string[]; at: number; disappearAfterSeconds?: number | null; e2ee?: E2EECachedAccessSnapshot };
+type AccessSnapshot = { sender?: RealtimeSender; recipientIds: string[]; at: number; disappearAfterSeconds?: number | null; e2ee?: E2EECachedAccessSnapshot; directConversationId?: string };
 // Who may see this account online. Pushed here by the API whenever it changes,
 // so answering "is this person online?" never needs the database.
 type StoredPrivacy = { showOnlineTo: "EVERYONE" | "CONTACTS" | "NOBODY"; blockedIds: string[] };
@@ -58,7 +86,7 @@ const PRIVACY_CONTACTS_KEY = "privacy-contacts";
 const HIDDEN_PRESENCE = { online: false, lastSeenAt: null, hidden: true } as const;
 const ACCESS_TTL_MS = 10 * 60_000;
 const ID_PATTERN = /^[a-zA-Z0-9._:-]{8,128}$/;
-const EVENTS = ["message_created", "message_updated", "receipts_updated", "conversation_read", "message_failed", "typing", "presence", "conversation_updated", "e2ee_consent_requested", "e2ee_consent_declined", "e2ee_envelope"];
+const EVENTS = ["message_created", "message_updated", "receipts_updated", "conversation_read", "message_failed", "typing", "presence", "conversation_updated", "e2ee_consent_requested", "e2ee_consent_declined", "e2ee_envelope", "call_invite", "call_accepted", "call_rejected", "call_canceled", "call_ended", "call_missed", "call_answered_elsewhere", "call_offer", "call_answer", "call_ice_candidate"];
 // A watcher asks again every minute while the chat is open; after this it is forgotten.
 const WATCH_TTL_MS = 150_000;
 const WATCHER_PREFIX = "watcher:";
@@ -167,6 +195,138 @@ export class SallamUserGateway {
       return Response.json({ delivered: this.sendLocal(payload) });
     }
 
+    if (request.method === "POST" && url.pathname === "/call-authorize") {
+      const body = await request.json().catch(() => null) as {
+        sessionId?: unknown; conversationId?: unknown; peerId?: unknown;
+      } | null;
+      if (!body || !isUuid(body.sessionId) || !isUuid(body.conversationId) || !isUuid(body.peerId) ) {
+        return new Response("Invalid call authorization", { status: 400 });
+      }
+      const privacy = await this.state.storage.get<StoredPrivacy>(PRIVACY_KEY);
+      if (privacy?.blockedIds.includes(body.peerId)) return new Response("Peer is blocked", { status: 403 });
+      const key = this.accessKey(body.sessionId, body.conversationId);
+      const previous = await this.readAccess(key);
+      await this.writeAccess(key, {
+        ...(previous?.sender ? { sender: previous.sender } : {}),
+        recipientIds: [body.peerId],
+        at: Date.now(),
+        ...(previous?.disappearAfterSeconds !== undefined ? { disappearAfterSeconds: previous.disappearAfterSeconds } : {}),
+        ...(previous?.e2ee ? { e2ee: previous.e2ee } : {}),
+        directConversationId: body.conversationId,
+      });
+      return Response.json({ authorized: true });
+    }
+
+    if (request.method === "POST" && url.pathname === "/call-invite") {
+      const body = await request.json().catch(() => null) as Partial<StoredCall> | null;
+      if (!body || !isUuid(body.callId) || !isUuid(body.conversationId) || !isUuid(body.callerId) ||
+          !isUuid(body.calleeId) || !isUuid(body.callerDeviceId) || body.calleeId === body.callerId ||
+          (body.mediaType !== "audio" && body.mediaType !== "video") ||
+          typeof body.createdAt !== "number" || typeof body.expiresAt !== "number" ||
+          body.expiresAt <= Date.now() || body.expiresAt - body.createdAt > CALL_RING_TIMEOUT_MS + 1000) {
+        return new Response("Invalid call invite", { status: 400 });
+      }
+      const privacy = await this.state.storage.get<StoredPrivacy>(PRIVACY_KEY);
+      if (privacy?.blockedIds.includes(body.callerId)) return new Response("Caller is blocked", { status: 403 });
+      const active = await this.state.storage.transaction(async (tx) => {
+        const currentId = await tx.get<string>(CALL_ACTIVE_KEY);
+        if (currentId) {
+          const current = await tx.get<StoredCall>(CALL_PREFIX + currentId);
+          if (current && current.status === "accepted") return false;
+          if (current && current.status === "ringing" && current.expiresAt > Date.now()) return false;
+          await tx.delete(CALL_PREFIX + currentId);
+          await tx.delete(CALL_ACTIVE_KEY);
+        }
+        const call: StoredCall = { ...body as StoredCall, status: "ringing" };
+        await tx.put(CALL_PREFIX + call.callId, call);
+        await tx.put(CALL_ACTIVE_KEY, call.callId);
+        return true;
+      });
+      if (!active) return new Response("User is busy", { status: 409 });
+      this.sendLocal({
+        event: "call_invite", callId: body.callId, conversationId: body.conversationId,
+        callerId: body.callerId, calleeId: body.calleeId, callerDeviceId: body.callerDeviceId,
+        mediaType: body.mediaType, createdAt: body.createdAt, expiresAt: body.expiresAt,
+      });
+      return Response.json({ accepted: true });
+    }
+
+    if (request.method === "POST" && url.pathname === "/call-action") {
+      const body = await request.json().catch(() => null) as {
+        callId?: unknown; action?: unknown; actorId?: unknown; calleeDeviceId?: unknown;
+      } | null;
+      if (!body || typeof body.callId !== "string" || !isUuid(body.callId) ||
+          !["accepted", "rejected", "cancelled", "ended", "missed"].includes(String(body.action)) ||
+          typeof body.actorId !== "string" || !isUuid(body.actorId)) {
+        return new Response("Invalid call action", { status: 400 });
+      }
+      const updated = await this.state.storage.transaction(async (tx) => {
+        const call = await tx.get<StoredCall>(CALL_PREFIX + body.callId);
+        if (!call || (body.actorId !== call.callerId && body.actorId !== call.calleeId)) return null;
+        const action = body.action as CallAction;
+        const allowed = action === "accepted" ? call.status === "ringing" && body.actorId === call.calleeId
+          : action === "rejected" ? call.status === "ringing" && body.actorId === call.calleeId
+          : action === "cancelled" ? call.status === "ringing" && body.actorId === call.callerId
+          : action === "missed" ? call.status === "ringing" && body.actorId === call.callerId
+          : call.status === "accepted";
+        if (!allowed) return null;
+        const status: CallStatus = action === "accepted" ? "accepted" : action === "rejected" ? "rejected"
+          : action === "cancelled" ? "cancelled" : action === "missed" ? "missed" : "ended";
+        const next: StoredCall = {
+          ...call, status,
+          ...(typeof body.calleeDeviceId === "string" && isUuid(body.calleeDeviceId) ? { calleeDeviceId: body.calleeDeviceId } : {}),
+        };
+        await tx.put(CALL_PREFIX + body.callId, next);
+        if (status !== "accepted") await tx.delete(CALL_ACTIVE_KEY);
+        return next;
+      });
+      if (!updated) return new Response("Call state conflict", { status: 409 });
+      const event = updated.status === "accepted" ? "call_accepted" : updated.status === "rejected" ? "call_rejected"
+        : updated.status === "cancelled" ? "call_canceled" : updated.status === "missed" ? "call_missed" : "call_ended";
+      this.sendLocal({
+        event, callId: updated.callId, conversationId: updated.conversationId,
+        userId: body.actorId, mediaType: updated.mediaType,
+      } as RealtimeEvent);
+      if (updated.status !== "accepted") {
+        await this.state.storage.delete(CALL_PREFIX + body.callId);
+      }
+      return Response.json({ accepted: true, status: updated.status });
+    }
+
+    if (request.method === "POST" && url.pathname === "/call-signal") {
+      const body = await request.json().catch(() => null) as {
+        callId?: unknown; event?: unknown; conversationId?: unknown; userId?: unknown;
+        sdp?: unknown; candidate?: unknown; sdpMid?: unknown; sdpMLineIndex?: unknown; targetDeviceId?: unknown;
+      } | null;
+      if (!body || typeof body.callId !== "string" || !isUuid(body.callId) ||
+          (body.event !== "call_offer" && body.event !== "call_answer" && body.event !== "call_ice_candidate") ||
+          typeof body.conversationId !== "string" || !isUuid(body.conversationId) ||
+          typeof body.userId !== "string" || !isUuid(body.userId) ||
+          typeof body.targetDeviceId !== "string" || !isUuid(body.targetDeviceId)) {
+        return new Response("Invalid call signal", { status: 400 });
+      }
+      const call = await this.state.storage.get<StoredCall>(CALL_PREFIX + body.callId);
+      if (!call || call.status !== "accepted" || call.conversationId !== body.conversationId ||
+          (body.event === "call_offer" && (typeof body.sdp !== "string" || body.sdp.length > 100_000)) ||
+          (body.event === "call_answer" && (typeof body.sdp !== "string" || body.sdp.length > 100_000)) ||
+          (body.event === "call_ice_candidate" && (typeof body.candidate !== "string" || body.candidate.length > 8_000))) {
+        return new Response("Call signal rejected", { status: 409 });
+      }
+      const targetDeviceId = call.callerId === body.userId ? call.calleeDeviceId : call.callerDeviceId;
+      if (!targetDeviceId || targetDeviceId !== body.targetDeviceId) return new Response("Call device mismatch", { status: 403 });
+      const event = body.event === "call_offer" ? {
+        event: "call_offer" as const, callId: call.callId, conversationId: call.conversationId, userId: body.userId, sdp: body.sdp as string,
+      } : body.event === "call_answer" ? {
+        event: "call_answer" as const, callId: call.callId, conversationId: call.conversationId, userId: body.userId, sdp: body.sdp as string,
+      } : {
+        event: "call_ice_candidate" as const, callId: call.callId, conversationId: call.conversationId, userId: body.userId,
+        candidate: body.candidate as string, sdpMid: typeof body.sdpMid === "string" ? body.sdpMid : null,
+        sdpMLineIndex: typeof body.sdpMLineIndex === "number" ? body.sdpMLineIndex : null,
+      };
+      const delivered = this.sendLocal(event, undefined, targetDeviceId);
+      return Response.json({ delivered });
+    }
+
     if (request.method === "POST" && url.pathname === "/privacy") {
       const body = await request.json().catch(() => null) as { userId?: unknown; showOnlineTo?: unknown; contactIds?: unknown; blockedIds?: unknown } | null;
       const showOnlineTo = body?.showOnlineTo;
@@ -250,7 +410,7 @@ export class SallamUserGateway {
     try { command = JSON.parse(raw) as ClientCommand; }
     catch { this.sendError(socket, "", "INVALID_FRAME", "Realtime frame is invalid."); return; }
     if (!command || typeof command !== "object" ||
-      !["send_message", "mark_read", "typing", "watch_presence", "send_e2ee_envelopes"].includes(command.type) ||
+      !["send_message", "mark_read", "typing", "watch_presence", "send_e2ee_envelopes", "call_start", "call_accept", "call_reject", "call_cancel", "call_end", "call_offer", "call_answer", "call_ice_candidate"].includes(command.type) ||
       typeof command.requestId !== "string" || !ID_PATTERN.test(command.requestId) ||
       !isUuid(command.conversationId)) {
       this.sendError(socket, typeof command?.requestId === "string" ? command.requestId : "", "VALIDATION_FAILED", "Realtime command is invalid."); return;
@@ -259,6 +419,11 @@ export class SallamUserGateway {
     if (!identity?.userId || !identity.sessionId) {
       this.sendError(socket, command.requestId, "UNAUTHORIZED", "Realtime session is missing."); return;
     }
+    if (command.type.startsWith("call_")) {
+      await this.handleCallCommand(socket, identity, command as Extract<ClientCommand, { type: `call_${string}` }>);
+      return;
+    }
+
     if (command.type === "send_message" &&
       (typeof command.clientMessageId !== "string" || !ID_PATTERN.test(command.clientMessageId) ||
         typeof command.text !== "string" || !command.text.trim() || command.text.length > 4000 ||
@@ -287,7 +452,7 @@ export class SallamUserGateway {
       const open = async () => this.getDatabase();
       if (command.type === "send_message") await this.handleSend(socket, identity, command, open, timing);
       else if (command.type === "send_e2ee_envelopes") await this.handleE2EESend(socket, identity, command, timing);
-      else await this.handleRead(socket, identity, command, open, timing);
+      else if (command.type === "mark_read") await this.handleRead(socket, identity, command, open, timing);
     } catch (error) {
       const candidate = error as { status?: number; code?: string; message?: string };
       timing.outcome = candidate.code || "request_failed";
@@ -296,6 +461,229 @@ export class SallamUserGateway {
     } finally {
       timing.totalMs = ms(startedAt);
       console.log("[SALLAM_RT_TIMING]", JSON.stringify(timing));
+    }
+  }
+
+  private async handleCallCommand(
+    socket: WebSocket,
+    identity: SocketIdentity,
+    command: Extract<ClientCommand, { type: `call_${string}` }>,
+  ): Promise<void> {
+    const namespace = this.env.SALLAM_REALTIME;
+    if (!namespace) {
+      this.sendError(socket, command.requestId, "SERVICE_NOT_CONFIGURED", "Call signaling is not configured.");
+      return;
+    }
+    const deviceId = identity.deviceId;
+    if (!deviceId || !isUuid(deviceId)) {
+      this.sendError(socket, command.requestId, "UNAUTHORIZED", "A registered device is required for calls.");
+      return;
+    }
+    const peerGateway = (userId: string) => namespace.get(namespace.idFromName(userId));
+    const callKey = (callId: string) => CALL_PREFIX + callId;
+
+    if (command.type === "call_start") {
+      if (!isUuid(command.callId) || (command.mediaType !== "audio" && command.mediaType !== "video")) {
+        this.sendError(socket, command.requestId, "VALIDATION_FAILED", "Call details are invalid.");
+        return;
+      }
+      const snapshot = await this.readAccess(this.accessKey(identity.sessionId, command.conversationId));
+      const peerId = snapshot?.recipientIds.length === 1 ? snapshot.recipientIds[0] : undefined;
+      const privacy = await this.state.storage.get<StoredPrivacy>(PRIVACY_KEY);
+      if (!snapshot || snapshot.directConversationId !== command.conversationId ||
+          snapshot.recipientIds.length !== 1 || snapshot.recipientIds[0] === identity.userId ||
+          (peerId && privacy?.blockedIds.includes(peerId))) {
+        this.sendError(socket, command.requestId, "ACCESS_NOT_READY", "Open a direct conversation before calling.");
+        return;
+      }
+      const now = Date.now();
+      const call: StoredCall = {
+        callId: command.callId, conversationId: command.conversationId, callerId: identity.userId,
+        calleeId: snapshot.recipientIds[0]!, callerDeviceId: deviceId, mediaType: command.mediaType,
+        status: "ringing", createdAt: now, expiresAt: now + CALL_RING_TIMEOUT_MS,
+      };
+      const reserved = await this.state.storage.transaction(async (tx) => {
+        const activeId = await tx.get<string>(CALL_ACTIVE_KEY);
+        if (activeId) {
+          const active = await tx.get<StoredCall>(callKey(activeId));
+          if (active && active.status === "accepted") return false;
+          if (active && active.status === "ringing" && active.expiresAt > Date.now()) return false;
+          await tx.delete(callKey(activeId));
+          await tx.delete(CALL_ACTIVE_KEY);
+        }
+        await tx.put(callKey(call.callId), call);
+        await tx.put(CALL_ACTIVE_KEY, call.callId);
+        return true;
+      });
+      if (!reserved) {
+        this.sendError(socket, command.requestId, "CALL_BUSY", "You are already in another call.");
+        return;
+      }
+      await this.state.storage.setAlarm(call.expiresAt);
+      const invite = await peerGateway(call.calleeId).fetch("https://sallam-realtime/call-invite", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(call),
+      });
+      if (!invite.ok) {
+        await this.state.storage.delete(callKey(call.callId));
+        await this.state.storage.delete(CALL_ACTIVE_KEY);
+        this.sendError(socket, command.requestId, invite.status === 409 ? "CALL_BUSY" : "CALL_UNAVAILABLE",
+          invite.status === 409 ? "The other person is busy." : "Could not reach the other person.");
+        return;
+      }
+      this.send(socket, { type: "command_ack", requestId: command.requestId, result: { callId: call.callId, status: "ringing", expiresAt: call.expiresAt, calleeId: call.calleeId } });
+      return;
+    }
+
+    if (!isUuid(command.callId)) {
+      this.sendError(socket, command.requestId, "VALIDATION_FAILED", "Call ID is invalid.");
+      return;
+    }
+    const call = await this.state.storage.get<StoredCall>(callKey(command.callId));
+    if (!call || call.conversationId !== command.conversationId) {
+      this.sendError(socket, command.requestId, "CALL_NOT_FOUND", "This call is no longer available.");
+      return;
+    }
+    const isCaller = identity.userId === call.callerId;
+    const isCallee = identity.userId === call.calleeId;
+    if (!isCaller && !isCallee) {
+      this.sendError(socket, command.requestId, "FORBIDDEN", "You are not a participant in this call.");
+      return;
+    }
+
+    if (command.type === "call_accept" || command.type === "call_reject") {
+      if (!isCallee || call.status !== "ringing") {
+        this.sendError(socket, command.requestId, "CALL_STATE_CONFLICT", "This call can no longer be answered.");
+        return;
+      }
+      const action: CallAction = command.type === "call_accept" ? "accepted" : "rejected";
+      const updated = await this.state.storage.transaction(async (tx) => {
+        const current = await tx.get<StoredCall>(callKey(command.callId));
+        if (!current || current.status !== "ringing") return null;
+        const next = { ...current, status: action === "accepted" ? "accepted" as const : "rejected" as const, calleeDeviceId: deviceId };
+        await tx.put(callKey(command.callId), next);
+        if (action === "rejected") await tx.delete(CALL_ACTIVE_KEY);
+        return next;
+      });
+      if (!updated) {
+        this.sendError(socket, command.requestId, "CALL_STATE_CONFLICT", "Another device already answered this call.");
+        return;
+      }
+      if (action === "accepted") {
+        this.sendLocal({ event: "call_answered_elsewhere", callId: call.callId, conversationId: call.conversationId, userId: identity.userId, mediaType: call.mediaType }, socket);
+      } else {
+        this.sendLocal({ event: "call_rejected", callId: call.callId, conversationId: call.conversationId, userId: identity.userId, mediaType: call.mediaType }, socket);
+        await this.state.storage.delete(callKey(call.callId));
+      }
+      const response = await peerGateway(call.callerId).fetch("https://sallam-realtime/call-action", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ callId: call.callId, action, actorId: identity.userId, calleeDeviceId: deviceId }),
+      });
+      if (!response.ok) {
+        this.sendError(socket, command.requestId, "CALL_STATE_CONFLICT", "The other device could not update the call.");
+        return;
+      }
+      this.send(socket, { type: "command_ack", requestId: command.requestId, result: { callId: call.callId, status: action } });
+      return;
+    }
+
+    if (command.type === "call_cancel" || command.type === "call_end") {
+      if ((command.type === "call_cancel" && (!isCaller || call.status !== "ringing")) ||
+          (command.type === "call_end" && call.status !== "accepted")) {
+        this.sendError(socket, command.requestId, "CALL_STATE_CONFLICT", "This call cannot be changed in its current state.");
+        return;
+      }
+      const action: CallAction = command.type === "call_cancel" ? "cancelled" : "ended";
+      const updated = await this.state.storage.transaction(async (tx) => {
+        const current = await tx.get<StoredCall>(callKey(command.callId));
+        if (!current || (action === "cancelled" ? current.status !== "ringing" : current.status !== "accepted")) return null;
+        await tx.delete(callKey(command.callId));
+        await tx.delete(CALL_ACTIVE_KEY);
+        return current;
+      });
+      if (!updated) {
+        this.sendError(socket, command.requestId, "CALL_STATE_CONFLICT", "This call has already finished.");
+        return;
+      }
+      const peerId = isCaller ? call.calleeId : call.callerId;
+      await peerGateway(peerId).fetch("https://sallam-realtime/call-action", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ callId: call.callId, action, actorId: identity.userId }),
+      });
+      this.sendLocal({
+        event: action === "cancelled" ? "call_canceled" : "call_ended",
+        callId: call.callId, conversationId: call.conversationId, userId: identity.userId, mediaType: call.mediaType,
+      });
+      this.send(socket, { type: "command_ack", requestId: command.requestId, result: { callId: call.callId, status: action } });
+      return;
+    }
+
+    if (command.type === "call_offer" || command.type === "call_answer" || command.type === "call_ice_candidate") {
+      if ((command.type === "call_offer" && !isCaller) || (command.type === "call_answer" && !isCallee)) {
+        this.sendError(socket, command.requestId, "FORBIDDEN", "Call signaling direction is invalid.");
+        return;
+      }
+      if (call.status !== "accepted" || (isCaller && call.callerDeviceId !== deviceId) ||
+          (isCallee && call.calleeDeviceId !== deviceId)) {
+        this.sendError(socket, command.requestId, "CALL_STATE_CONFLICT", "This device is not the active call endpoint.");
+        return;
+      }
+      if ((command.type === "call_offer" || command.type === "call_answer") &&
+          (typeof command.sdp !== "string" || !command.sdp.trim() || command.sdp.length > 100_000)) {
+        this.sendError(socket, command.requestId, "VALIDATION_FAILED", "Session description is invalid.");
+        return;
+      }
+      if (command.type === "call_ice_candidate" &&
+          (typeof command.candidate !== "string" || command.candidate.length > 8_000 ||
+           (command.sdpMid !== undefined && command.sdpMid !== null && typeof command.sdpMid !== "string") ||
+           (command.sdpMLineIndex !== undefined && command.sdpMLineIndex !== null && !Number.isInteger(command.sdpMLineIndex)))) {
+        this.sendError(socket, command.requestId, "VALIDATION_FAILED", "ICE candidate is invalid.");
+        return;
+      }
+      const peerId = isCaller ? call.calleeId : call.callerId;
+      const peerDeviceId = isCaller ? call.calleeDeviceId : call.callerDeviceId;
+      let signal: Record<string, unknown>;
+      if (command.type === "call_offer") {
+        signal = { event: "call_offer", sdp: command.sdp };
+      } else if (command.type === "call_answer") {
+        signal = { event: "call_answer", sdp: command.sdp };
+      } else {
+        signal = {
+          event: "call_ice_candidate", candidate: command.candidate,
+          sdpMid: command.sdpMid ?? null, sdpMLineIndex: command.sdpMLineIndex ?? null,
+        };
+      }
+      const response = await peerGateway(peerId).fetch("https://sallam-realtime/call-signal", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          ...signal, callId: call.callId, conversationId: call.conversationId,
+          userId: identity.userId, targetDeviceId: peerDeviceId,
+        }),
+      });
+      if (!response.ok) {
+        this.sendError(socket, command.requestId, "CALL_SIGNAL_FAILED", "Could not deliver call signaling.");
+        return;
+      }
+      this.send(socket, { type: "command_ack", requestId: command.requestId, result: { accepted: true } });
+    }
+  }
+
+  async alarm(): Promise<void> {
+    const activeId = await this.state.storage.get<string>(CALL_ACTIVE_KEY);
+    if (!activeId) return;
+    const call = await this.state.storage.get<StoredCall>(CALL_PREFIX + activeId);
+    if (!call || call.status !== "ringing" || call.expiresAt > Date.now()) return;
+    await this.state.storage.delete(CALL_PREFIX + activeId);
+    await this.state.storage.delete(CALL_ACTIVE_KEY);
+    this.sendLocal({
+      event: "call_missed", callId: call.callId, conversationId: call.conversationId,
+      userId: call.calleeId, mediaType: call.mediaType,
+    });
+    const namespace = this.env.SALLAM_REALTIME;
+    if (namespace) {
+      await namespace.get(namespace.idFromName(call.calleeId)).fetch("https://sallam-realtime/call-action", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ callId: call.callId, action: "missed", actorId: call.callerId }),
+      }).catch(() => undefined);
     }
   }
 

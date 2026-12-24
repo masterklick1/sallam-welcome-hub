@@ -291,6 +291,54 @@ export function addSallamContact(userId: string, alias?: string): Promise<Sallam
   return request('/api/v1/contacts', { userId, alias }, requireAccessToken());
 }
 
+export type SallamIceServer = {
+  urls: string | string[];
+  username?: string;
+  credential?: string;
+};
+
+/** Loads the authenticated ICE configuration; TURN credentials are never stored in the client bundle. */
+export function getSallamIceServers(): Promise<{ iceServers: SallamIceServer[] }> {
+  return get('/api/calls/ice-servers', requireAccessToken());
+}
+
+export type SallamCallHistoryStatus = 'MISSED' | 'REJECTED' | 'CANCELLED' | 'COMPLETED' | 'FAILED'
+export type SallamCallHistoryRecord = {
+  id: string
+  conversationId: string
+  callerId: string
+  calleeId: string
+  mediaType: 'AUDIO' | 'VIDEO'
+  status: SallamCallHistoryStatus
+  startedAt: string
+  answeredAt?: string | null
+  endedAt?: string | null
+  durationSeconds?: number | null
+}
+
+export function authorizeSallamCall(conversationId: string): Promise<{ authorized: true; peerId: string }> {
+  return request('/api/v1/calls/authorize', { conversationId }, requireAccessToken())
+}
+
+export function recordSallamCallHistory(input: {
+  callId: string
+  conversationId: string
+  callerId: string
+  calleeId: string
+  mediaType: 'AUDIO' | 'VIDEO'
+  status: SallamCallHistoryStatus
+  startedAt: number
+  answeredAt?: number | null
+  endedAt?: number | null
+  durationSeconds?: number | null
+}): Promise<SallamCallHistoryRecord> {
+  return request('/api/v1/calls/history', input, requireAccessToken())
+}
+
+export function listSallamCallHistory(conversationId: string): Promise<SallamCallHistoryRecord[]> {
+  return get(`/api/v1/conversations/${encodeURIComponent(conversationId)}/calls`, requireAccessToken())
+}
+
 export function requestSallamRealtimeTicket(): Promise<{ ticket: string; expiresIn: number }> {
   return request('/api/v1/realtime/ticket', {}, requireAccessToken());
 }

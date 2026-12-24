@@ -64,6 +64,19 @@ enum ReceiptStatus {
   READ
 }
 
+enum CallMediaType {
+  AUDIO
+  VIDEO
+}
+
+enum CallStatus {
+  MISSED
+  REJECTED
+  CANCELLED
+  COMPLETED
+  FAILED
+}
+
 model User {
   id                String   @id @default(uuid()) @db.Uuid
   username          String   @unique @db.VarChar(32)
@@ -95,6 +108,8 @@ model User {
   typingStates      TypingState[]
   reactions         MessageReaction[]     @relation("ReactionUser")
   hiddenMessages    MessageHidden[]       @relation("HiddenMessageUser")
+  callsMade         Call[]                @relation("CallCaller")
+  callsReceived     Call[]                @relation("CallCallee")
 
   @@index([createdAt])
 }
@@ -232,6 +247,7 @@ model Conversation {
   messages          Message[]
   typingStates      TypingState[]
   e2eeEnvelopes     E2EEEnvelope[]
+  calls             Call[]
   pinnedMessage     Message?           @relation("PinnedConversationMessage", fields: [pinnedMessageId], references: [id], onDelete: SetNull)
 
   @@index([lastMessageAt])
@@ -253,6 +269,29 @@ model ConversationMember {
 
   @@unique([conversationId, userId])
   @@index([userId, leftAt])
+}
+
+model Call {
+  id              String        @id @default(uuid()) @db.Uuid
+  conversationId  String        @db.Uuid
+  callerId        String        @db.Uuid
+  calleeId        String        @db.Uuid
+  mediaType       CallMediaType
+  status          CallStatus
+  startedAt       DateTime      @default(now())
+  answeredAt      DateTime?
+  endedAt         DateTime?
+  durationSeconds Int?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  conversation    Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  caller          User          @relation("CallCaller", fields: [callerId], references: [id], onDelete: Cascade)
+  callee          User          @relation("CallCallee", fields: [calleeId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, startedAt])
+  @@index([callerId, startedAt])
+  @@index([calleeId, startedAt])
 }
 
 model Message {
