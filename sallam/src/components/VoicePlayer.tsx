@@ -115,7 +115,7 @@ export default function VoicePlayer({ attachmentId, directUrl, isOwn }: { attach
   const idle = isOwn ? 'bg-brand/30' : 'bg-gray-300 dark:bg-gray-600'
 
   return (
-    <div className="mb-1 flex w-[250px] max-w-full items-center gap-2.5" onClick={(event) => event.stopPropagation()}>
+    <div className="sgo-voice-player mb-1 flex w-[250px] max-w-full items-center gap-2.5" onClick={(event) => event.stopPropagation()}>
       <button
         type="button"
         onClick={toggle}
