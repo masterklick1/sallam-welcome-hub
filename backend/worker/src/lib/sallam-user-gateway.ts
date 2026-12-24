@@ -62,7 +62,8 @@ type ClientCommand =
   | { type: "send_e2ee_envelopes"; requestId: string; conversationId: string; clientEnvelopeId: string; protocolVersion: 1; envelopes: Array<{ recipientDeviceId: string; ciphertext: string }>; isForwarded?: boolean; uploadId?: string; kind?: "TEXT" | "IMAGE" | "VIDEO" | "AUDIO" | "VOICE" | "FILE" }
   | { type: "call_start"; requestId: string; conversationId: string; callId: string; mediaType: CallMediaType }
   | { type: "call_accept" | "call_reject" | "call_cancel" | "call_end"; requestId: string; conversationId: string; callId: string }
-  | { type: "call_offer" | "call_answer"; requestId: string; conversationId: string; callId: string; sdp: string }
+  | { type: "call_offer"; requestId: string; conversationId: string; callId: string; sdp: string }
+  | { type: "call_answer"; requestId: string; conversationId: string; callId: string; sdp: string }
   | { type: "call_ice_candidate"; requestId: string; conversationId: string; callId: string; candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null };
 
 /** Database client retained for the lifetime of this Durable Object instance. */
