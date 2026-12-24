@@ -299,7 +299,7 @@ export type SallamIceServer = {
 
 /** Loads the authenticated ICE configuration; TURN credentials are never stored in the client bundle. */
 export function getSallamIceServers(): Promise<{ iceServers: SallamIceServer[] }> {
-  return get('/api/v1/calls/ice-servers', requireAccessToken());
+  return get('/api/calls/ice-servers', requireAccessToken());
 }
 
 export function requestSallamRealtimeTicket(): Promise<{ ticket: string; expiresIn: number }> {
