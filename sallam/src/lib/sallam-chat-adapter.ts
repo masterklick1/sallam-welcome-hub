@@ -112,7 +112,7 @@ export function mapSallamMessageToMessage(message: SallamMessage, currentUserId:
         ? t('msg.encrypted')
         : message.kind === 'SYSTEM'
           ? formatCallSystemText(message.text)
-          : (message.text?.trim() || (message.attachments?.length ? '' : (message.kind === 'TEXT' ? '' : messageKindLabel(message.kind))),
+          : (message.text?.trim() || (message.attachments?.length ? '' : message.kind === 'TEXT' ? '' : messageKindLabel(message.kind))),
     isEncrypted: message.encryptionVersion != null,
     isForwarded: message.isForwarded === true,
     edited: !!message.editedAt,
