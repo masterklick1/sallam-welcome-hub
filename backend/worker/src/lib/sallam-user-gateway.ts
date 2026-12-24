@@ -31,7 +31,6 @@ type CallAction = "accepted" | "rejected" | "cancelled" | "ended" | "missed";
 const CALL_ACTIVE_KEY = "call:active";
 const CALL_PREFIX = "call:";
 const CALL_RING_TIMEOUT_MS = 40_000;
-const CALL_RECORD_TTL_MS = 24 * 60 * 60_000;
 
 type ReceiptUpdate = { messageId: string; senderId: string; receipts: Array<{ userId: string; status: string; deliveredAt: string | null; readAt: string | null }> };
 type RealtimeEvent =
@@ -204,6 +203,8 @@ export class SallamUserGateway {
           body.expiresAt <= Date.now() || body.expiresAt - body.createdAt > CALL_RING_TIMEOUT_MS + 1000) {
         return new Response("Invalid call invite", { status: 400 });
       }
+      const privacy = await this.state.storage.get<StoredPrivacy>(PRIVACY_KEY);
+      if (privacy?.blockedIds.includes(body.callerId)) return new Response("Caller is blocked", { status: 403 });
       const active = await this.state.storage.transaction(async (tx) => {
         const currentId = await tx.get<string>(CALL_ACTIVE_KEY);
         if (currentId) {
@@ -462,7 +463,10 @@ export class SallamUserGateway {
         return;
       }
       const snapshot = await this.readAccess(this.accessKey(identity.sessionId, command.conversationId));
-      if (!snapshot || snapshot.recipientIds.length !== 1 || snapshot.recipientIds[0] === identity.userId) {
+      const peerId = snapshot?.recipientIds.length === 1 ? snapshot.recipientIds[0] : undefined;
+      const privacy = await this.state.storage.get<StoredPrivacy>(PRIVACY_KEY);
+      if (!snapshot || snapshot.recipientIds.length !== 1 || snapshot.recipientIds[0] === identity.userId ||
+          (peerId && privacy?.blockedIds.includes(peerId))) {
         this.sendError(socket, command.requestId, "ACCESS_NOT_READY", "Open a direct conversation before calling.");
         return;
       }
