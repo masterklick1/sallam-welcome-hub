@@ -401,7 +401,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
       </header>
 
       {isSallamChat && chat?.pinnedMessageId && (
-        <div className="mx-2 my-1 flex items-center justify-between gap-3 rounded-xl border border-white/20 bg-white/70 px-3 py-1.5 shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-black/50">
+        <div className="sgo-pinned-message mx-2 my-1 flex items-center justify-between gap-3 rounded-xl border border-white/20 bg-white/70 px-3 py-1.5 shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-black/50">
           <button type="button" onClick={() => scrollToPinnedMessage(chat.pinnedMessageId!)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
             <span className="text-sm text-brand">📌</span>
             <span className="min-w-0 flex-1"><span className="block text-[11px] font-semibold text-brand">Закреплённое сообщение</span><span className="block truncate text-[12px] text-gray-700 dark:text-gray-200">{pinnedMessage?.text || (pinnedMessage?.attachments?.[0]?.mimeType.startsWith('audio/') ? '🎤 Голосовое сообщение' : pinnedMessage?.attachments?.[0]?.fileName || 'Сообщение')}</span></span>
@@ -646,7 +646,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
             <div key={msg.id} className="space-y-1">
               {showDateSeparator && (
                 <div className="flex items-center justify-center py-2">
-                  <span className="px-3 py-1 rounded-full bg-white/60 dark:bg-surface-variant-dark/60 text-[12px] text-gray-500 dark:text-gray-400 font-medium backdrop-blur-sm">
+                  <span className="sgo-chat-date-chip px-3 py-1 rounded-full bg-white/60 dark:bg-surface-variant-dark/60 text-[12px] text-gray-500 dark:text-gray-400 font-medium backdrop-blur-sm">
                     {formatDayLabel(msg.ts)}
                   </span>
                 </div>
