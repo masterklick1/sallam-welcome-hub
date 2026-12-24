@@ -3,14 +3,25 @@ import { Camera, CameraOff, Mic, MicOff, Phone, PhoneOff, PictureInPicture2, X }
 import { sallamCallManager, type SallamCallViewState } from '@/lib/sallam-call-manager'
 import { useT } from '@/lib/i18n'
 
-function formatCallDuration(connectedAt?: number): string {\n  const seconds = connectedAt ? Math.max(0, Math.floor((Date.now() - connectedAt) / 1000)) : 0\n  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`\n}\n\nexport default function CallOverlay() {
+function formatCallDuration(connectedAt?: number): string {
+  const seconds = connectedAt ? Math.max(0, Math.floor((Date.now() - connectedAt) / 1000)) : 0
+  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
+}
+
+export default function CallOverlay() {
   const t = useT()
   const [call, setCall] = useState<SallamCallViewState>(() => sallamCallManager.getState())
   const localVideo = useRef<HTMLVideoElement>(null)
   const remoteVideo = useRef<HTMLVideoElement>(null)
   const remoteAudio = useRef<HTMLAudioElement>(null)
 
-  useEffect(() => sallamCallManager.subscribe(setCall), [])\n  const [, setClock] = useState(0)\n  useEffect(() => {\n    if (call.status !== 'active') return\n    const timer = window.setInterval(() => setClock((value) => value + 1), 1000)\n    return () => window.clearInterval(timer)\n  }, [call.status, call.connectedAt])
+  useEffect(() => sallamCallManager.subscribe(setCall), [])
+  const [, setClock] = useState(0)
+  useEffect(() => {
+    if (call.status !== 'active') return
+    const timer = window.setInterval(() => setClock((value) => value + 1), 1000)
+    return () => window.clearInterval(timer)
+  }, [call.status, call.connectedAt])
   useEffect(() => {
     if (localVideo.current) localVideo.current.srcObject = call.localStream || null
     if (remoteVideo.current) remoteVideo.current.srcObject = call.remoteStream || null
