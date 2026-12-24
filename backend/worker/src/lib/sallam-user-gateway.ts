@@ -77,7 +77,7 @@ export type GatewayDatabaseFactory = (env: GatewayEnv) => Promise<GatewayDatabas
 // A sender/recipient snapshot confirmed by the database for this session and
 // conversation. While it is fresh, messages are relayed before they are stored;
 // the stored write re-validates everything and retracts the message on failure.
-type AccessSnapshot = { sender?: RealtimeSender; recipientIds: string[]; at: number; disappearAfterSeconds?: number | null; e2ee?: E2EECachedAccessSnapshot };
+type AccessSnapshot = { sender?: RealtimeSender; recipientIds: string[]; at: number; disappearAfterSeconds?: number | null; e2ee?: E2EECachedAccessSnapshot; directConversationId?: string };
 // Who may see this account online. Pushed here by the API whenever it changes,
 // so answering "is this person online?" never needs the database.
 type StoredPrivacy = { showOnlineTo: "EVERYONE" | "CONTACTS" | "NOBODY"; blockedIds: string[] };
@@ -193,6 +193,29 @@ export class SallamUserGateway {
         }
       }
       return Response.json({ delivered: this.sendLocal(payload) });
+    }
+
+    if (request.method === "POST" && url.pathname === "/call-authorize") {
+      const body = await request.json().catch(() => null) as {
+        sessionId?: unknown; conversationId?: unknown; peerId?: unknown;
+      } | null;
+      if (!body || !isUuid(body.sessionId) || !isUuid(body.conversationId) || !isUuid(body.peerId) ||
+          body.peerId === this.userId) {
+        return new Response("Invalid call authorization", { status: 400 });
+      }
+      const privacy = await this.state.storage.get<StoredPrivacy>(PRIVACY_KEY);
+      if (privacy?.blockedIds.includes(body.peerId)) return new Response("Peer is blocked", { status: 403 });
+      const key = this.accessKey(body.sessionId, body.conversationId);
+      const previous = await this.readAccess(key);
+      await this.writeAccess(key, {
+        ...(previous?.sender ? { sender: previous.sender } : {}),
+        recipientIds: [body.peerId],
+        at: Date.now(),
+        ...(previous?.disappearAfterSeconds !== undefined ? { disappearAfterSeconds: previous.disappearAfterSeconds } : {}),
+        ...(previous?.e2ee ? { e2ee: previous.e2ee } : {}),
+        directConversationId: body.conversationId,
+      });
+      return Response.json({ authorized: true });
     }
 
     if (request.method === "POST" && url.pathname === "/call-invite") {
@@ -468,7 +491,8 @@ export class SallamUserGateway {
       const snapshot = await this.readAccess(this.accessKey(identity.sessionId, command.conversationId));
       const peerId = snapshot?.recipientIds.length === 1 ? snapshot.recipientIds[0] : undefined;
       const privacy = await this.state.storage.get<StoredPrivacy>(PRIVACY_KEY);
-      if (!snapshot || snapshot.recipientIds.length !== 1 || snapshot.recipientIds[0] === identity.userId ||
+      if (!snapshot || snapshot.directConversationId !== command.conversationId ||
+          snapshot.recipientIds.length !== 1 || snapshot.recipientIds[0] === identity.userId ||
           (peerId && privacy?.blockedIds.includes(peerId))) {
         this.sendError(socket, command.requestId, "ACCESS_NOT_READY", "Open a direct conversation before calling.");
         return;
