@@ -7,10 +7,9 @@ import {
   sendSallamCallIceCandidateRealtime,
   sendSallamCallOfferRealtime,
   startSallamCallRealtime,
-  markSallamConversationReadRealtime,
   type SallamCallMediaType,
 } from '@/lib/sallam-realtime'
-import { getSallamIceServers, readSallamSession, recordSallamCallHistory, type SallamCallHistoryStatus } from '@/lib/sallam-api'
+import { authorizeSallamCall, getSallamIceServers, readSallamSession, recordSallamCallHistory, type SallamCallHistoryStatus } from '@/lib/sallam-api'
 import { useChatStore } from '@/store/chatStore'
 import { t } from '@/lib/i18n'
 
@@ -111,8 +110,8 @@ class SallamCallManager {
     this.setState({ status: 'outgoing', callId, conversationId, mediaType, peerName: peerName || this.peerName(conversationId), muted: false, cameraEnabled: mediaType === 'video', callerId: readSallamSession()?.userId, startedAt: Date.now() })
     try {
       await this.preparePeer(mediaType)
-      // Prime the durable in-memory AccessSnapshot before call_start. SDP/ICE then stays DB-free.
-      await markSallamConversationReadRealtime(conversationId)
+      // Validate the one-to-one conversation once and prime the durable AccessSnapshot.
+      await authorizeSallamCall(conversationId)
       const started = await startSallamCallRealtime({ conversationId, callId, mediaType })
       this.setState({ ...this.state, calleeId: started.calleeId })
     } catch (error) {
