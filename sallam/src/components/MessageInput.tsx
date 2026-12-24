@@ -4,7 +4,7 @@ import { useChatStore } from '@/store/chatStore'
 import { draftyToMarkdown } from '@/lib/tinode-client'
 import { publishSallamTyping } from '@/lib/sallam-realtime'
 import { formatVoiceTime } from './VoicePlayer'
-import { Send, Smile, Mic, ImagePlus, X, Bold, Italic, Strikethrough, Code, Link, Trash2, Lock } from 'lucide-react'
+import { Send, Smile, Mic, ImagePlus, X, Bold, Italic, Strikethrough, Code, Link, Trash2 } from 'lucide-react'
 import EmojiStickerPicker from './EmojiStickerPicker'
 
 // в”Ђв”Ђв”Ђ Serialise contentEditable в†’ markdown в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
@@ -177,7 +177,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
   }
 
   const startRecording = async () => {
-    if (isE2EEChat || recorderRef.current) return
+    if (recorderRef.current) return
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       window.alert(t('voice.unsupported'))
       return
@@ -717,11 +717,11 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
           <Smile size={22} />
         </button>}
 
-        {!isE2EEChat && <button type="button" onClick={handlePickImage}
+        <button type="button" onClick={handlePickImage}
           className="w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 text-gray-500 dark:text-gray-300 hover:bg-white dark:hover:bg-surface-dark transition-all duration-200 tap-target shadow-sm"
           title={sallamMode ? t('input.attach') : t('input.pickImage')}>
           <ImagePlus size={22} />
-        </button>}
+        </button>
 
         {/* Rich text editor */}
         <div className={`relative flex-1 rounded-[24px] px-4 py-2.5 min-h-[46px] flex items-start ${sallamMode ? "bg-slate-100 dark:bg-[#1d2a38] border border-slate-200 dark:border-slate-600/70 shadow-inner" : "bg-white/80 dark:bg-surface-variant-dark/80"}`}>
@@ -780,10 +780,6 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
             className="w-10 h-10 rounded-full bg-brand hover:bg-brand-dark text-white flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 tap-target shadow-lg shadow-brand/25">
             <Send size={18} />
           </button>
-        ) : isE2EEChat ? (
-          <span className="flex h-10 w-10 items-center justify-center text-emerald-500" title={t('chat.e2ee.enabled')}>
-            <Lock size={20} />
-          </span>
         ) : (
           <button type="button"
             aria-label={t('voice.record')}

@@ -3,6 +3,7 @@ import {
   createSignalProtocolClient,
   keys,
 } from "@open-e2ee/signal-protocol-sdk";
+export type { SallamE2EEMediaPayload } from "./media-crypto";
 import { inMemoryStore } from "@open-e2ee/signal-protocol-sdk/local/store/memory";
 import { indexedDbStore } from "@open-e2ee/signal-protocol-sdk/local/store/web";
 import { webSqliteStore } from "@open-e2ee/signal-protocol-sdk/local/store/web-sqlite";
@@ -61,6 +62,7 @@ export interface SallamE2EERelayApi {
     clientEnvelopeId: string,
     envelopes: Array<{ recipientDeviceId: string; ciphertext: string }>,
     isForwarded?: boolean,
+    options?: { kind?: "TEXT" | "IMAGE" | "VIDEO" | "AUDIO" | "VOICE" | "FILE"; uploadId?: string },
   ): Promise<{ messageId: string; accepted: number; envelopeIds: string[] }>;
   listPendingEnvelopes(): Promise<RelayEnvelope[]>;
   listConversationEnvelopes(conversationId: string): Promise<RelayEnvelope[]>;
@@ -330,6 +332,10 @@ export class SallamE2EEClient {
     }
   }
 
+  forgetDecryptedMessage(messageId: string): void {
+    this.decryptedMessages.delete(messageId);
+  }
+
   invalidateConversationDevices(conversationId: string): void {
     const addresses = this.conversationSessionAddresses.get(conversationId);
     if (addresses) {
@@ -433,8 +439,9 @@ export class SallamE2EEClient {
     conversationId: string,
     prepared: { clientEnvelopeId: string; envelopes: Array<{ recipientDeviceId: string; ciphertext: string }> },
     isForwarded = false,
+    options: { kind?: "TEXT" | "IMAGE" | "VIDEO" | "AUDIO" | "VOICE" | "FILE"; uploadId?: string } = {},
   ): Promise<{ messageId: string; accepted: number; envelopeIds: string[] }> {
-    return this.api.sendEnvelopes(conversationId, prepared.clientEnvelopeId, prepared.envelopes, isForwarded);
+    return this.api.sendEnvelopes(conversationId, prepared.clientEnvelopeId, prepared.envelopes, isForwarded, options);
   }
 
   async decryptEnvelope(envelope: RelayEnvelope): Promise<string> {

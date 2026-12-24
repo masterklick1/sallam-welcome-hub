@@ -56,7 +56,7 @@ function corsHeaders(request: Request, env: Env): Headers {
   );
   const headers = new Headers({
     "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-    "access-control-allow-headers": "authorization, content-type, idempotency-key, x-request-id, x-file-name",
+    "access-control-allow-headers": "authorization, content-type, idempotency-key, x-request-id, x-file-name, x-sallam-e2ee-media",
     "access-control-max-age": "86400",
     vary: "Origin",
   });
@@ -655,6 +655,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
     const session = fastEnvelopeSend
       ? { ...(await auth.authenticateToken(request.headers.get("authorization"))), deviceId: "" }
       : await auth.authenticate(request.headers.get("authorization"));
+    const media = env.SALLAM_MEDIA ? new MediaService(prisma, env.SALLAM_MEDIA, session.userId) : undefined;
     const service = new E2EERelayService(prisma);
 
     if (path === "/api/v1/e2ee/devices/slot" && request.method === "POST") {
@@ -770,7 +771,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
               .finally(() => prisma.$disconnect()));
           },
         } : {}),
-      });
+      }, undefined, media);
       if (!ctx && result.inserted > 0) {
         await publishE2EEMessageCreated(env, session.userId, envelopesMatch[1]!, result.messageId);
       }

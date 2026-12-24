@@ -1,7 +1,7 @@
 ﻿import { format } from 'date-fns'
 import { useT } from '@/lib/i18n'
 import clsx from 'clsx'
-import { Check, CheckCheck, Copy, Download, FileText, Reply, LoaderCircle, Image as ImageIcon, RefreshCw, Users, ArrowRight, Link2 } from 'lucide-react'
+import { Check, CheckCheck, Copy, Download, FileText, Reply, LoaderCircle, Image as ImageIcon, RefreshCw, Users, ArrowRight, Link2, Lock } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Message, Reaction, ReactionType } from '@/types'
 import { useChatStore } from '@/store/chatStore'
@@ -527,11 +527,27 @@ export default function MessageBubble({
         )}
 
         {/* SALLAM private attachments */}
+        {message.isEncrypted && !!message.attachments?.length && (
+          <div className="mb-1 flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+            <Lock size={11} /> Сквозное шифрование
+          </div>
+        )}
         {message.attachments?.map((attachment) => {
           // Older or partially synced messages may not include a MIME type.
           // Treat an absent/invalid value as a generic file instead of crashing the whole chat.
           const mimeType = typeof attachment.mimeType === 'string' ? attachment.mimeType : ''
           const imageUrl = attachment.localUrl || attachmentUrls[attachment.id]
+          // Never expose the raw R2 ciphertext as a downloadable "file" while an E2EE
+          // attachment is waiting for its authenticated Signal payload to be decrypted.
+          if (message.isEncrypted && !attachment.localUrl) {
+            return (
+              <div key={attachment.id} className="mb-2 flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-3 py-3 text-xs text-emerald-700 dark:text-emerald-300">
+                <Lock size={15} />
+                <LoaderCircle size={14} className="animate-spin" />
+                Расшифровка защищённого вложения…
+              </div>
+            )
+          }
           if (mimeType.startsWith('audio/')) {
             return <VoicePlayer key={attachment.id} attachmentId={attachment.id.startsWith('local:') ? undefined : attachment.id} directUrl={attachment.localUrl} isOwn={isOwn} />
           }
