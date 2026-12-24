@@ -134,6 +134,28 @@ export class MediaService {
     } });
   }
 
+  async downloadPeerUserAvatar(targetUserId: string): Promise<Response> {
+    if (!/^[0-9a-f-]{36}$/i.test(targetUserId) || targetUserId === this.userId) {
+      throw new ApiError(404, "NOT_FOUND", "Profile avatar not found.");
+    }
+    const target = await this.db.user.findFirst({
+      where: {
+        id: targetUserId, isActive: true,
+        memberships: { some: { leftAt: null, conversation: { members: { some: { userId: this.userId, leftAt: null } } } } },
+        blocksMade: { none: { targetUserId: this.userId } },
+        blocksReceived: { none: { actorId: this.userId } },
+      },
+      select: { avatarKey: true },
+    });
+    if (!target?.avatarKey || !target.avatarKey.startsWith(`profile-avatars/${targetUserId}/`)) throw new ApiError(404, "NOT_FOUND", "Profile avatar not found.");
+    const object = await this.bucket.get(target.avatarKey);
+    if (!object || object.customMetadata?.ownerId !== targetUserId) throw new ApiError(404, "NOT_FOUND", "Profile avatar not found.");
+    return new Response(object.body, { status: 200, headers: {
+      "content-type": object.httpMetadata?.contentType || "application/octet-stream",
+      "content-length": String(object.size), "cache-control": "private, no-store", "x-content-type-options": "nosniff",
+    } });
+  }
+
   async uploadGroupAvatar(conversationId: string, request: Request) {
     const member = await this.db.conversationMember.findFirst({
       where: { conversationId, userId: this.userId, leftAt: null, role: { in: ["OWNER", "ADMIN"] } },
