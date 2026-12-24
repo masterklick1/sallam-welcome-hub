@@ -243,6 +243,9 @@ export class SallamUserGateway {
         return true;
       });
       if (!active) return new Response("User is busy", { status: 409 });
+      // Both account Durable Objects keep their own reservation. Arm a local
+      // timeout on the callee as a fallback if the caller's terminal event is lost.
+      await this.state.storage.setAlarm(body.expiresAt);
       this.sendLocal({
         event: "call_invite", callId: body.callId, conversationId: body.conversationId,
         callerId: body.callerId, calleeId: body.calleeId, callerDeviceId: body.callerDeviceId,
@@ -690,7 +693,12 @@ export class SallamUserGateway {
     });
     const namespace = this.env.SALLAM_REALTIME;
     if (namespace) {
-      await namespace.get(namespace.idFromName(call.calleeId)).fetch("https://sallam-realtime/call-action", {
+      // This alarm can run on either participant's Durable Object. Notify the
+      // opposite account; never self-fetch the current Durable Object.
+      const ownId = this.state.id?.toString();
+      const callerObjectId = namespace.idFromName(call.callerId).toString();
+      const peerId = ownId && ownId === callerObjectId ? call.calleeId : call.callerId;
+      await namespace.get(namespace.idFromName(peerId)).fetch("https://sallam-realtime/call-action", {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ callId: call.callId, action: "missed", actorId: call.callerId }),
       }).catch(() => undefined);

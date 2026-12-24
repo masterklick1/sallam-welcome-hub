@@ -229,4 +229,45 @@ describe("SALLAM call signaling Durable Object", () => {
     expect(values.get("call:active")).toBe(newCallId);
   });
 
+  it("arms a 40-second fallback alarm on the callee gateway and releases its reservation if caller timeout delivery is lost", async () => {
+    const expiresAt = Date.now() - 1;
+    const call = {
+      callId, conversationId, callerId: userA, calleeId: userB, callerDeviceId: deviceA,
+      mediaType: "audio", status: "ringing", createdAt: Date.now() - 50_000, expiresAt,
+    };
+    const { storage, values } = memoryStorage({ "call:active": callId, ["call:" + callId]: call });
+    const peerFetch = vi.fn(async (_input: RequestInfo | URL) => Response.json({ accepted: true }));
+    const namespace = {
+      idFromName: (name: string) => ({ toString: () => name }),
+      get: () => ({ fetch: peerFetch }),
+    } as unknown as DurableObjectNamespace;
+    const state = {
+      id: { toString: () => userB }, storage, getWebSockets: () => [],
+    } as unknown as DurableObjectState;
+    const gateway = new SallamUserGateway(state, { SALLAM_REALTIME: namespace });
+
+    await gateway.alarm();
+
+    expect(values.has("call:active")).toBe(false);
+    expect(values.has("call:" + callId)).toBe(false);
+    expect(peerFetch).toHaveBeenCalledOnce();
+    expect(String(peerFetch.mock.calls[0]![0])).toContain("/call-action");
+  });
+
+  it("schedules the callee-side fallback alarm when an incoming invite is reserved", async () => {
+    const { storage } = memoryStorage();
+    const state = { id: { toString: () => userB }, storage, getWebSockets: () => [] } as unknown as DurableObjectState;
+    const gateway = new SallamUserGateway(state);
+    const response = await gateway.fetch(new Request("https://sallam-realtime/call-invite", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        callId, conversationId, callerId: userA, calleeId: userB, callerDeviceId: deviceA,
+        mediaType: "audio", createdAt: Date.now(), expiresAt: Date.now() + 40_000,
+      }),
+    }));
+
+    expect(response.status).toBe(200);
+    expect(storage.setAlarm).toHaveBeenCalledWith(expect.any(Number));
+  });
+
 });
