@@ -1343,3 +1343,65 @@
 @media (prefers-reduced-motion: reduce) {
   .sgo-call-info { scroll-behavior: auto; }
 }
+
+
+/* SALLAM GO — compact landscape call layout and locale-independent control sizing */
+@media (max-width: 420px) {
+  .sgo-call-controls .sgo-call-button--accept,
+  .sgo-call-controls .sgo-call-button--danger {
+    width: 52px;
+    height: 52px;
+  }
+}
+.sgo-call-controls button:focus-visible {
+  outline: 2px solid rgba(125,211,252,.95);
+  outline-offset: 4px;
+  box-shadow: 0 0 0 6px rgba(56,189,248,.16), 0 8px 24px rgba(0,0,0,.18);
+}
+:root:not(.dark) .sgo-call-controls button:focus-visible {
+  outline-color: #477bd0;
+  box-shadow: 0 0 0 6px rgba(71,123,208,.14), 0 8px 22px rgba(65,91,139,.12);
+}
+@media (orientation: landscape) and (max-height: 480px) {
+  .sgo-call-overlay {
+    padding: max(6px, env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px)) max(6px, env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px)) !important;
+  }
+  .sgo-call-panel {
+    height: 100%;
+    max-height: 100%;
+    max-width: min(760px, 100%);
+    border-radius: 22px !important;
+  }
+  .sgo-call-panel > .relative.z-10.flex.flex-1 {
+    min-height: 0;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+  .sgo-call-info {
+    max-width: min(72%, 420px);
+    padding: 6px 14px;
+    border-radius: 14px;
+  }
+  .sgo-call-info h2 {
+    font-size: clamp(1rem, 3.2vh, 1.35rem) !important;
+    line-height: 1.2;
+  }
+  .sgo-call-info p { margin-top: 4px !important; font-size: 12px; }
+  .sgo-call-controls {
+    gap: 8px;
+    padding: 7px 12px max(8px, env(safe-area-inset-bottom, 0px));
+  }
+  .sgo-call-controls button { width: 44px; height: 44px; }
+  .sgo-call-controls .sgo-call-button--accept,
+  .sgo-call-controls .sgo-call-button--danger { width: 48px; height: 48px; }
+  .sgo-call-local-video {
+    width: 68px;
+    height: 88px;
+    max-height: 30%;
+    right: max(10px, env(safe-area-inset-right, 0px));
+    top: max(8px, env(safe-area-inset-top, 0px));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sgo-call-controls button:focus-visible { scroll-behavior: auto; }
+}
