@@ -175,8 +175,15 @@ class SallamCallManager {
 
   private async preparePeer(mediaType: SallamCallMediaType): Promise<void> {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error(t('call.error.media'))
-    const { iceServers } = await getSallamIceServers()
+    // Request media directly from the user's click/answer gesture before network work.
     const localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: mediaType === 'video' })
+    let iceServers
+    try {
+      ({ iceServers } = await getSallamIceServers())
+    } catch (error) {
+      localStream.getTracks().forEach((track) => track.stop())
+      throw error
+    }
     const peer = new RTCPeerConnection({ iceServers })
     this.peer = peer
     this.pendingCandidates = []
