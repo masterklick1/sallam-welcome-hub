@@ -5,7 +5,149 @@ import { LinkedDeviceService } from "./linked-device-service";
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const DEVICE = "00000000-0000-4000-8000-0000000000a2";
 const SESSION = "00000000-0000-4000-8000-0000000000a3";
+const CHALLENGE = "00000000-0000-4000-8000-0000000000a4";
 const NOW = new Date("2026-12-22T12:00:00.000Z");
+const SECRET = "x".repeat(32);
+
+function makeService(db: Record<string, unknown>) {
+  return new LinkedDeviceService(db as unknown as PrismaClient, SECRET, () => NOW);
+}
+
+describe("LinkedDeviceService device pairing", () => {
+  it("creates a short-lived QR challenge and stores only its secret hash", async () => {
+    const create = vi.fn().mockResolvedValue({});
+    const service = makeService({ deviceLinkChallenge: { create } });
+
+    const result = await service.createChallenge({ deviceName: "  My laptop  " });
+    const payload = JSON.parse(result.qrPayload);
+
+    expect(result.deviceName).toBe("My laptop");
+    expect(result.expiresAt).toBe(new Date(NOW.getTime() + 120_000).toISOString());
+    expect(payload).toMatchObject({
+      v: 1,
+      type: "sallam-device-link",
+      challengeId: result.challengeId,
+      secret: result.secret,
+      deviceName: "My laptop",
+    });
+    expect(create).toHaveBeenCalledOnce();
+    expect(create.mock.calls[0][0].data).toMatchObject({
+      id: result.challengeId,
+      expiresAt: new Date(NOW.getTime() + 120_000),
+    });
+    expect(create.mock.calls[0][0].data.secretHash).not.toBe(result.secret);
+    expect(create.mock.calls[0][0].data.secretHash).toHaveLength(64);
+  });
+
+  it("approves a valid, unused challenge for the authenticated account", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const service = makeService({ deviceLinkChallenge: { updateMany } });
+
+    await expect(service.approveChallenge(USER, {
+      challengeId: CHALLENGE,
+      secret: "pairing-secret",
+    })).resolves.toEqual({ approved: true });
+
+    expect(updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        id: CHALLENGE,
+        expiresAt: { gt: NOW },
+        approvedAt: null,
+        consumedAt: null,
+      }),
+      data: { approvedByUserId: USER, approvedAt: NOW },
+    }));
+  });
+
+  it("rejects expired or already-used challenges during approval", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 0 });
+    const service = makeService({ deviceLinkChallenge: { updateMany } });
+
+    await expect(service.approveChallenge(USER, {
+      challengeId: CHALLENGE,
+      secret: "pairing-secret",
+    })).rejects.toMatchObject({ code: "PAIRING_EXPIRED" });
+  });
+
+  it("does not create a device or session before the challenge is approved", async () => {
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const upsert = vi.fn();
+    const sessionCreate = vi.fn();
+    const service = makeService({
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        deviceLinkChallenge: { findFirst },
+        device: { upsert },
+        session: { create: sessionCreate },
+      })),
+    });
+
+    await expect(service.claimApprovedDevice({
+      challengeId: CHALLENGE,
+      secret: "pairing-secret",
+      installationId: "installation-123",
+    })).resolves.toEqual({ status: "pending" });
+
+    expect(upsert).not.toHaveBeenCalled();
+    expect(sessionCreate).not.toHaveBeenCalled();
+  });
+
+  it("consumes an approved challenge once and issues a separate web session", async () => {
+    const challengeFind = vi.fn().mockResolvedValue({ id: CHALLENGE, approvedByUserId: USER });
+    const challengeConsume = vi.fn().mockResolvedValue({ count: 1 });
+    const deviceUpsert = vi.fn().mockResolvedValue({ id: DEVICE, userId: USER });
+    const sessionCreate = vi.fn().mockResolvedValue({ id: SESSION });
+    const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+      deviceLinkChallenge: { findFirst: challengeFind, updateMany: challengeConsume },
+      device: { upsert: deviceUpsert },
+      session: { create: sessionCreate },
+    }));
+    const service = makeService({ $transaction: transaction });
+
+    const result = await service.claimApprovedDevice({
+      challengeId: CHALLENGE,
+      secret: "pairing-secret",
+      installationId: "installation-123",
+      deviceName: "Browser",
+    });
+
+    expect(result).toMatchObject({
+      status: "approved",
+      userId: USER,
+      tokenType: "Bearer",
+      expiresIn: 900,
+    });
+    if (result.status !== "approved") throw new Error("Expected an approved pairing result");
+    expect(result.accessToken).toBeTruthy();
+    expect(result.refreshToken).toBeTruthy();
+    expect(challengeConsume).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: CHALLENGE, consumedAt: null, expiresAt: { gt: NOW } }),
+      data: { consumedAt: NOW },
+    }));
+    expect(deviceUpsert).toHaveBeenCalledOnce();
+    expect(sessionCreate).toHaveBeenCalledOnce();
+  });
+
+  it("does not issue a second session when another claim consumes the challenge first", async () => {
+    const sessionCreate = vi.fn();
+    const service = makeService({
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        deviceLinkChallenge: {
+          findFirst: vi.fn().mockResolvedValue({ id: CHALLENGE, approvedByUserId: USER }),
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        },
+        device: { upsert: vi.fn() },
+        session: { create: sessionCreate },
+      })),
+    });
+
+    await expect(service.claimApprovedDevice({
+      challengeId: CHALLENGE,
+      secret: "pairing-secret",
+      installationId: "installation-123",
+    })).resolves.toEqual({ status: "pending" });
+    expect(sessionCreate).not.toHaveBeenCalled();
+  });
+});
 
 describe("LinkedDeviceService E2EE device slots", () => {
   it("releases the protocol slot and removes stale key material when a device is revoked", async () => {
@@ -15,7 +157,7 @@ describe("LinkedDeviceService E2EE device slots", () => {
     const deleteBundles = vi.fn().mockResolvedValue({ count: 1 });
     const deletePrekeys = vi.fn().mockResolvedValue({ count: 3 });
     const deleteEnvelopes = vi.fn().mockResolvedValue({ count: 2 });
-    const service = new LinkedDeviceService({
+    const service = makeService({
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
         device: { findFirst: vi.fn().mockResolvedValue({ id: DEVICE }), update: deviceUpdate },
         session: { updateMany: sessionUpdateMany, count: sessionCount },
@@ -23,7 +165,7 @@ describe("LinkedDeviceService E2EE device slots", () => {
         deviceOneTimePreKey: { deleteMany: deletePrekeys },
         e2EEEnvelope: { deleteMany: deleteEnvelopes },
       })),
-    } as unknown as PrismaClient, "x".repeat(32), () => NOW);
+    });
 
     await expect(service.revokeDevice(USER, SESSION, DEVICE)).resolves.toEqual({
       deviceId: DEVICE,
