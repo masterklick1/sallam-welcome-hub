@@ -1476,3 +1476,13 @@
 .dark .sgo-device-link-secondary:disabled { color: #a8bac8 !important; background: rgba(71,85,105,.35) !important; }
 .dark .sgo-device-link-check { color: #e2e8f0 !important; background: rgba(51,65,85,.55) !important; border-color: rgba(148,163,184,.28) !important; }
 .dark .sgo-device-link-check:disabled { color: #aab7c8 !important; background: rgba(51,65,85,.35) !important; }
+
+
+/* Let long chat presence labels be read with a horizontal swipe without moving the header controls. */
+.sgo-chat-presence {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+.sgo-chat-presence::-webkit-scrollbar { display: none; }
