@@ -291,6 +291,17 @@ export function addSallamContact(userId: string, alias?: string): Promise<Sallam
   return request('/api/v1/contacts', { userId, alias }, requireAccessToken());
 }
 
+export type SallamIceServer = {
+  urls: string | string[];
+  username?: string;
+  credential?: string;
+};
+
+/** Loads the authenticated ICE configuration; TURN credentials are never stored in the client bundle. */
+export function getSallamIceServers(): Promise<{ iceServers: SallamIceServer[] }> {
+  return get('/api/v1/calls/ice-servers', requireAccessToken());
+}
+
 export function requestSallamRealtimeTicket(): Promise<{ ticket: string; expiresIn: number }> {
   return request('/api/v1/realtime/ticket', {}, requireAccessToken());
 }
