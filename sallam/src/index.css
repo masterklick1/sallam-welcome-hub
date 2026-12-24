@@ -792,3 +792,25 @@
   border-color: rgba(103,124,168,.18);
   box-shadow: 0 3px 12px rgba(43,61,104,.06), inset 0 1px 0 rgba(255,255,255,.9);
 }
+
+/* SALLAM GO — contacts and call history glass polish */
+.sgo-tab-screen .sgo-tab-header{position:relative;background:linear-gradient(180deg,rgba(19,30,65,.42),rgba(19,30,65,0))}
+.sgo-tab-screen .sgo-tab-search{-webkit-backdrop-filter:blur(22px) saturate(155%);backdrop-filter:blur(22px) saturate(155%);background:rgba(255,255,255,.085);border-color:rgba(197,213,255,.22);box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 8px 22px rgba(2,8,28,.10)}
+.sgo-tab-screen .sgo-tab-search:focus-within{border-color:rgba(132,169,255,.48);box-shadow:0 0 0 3px rgba(91,132,235,.10),inset 0 1px 0 rgba(255,255,255,.12)}
+.sgo-tab-screen .sgo-tab-scroll{scrollbar-width:thin}
+.sgo-tab-screen .sgo-tab-person{position:relative;margin:0 0 8px;min-height:76px;padding:12px 14px;border:1px solid rgba(194,211,255,.17);border-radius:20px;background:linear-gradient(135deg,rgba(255,255,255,.105),rgba(255,255,255,.045));-webkit-backdrop-filter:blur(20px) saturate(145%);backdrop-filter:blur(20px) saturate(145%);box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 7px 20px rgba(2,8,28,.10);transition:transform .16s ease,border-color .16s ease,background .16s ease}
+.sgo-tab-screen .sgo-tab-person:active{transform:scale(.985)}
+.sgo-tab-screen .sgo-tab-person:disabled{opacity:.48}
+.sgo-tab-screen .sgo-tab-avatar{width:46px;height:46px;border-color:rgba(223,232,255,.34);box-shadow:0 5px 14px rgba(65,91,190,.22),inset 0 1px 0 rgba(255,255,255,.3)}
+.sgo-tab-screen .sgo-tab-call-icon{width:44px;height:44px;border:1px solid rgba(111,225,203,.20);box-shadow:inset 0 1px 0 rgba(255,255,255,.10)}
+.sgo-tab-screen .sgo-tab-call-icon.is-missed{border-color:rgba(255,145,165,.24)}
+.sgo-tab-screen .sgo-tab-message{-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+:root:not(.dark) .sgo-tab-screen .sgo-tab-header{background:linear-gradient(180deg,rgba(255,255,255,.56),rgba(255,255,255,0))}
+:root:not(.dark) .sgo-tab-screen .sgo-tab-search{color:#354461;background:rgba(255,255,255,.58);border-color:rgba(104,126,174,.20);box-shadow:inset 0 1px 0 rgba(255,255,255,.92),0 7px 20px rgba(50,68,112,.055)}
+:root:not(.dark) .sgo-tab-screen .sgo-tab-search input{color:#263653}
+:root:not(.dark) .sgo-tab-screen .sgo-tab-search input::placeholder{color:#8793aa}
+:root:not(.dark) .sgo-tab-screen .sgo-tab-person{color:#263653;border-color:rgba(104,126,174,.18);background:linear-gradient(135deg,rgba(255,255,255,.70),rgba(245,248,255,.52));box-shadow:inset 0 1px 0 rgba(255,255,255,.96),0 7px 20px rgba(50,68,112,.055)}
+:root:not(.dark) .sgo-tab-screen .sgo-tab-person:hover{background:linear-gradient(135deg,rgba(255,255,255,.86),rgba(239,244,255,.70));border-color:rgba(104,126,174,.28)}
+:root:not(.dark) .sgo-tab-screen .sgo-tab-avatar{border-color:rgba(255,255,255,.82);box-shadow:0 5px 14px rgba(65,91,190,.14),inset 0 1px 0 rgba(255,255,255,.4)}
+:root:not(.dark) .sgo-tab-screen .sgo-tab-call-icon{background:rgba(38,173,149,.12);border-color:rgba(38,151,132,.18)}
+:root:not(.dark) .sgo-tab-screen .sgo-tab-call-icon.is-missed{background:rgba(220,75,105,.10);border-color:rgba(200,75,105,.18)}
