@@ -776,7 +776,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
             <Send size={18} />
           </button>
         ) : !isEmpty && !recording ? (
-          <button onClick={handleSend}
+          <button type="button" onPointerDown={(event) => event.preventDefault()} onClick={handleSend}
             className="w-10 h-10 rounded-full bg-brand hover:bg-brand-dark text-white flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 tap-target shadow-lg shadow-brand/25">
             <Send size={18} />
           </button>
