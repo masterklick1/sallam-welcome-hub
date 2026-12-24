@@ -252,7 +252,7 @@ export default function DeviceLinkPanel({ mode, onBack }: Props) {
   }
 
   return (
-    <div className="space-y-4 rounded-2xl border border-black/10 bg-white/80 p-4 text-gray-900 shadow-sm dark:border-white/10 dark:bg-white/[0.04] dark:text-white">
+    <div className="sgo-device-link-panel space-y-4 rounded-2xl border border-black/10 bg-white/80 p-4 text-gray-900 shadow-sm dark:border-white/10 dark:bg-white/[0.04] dark:text-white">
       <div className="flex items-start gap-3">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-300/10 text-cyan-200"><ShieldCheck size={21} /></div>
         <div>
@@ -267,7 +267,7 @@ export default function DeviceLinkPanel({ mode, onBack }: Props) {
       ) : (
         <>
           <button type="button" onClick={() => void startCamera()} disabled={cameraBusy || Boolean(pairing)}
-            className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-cyan-500/15 font-semibold text-cyan-800 hover:bg-cyan-500/25 disabled:opacity-50 dark:text-cyan-100">
+            className="sgo-device-link-secondary flex h-11 w-full items-center justify-center gap-2 rounded-xl font-semibold transition-colors">
             <Camera size={18} /> {cameraBusy ? t('qr.cameraOn') : t('qr.scan')}
           </button>
           <div className="overflow-hidden rounded-xl bg-black" style={{ display: cameraBusy ? "block" : "none" }}><video ref={videoRef} autoPlay playsInline muted className="max-h-64 w-full object-contain" /></div>
@@ -276,7 +276,7 @@ export default function DeviceLinkPanel({ mode, onBack }: Props) {
             <textarea id="sallam-device-link-payload" value={manualPayload} onChange={(event) => setManualPayload(event.target.value)}
               rows={3} placeholder={t('qr.paste.placeholder')} className="w-full resize-none rounded-xl border border-black/10 bg-white px-3 py-2 text-xs text-gray-900 outline-none focus:border-cyan-300/60 dark:border-white/15 dark:bg-slate-950/50 dark:text-white" />
             <button type="button" onClick={acceptManualPayload} disabled={!manualPayload.trim() || Boolean(pairing)}
-              className="w-full rounded-xl border border-black/10 px-4 py-2.5 text-sm font-medium text-gray-700 disabled:opacity-40 dark:border-white/15 dark:text-white/85">{t('qr.check')}</button>
+              className="sgo-device-link-check w-full rounded-xl border px-4 py-2.5 text-sm font-semibold transition-colors">{t('qr.check')}</button>
           </div>
           {pairing && (
             <div className="space-y-3 rounded-xl border border-cyan-200/20 bg-cyan-300/10 p-4">
@@ -284,7 +284,7 @@ export default function DeviceLinkPanel({ mode, onBack }: Props) {
               <p className="font-semibold text-cyan-800 dark:text-cyan-100">{pairing.deviceName}</p>
               <p className="text-xs text-gray-600 dark:text-white/60">{t('qr.warn')}</p>
               <button type="button" onClick={() => void confirmPairing()} disabled={approving}
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-400 to-violet-600 font-semibold text-white disabled:opacity-60">
+                className="sgo-device-link-primary flex h-12 w-full items-center justify-center gap-2 rounded-xl font-semibold text-white shadow-md transition-colors">
                 {approving ? <LoaderCircle size={18} className="animate-spin" /> : <ShieldCheck size={18} />}
                 {approving ? t('qr.approving') : t('qr.approve')}
               </button>
