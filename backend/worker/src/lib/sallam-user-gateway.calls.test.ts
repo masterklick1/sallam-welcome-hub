@@ -96,7 +96,7 @@ describe("SALLAM call signaling Durable Object", () => {
     };
     const { storage, values } = memoryStorage({ "call:active": callId, ["call:" + callId]: call });
     const { socket, send } = makeSocket();
-    const peerFetch = vi.fn(async () => Response.json({ accepted: true }));
+    const peerFetch = vi.fn(async (_input: RequestInfo | URL) => Response.json({ accepted: true }));
     const namespace = {
       idFromName: (name: string) => ({ toString: () => name }),
       get: () => ({ fetch: peerFetch }),
