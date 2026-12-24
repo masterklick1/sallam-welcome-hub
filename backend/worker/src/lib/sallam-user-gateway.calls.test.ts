@@ -1,0 +1,116 @@
+import { describe, expect, it, vi } from "vitest";
+import { SallamUserGateway } from "./sallam-user-gateway";
+
+const userA = "00000000-0000-4000-8000-0000000000a1";
+const userB = "00000000-0000-4000-8000-0000000000b1";
+const sessionA = "00000000-0000-4000-8000-0000000000a2";
+const deviceA = "00000000-0000-4000-8000-0000000000a3";
+const deviceB = "00000000-0000-4000-8000-0000000000b3";
+const conversationId = "00000000-0000-4000-8000-0000000000c1";
+const callId = "00000000-0000-4000-8000-0000000000d1";
+
+function memoryStorage(seed: Record<string, unknown> = {}) {
+  const values = new Map<string, unknown>(Object.entries(seed));
+  const storage = {
+    get: vi.fn(async <T>(key: string) => values.get(key) as T | undefined),
+    put: vi.fn(async (key: string, value: unknown) => { values.set(key, value); }),
+    delete: vi.fn(async (key: string) => values.delete(key)),
+    list: vi.fn(async () => new Map()),
+    setAlarm: vi.fn(async () => undefined),
+    transaction: vi.fn(async <T>(callback: (tx: typeof storage) => Promise<T>) => callback(storage)),
+  };
+  return { storage, values };
+}
+
+function makeSocket(userId = userA, sessionId = sessionA, deviceId = deviceA) {
+  const send = vi.fn();
+  const socket = {
+    send,
+    close: vi.fn(),
+    deserializeAttachment: () => ({ userId, sessionId, deviceId }),
+  } as unknown as WebSocket;
+  return { socket, send };
+}
+
+describe("SALLAM call signaling Durable Object", () => {
+  it("creates an outgoing call from the in-memory direct-chat access snapshot and schedules the 40-second alarm", async () => {
+    const accessKey = `access:${sessionA}:${conversationId}`;
+    const { storage } = memoryStorage({
+      [accessKey]: { recipientIds: [userB], at: Date.now() },
+    });
+    const { socket, send } = makeSocket();
+    const peerFetch = vi.fn(async () => Response.json({ accepted: true }));
+    const namespace = {
+      idFromName: (name: string) => ({ toString: () => name }),
+      get: () => ({ fetch: peerFetch }),
+    } as unknown as DurableObjectNamespace;
+    const state = {
+      id: { toString: () => userA },
+      storage,
+      getWebSockets: () => [socket],
+    } as unknown as DurableObjectState;
+    const gateway = new SallamUserGateway(state, { SALLAM_REALTIME: namespace });
+
+    await gateway.webSocketMessage(socket, JSON.stringify({
+      type: "call_start", requestId: "call-request-0001", conversationId, callId, mediaType: "video",
+    }));
+
+    expect(peerFetch).toHaveBeenCalledOnce();
+    expect(String(peerFetch.mock.calls[0]![0])).toContain("/call-invite");
+    expect(storage.setAlarm).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledOnce();
+    expect(JSON.parse(send.mock.calls[0]![0] as string)).toMatchObject({
+      type: "command_ack", result: { callId, status: "ringing" },
+    });
+  });
+
+  it("rejects an incoming call when another active call already occupies the account", async () => {
+    const { storage, values } = memoryStorage();
+    values.set("call:active", callId);
+    values.set("call:" + callId, {
+      callId, conversationId, callerId: userA, calleeId: userB, callerDeviceId: deviceA,
+      mediaType: "audio", status: "ringing", createdAt: Date.now(), expiresAt: Date.now() + 40_000,
+    });
+    const { socket, send } = makeSocket(userB, sessionA, deviceB);
+    const state = { storage, getWebSockets: () => [socket] } as unknown as DurableObjectState;
+    const gateway = new SallamUserGateway(state);
+    const otherCallId = "00000000-0000-4000-8000-0000000000d2";
+
+    const response = await gateway.fetch(new Request("https://sallam-realtime/call-invite", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        callId: otherCallId, conversationId, callerId: userA, calleeId: userB, callerDeviceId: deviceA,
+        mediaType: "audio", createdAt: Date.now(), expiresAt: Date.now() + 40_000,
+      }),
+    }));
+
+    expect(response.status).toBe(409);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("uses the Durable Object alarm to expire an unanswered call and notify the callee", async () => {
+    const call = {
+      callId, conversationId, callerId: userA, calleeId: userB, callerDeviceId: deviceA,
+      mediaType: "audio", status: "ringing", createdAt: Date.now() - 50_000, expiresAt: Date.now() - 1,
+    };
+    const { storage, values } = memoryStorage({ "call:active": callId, ["call:" + callId]: call });
+    const { socket, send } = makeSocket();
+    const peerFetch = vi.fn(async () => Response.json({ accepted: true }));
+    const namespace = {
+      idFromName: (name: string) => ({ toString: () => name }),
+      get: () => ({ fetch: peerFetch }),
+    } as unknown as DurableObjectNamespace;
+    const state = { storage, getWebSockets: () => [socket] } as unknown as DurableObjectState;
+    const gateway = new SallamUserGateway(state, { SALLAM_REALTIME: namespace });
+
+    await gateway.alarm();
+
+    expect(values.has("call:active")).toBe(false);
+    expect(values.has("call:" + callId)).toBe(false);
+    expect(peerFetch).toHaveBeenCalledOnce();
+    expect(String(peerFetch.mock.calls[0]![0])).toContain("/call-action");
+    expect(send).toHaveBeenCalledOnce();
+    expect(JSON.parse(send.mock.calls[0]![0] as string)).toMatchObject({ event: "call_missed", callId });
+  });
+});
