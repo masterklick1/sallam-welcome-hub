@@ -33,7 +33,9 @@ export interface Env {
   AI?: TranslationAI;
   TURN_URL?: string;
   TURN_USERNAME?: string;
-  TURN_CREDENTIAL?: string;\n  TURN_KEY_ID?: string;\n  TURN_KEY_API_TOKEN?: string;
+  TURN_CREDENTIAL?: string;
+  TURN_KEY_ID?: string;
+  TURN_KEY_API_TOKEN?: string;
 }
 
 type HealthPayload = {
