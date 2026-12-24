@@ -2,6 +2,23 @@ import type { Chat, Message, Reaction, ReactionType } from '@/types'
 import type { SallamConversation, SallamMessage } from './sallam-api'
 import { t } from './i18n'
 
+function formatCallSystemText(value: string | null | undefined): string {
+  const match = value?.match(/^call:(AUDIO|VIDEO):(MISSED|REJECTED|CANCELLED|COMPLETED|FAILED):(\\d+)$/i)
+  if (!match) return value?.trim() || t('msg.kind.message')
+  const mediaKey = match[1].toUpperCase() === 'VIDEO' ? 'call.system.video' : 'call.system.audio'
+  const statusKeys = {
+    MISSED: 'call.system.missed',
+    REJECTED: 'call.system.rejected',
+    CANCELLED: 'call.system.cancelled',
+    COMPLETED: 'call.system.completed',
+    FAILED: 'call.system.failed',
+  } as const
+  const statusKey = statusKeys[match[2].toUpperCase() as keyof typeof statusKeys]
+  const seconds = Math.max(0, Number(match[3]) || 0)
+  const duration = seconds > 0 ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : ''
+  return [t(mediaKey), t(statusKey), duration].filter(Boolean).join(' · ')
+}
+
 function messageKindLabel(kind: SallamMessage['kind']): string {
   switch (kind) {
     case 'IMAGE': return t('msg.kind.photo')
@@ -87,7 +104,7 @@ export function mapSallamMessageToMessage(message: SallamMessage, currentUserId:
     senderId: isOwnMessage ? 'usr_me' : message.senderId,
     senderName: isOwnMessage ? t('common.you') : (message.sender?.displayName || message.sender?.username || t('common.user')),
     kind: message.kind,
-    text: message.deletedAt ? t('msg.deleted') : (message.encryptionVersion ? t('msg.encrypted') : (message.text?.trim() || (message.attachments?.length ? '' : (message.kind === 'TEXT' ? '' : messageKindLabel(message.kind))))),
+    text: message.deletedAt ? t('msg.deleted') : (message.encryptionVersion ? t('msg.encrypted') : (message.kind === 'SYSTEM' ? formatCallSystemText(message.text) : (message.text?.trim() || (message.attachments?.length ? '' : (message.kind === 'TEXT' ? '' : messageKindLabel(message.kind))))),
     isEncrypted: message.encryptionVersion != null,
     isForwarded: message.isForwarded === true,
     edited: !!message.editedAt,
