@@ -1,7 +1,7 @@
 ﻿import { format } from 'date-fns'
 import { useT } from '@/lib/i18n'
 import clsx from 'clsx'
-import { Check, CheckCheck, Copy, Download, FileText, Reply, LoaderCircle, Image as ImageIcon, RefreshCw, Users, ArrowRight, Link2 } from 'lucide-react'
+import { Check, CheckCheck, Copy, Download, FileText, Reply, LoaderCircle, Image as ImageIcon, RefreshCw, Users, ArrowRight, Link2, Lock } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Message, Reaction, ReactionType } from '@/types'
 import { useChatStore } from '@/store/chatStore'
