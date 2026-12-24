@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Camera, CameraOff, Mic, MicOff, Phone, PhoneOff, X } from 'lucide-react'
 import { sallamCallManager, type SallamCallViewState } from '@/lib/sallam-call-manager'
+import { useT } from '@/lib/i18n'
 
 export default function CallOverlay() {
+  const t = useT()
   const [call, setCall] = useState<SallamCallViewState>(() => sallamCallManager.getState())
   const localVideo = useRef<HTMLVideoElement>(null)
   const remoteVideo = useRef<HTMLVideoElement>(null)
@@ -21,7 +23,7 @@ export default function CallOverlay() {
       <div className="fixed bottom-5 left-1/2 z-[100] w-[min(92vw,420px)] -translate-x-1/2 rounded-2xl border border-red-400/30 bg-white px-4 py-3 text-sm text-gray-800 shadow-2xl dark:bg-gray-900 dark:text-gray-100">
         <div className="flex items-center gap-3">
           <span className="min-w-0 flex-1">{call.error}</span>
-          <button type="button" onClick={() => sallamCallManager.clearError()} aria-label="Закрыть" className="rounded-full p-1 hover:bg-black/5 dark:hover:bg-white/10"><X size={17} /></button>
+          <button type="button" onClick={() => sallamCallManager.clearError()} aria-label={t("call.close")} className="rounded-full p-1 hover:bg-black/5 dark:hover:bg-white/10"><X size={17} /></button>
         </div>
       </div>
     )
@@ -29,7 +31,7 @@ export default function CallOverlay() {
 
   const incoming = call.status === 'incoming'
   const active = call.status === 'active'
-  const title = incoming ? 'Входящий звонок' : call.status === 'outgoing' ? 'Вызов…' : active ? 'Звонок' : 'Подключение…'
+  const title = incoming ? t('call.incoming') : call.status === 'outgoing' ? t('call.outgoing') : active ? t('call.active') : t('call.connecting')
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-xl">
@@ -52,28 +54,28 @@ export default function CallOverlay() {
               {(call.peerName || 'S').trim().charAt(0).toUpperCase()}
             </div>
           )}
-          <h2 className="text-2xl font-semibold">{call.peerName || 'Контакт'}</h2>
-          <p className="mt-2 text-sm text-white/65">{title}{call.mediaType === 'video' ? ' · видео' : ' · аудио'}</p>
+          <h2 className="text-2xl font-semibold">{call.peerName || t('call.contact')}</h2>
+          <p className="mt-2 text-sm text-white/65">{title}{' · '}{call.mediaType === 'video' ? t('call.video') : t('call.audio')}</p>
         </div>
         <div className="relative z-10 flex items-center justify-center gap-3 border-t border-white/10 bg-black/20 px-4 py-5">
           {incoming ? (
             <>
-              <button type="button" onClick={() => { void sallamCallManager.rejectIncoming() }} className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-white shadow-lg" aria-label="Отклонить звонок"><PhoneOff size={23} /></button>
-              <button type="button" onClick={() => { void sallamCallManager.acceptIncoming().catch(() => undefined) }} className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500 text-white shadow-lg" aria-label="Принять звонок"><Phone size={23} /></button>
+              <button type="button" onClick={() => { void sallamCallManager.rejectIncoming() }} className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-white shadow-lg" aria-label={t("call.reject")}><PhoneOff size={23} /></button>
+              <button type="button" onClick={() => { void sallamCallManager.acceptIncoming().catch(() => undefined) }} className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500 text-white shadow-lg" aria-label={t("call.accept")}><Phone size={23} /></button>
             </>
           ) : (
             <>
               {(active || call.status === 'connecting') && (
-                <button type="button" onClick={() => sallamCallManager.toggleMute()} className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 hover:bg-white/20" aria-label={call.muted ? 'Включить микрофон' : 'Выключить микрофон'}>
+                <button type="button" onClick={() => sallamCallManager.toggleMute()} className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 hover:bg-white/20" aria-label={call.muted ? t('call.unmute') : t('call.mute')}>
                   {call.muted ? <MicOff size={20} /> : <Mic size={20} />}
                 </button>
               )}
               {call.mediaType === 'video' && (active || call.status === 'connecting') && (
-                <button type="button" onClick={() => sallamCallManager.toggleCamera()} className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 hover:bg-white/20" aria-label={call.cameraEnabled ? 'Выключить камеру' : 'Включить камеру'}>
+                <button type="button" onClick={() => sallamCallManager.toggleCamera()} className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 hover:bg-white/20" aria-label={call.cameraEnabled ? t('call.cameraOn') : t('call.cameraOff')}>
                   {call.cameraEnabled ? <Camera size={20} /> : <CameraOff size={20} />}
                 </button>
               )}
-              <button type="button" onClick={() => { void (call.status === 'outgoing' ? sallamCallManager.cancelOutgoing() : sallamCallManager.endCall()) }} className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-white shadow-lg" aria-label="Завершить звонок"><PhoneOff size={23} /></button>
+              <button type="button" onClick={() => { void (call.status === 'outgoing' ? sallamCallManager.cancelOutgoing() : sallamCallManager.endCall()) }} className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-white shadow-lg" aria-label={call.status === 'outgoing' ? t('call.cancel') : t('call.end')}><PhoneOff size={23} /></button>
             </>
           )}
         </div>
