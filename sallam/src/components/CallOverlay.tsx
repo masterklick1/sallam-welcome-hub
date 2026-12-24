@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, CameraOff, Mic, MicOff, Phone, PhoneOff, X } from 'lucide-react'
+import { Camera, CameraOff, Mic, MicOff, Phone, PhoneOff, PictureInPicture2, X } from 'lucide-react'
 import { sallamCallManager, type SallamCallViewState } from '@/lib/sallam-call-manager'
 import { useT } from '@/lib/i18n'
 
@@ -73,6 +73,17 @@ export default function CallOverlay() {
               {call.mediaType === 'video' && (active || call.status === 'connecting') && (
                 <button type="button" onClick={() => sallamCallManager.toggleCamera()} className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 hover:bg-white/20" aria-label={call.cameraEnabled ? t('call.cameraOn') : t('call.cameraOff')}>
                   {call.cameraEnabled ? <Camera size={20} /> : <CameraOff size={20} />}
+                </button>
+              )}
+              {call.mediaType === 'video' && active && call.remoteStream && document.pictureInPictureEnabled && remoteVideo.current && (
+                <button
+                  type="button"
+                  onClick={() => { void remoteVideo.current?.requestPictureInPicture().catch((error) => console.warn('SALLAM PiP is unavailable:', error)) }}
+                  className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 hover:bg-white/20"
+                  aria-label={t('call.pictureInPicture')}
+                  title={t('call.pictureInPicture')}
+                >
+                  <PictureInPicture2 size={20} />
                 </button>
               )}
               <button type="button" onClick={() => { void (call.status === 'outgoing' ? sallamCallManager.cancelOutgoing() : sallamCallManager.endCall()) }} className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-white shadow-lg" aria-label={call.status === 'outgoing' ? t('call.cancel') : t('call.end')}><PhoneOff size={23} /></button>
