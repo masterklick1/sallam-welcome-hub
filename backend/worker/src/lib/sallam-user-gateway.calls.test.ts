@@ -11,13 +11,13 @@ const callId = "00000000-0000-4000-8000-0000000000d1";
 
 function memoryStorage(seed: Record<string, unknown> = {}) {
   const values = new Map<string, unknown>(Object.entries(seed));
-  const storage = {
-    get: vi.fn(async <T>(key: string) => values.get(key) as T | undefined),
+  const storage: Record<string, any> = {
+    get: vi.fn(async (key: string) => values.get(key)),
     put: vi.fn(async (key: string, value: unknown) => { values.set(key, value); }),
     delete: vi.fn(async (key: string) => values.delete(key)),
     list: vi.fn(async () => new Map()),
     setAlarm: vi.fn(async () => undefined),
-    transaction: vi.fn(async <T>(callback: (tx: typeof storage) => Promise<T>) => callback(storage)),
+    transaction: vi.fn(async (callback: (tx: any) => Promise<unknown>) => callback(storage)),
   };
   return { storage, values };
 }
@@ -39,7 +39,7 @@ describe("SALLAM call signaling Durable Object", () => {
       [accessKey]: { recipientIds: [userB], at: Date.now() },
     });
     const { socket, send } = makeSocket();
-    const peerFetch = vi.fn(async () => Response.json({ accepted: true }));
+    const peerFetch = vi.fn(async (_input: RequestInfo | URL) => Response.json({ accepted: true }));
     const namespace = {
       idFromName: (name: string) => ({ toString: () => name }),
       get: () => ({ fetch: peerFetch }),
