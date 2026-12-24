@@ -1166,3 +1166,23 @@
   background: linear-gradient(120deg,rgba(255,255,255,.88),rgba(224,234,252,.68));
   box-shadow: inset 0 1px 0 rgba(255,255,255,.96),0 3px 10px rgba(50,68,112,.055);
 }
+
+
+/* SALLAM GO — reply, edit, quoted and system message glass polish (visual only) */
+.sgo-reply-preview,.sgo-edit-preview{position:relative;margin:0 8px 8px;padding:11px 12px!important;border:1px solid rgba(166,190,242,.22)!important;border-radius:17px;background:linear-gradient(125deg,rgba(101,132,199,.18),rgba(255,255,255,.055))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 6px 18px rgba(2,8,28,.09);-webkit-backdrop-filter:blur(20px) saturate(150%);backdrop-filter:blur(20px) saturate(150%)}
+.sgo-reply-preview{border-left:3px solid rgba(116,157,245,.78)!important}
+.sgo-edit-preview{border-left:3px solid rgba(214,170,101,.72)!important;background:linear-gradient(125deg,rgba(179,139,82,.15),rgba(255,255,255,.045))!important}
+.sgo-reply-preview button,.sgo-edit-preview button{flex:0 0 34px;border:1px solid rgba(190,208,249,.16);background:rgba(255,255,255,.07);transition:background .16s ease,transform .16s ease}
+.sgo-reply-preview button:hover,.sgo-edit-preview button:hover{background:rgba(157,181,239,.16)}
+.sgo-reply-preview button:active,.sgo-edit-preview button:active{transform:scale(.94)}
+.sgo-quoted-reply{border:1px solid rgba(160,185,239,.13);border-left:3px solid rgba(116,157,245,.66)!important;border-radius:12px!important;background:linear-gradient(120deg,rgba(112,145,211,.15),rgba(255,255,255,.035))!important;padding:8px 10px!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.07)}
+.sgo-forwarded-label{width:fit-content;padding:3px 8px;border:1px solid rgba(160,185,239,.13);border-radius:999px;background:rgba(255,255,255,.055)}
+.sgo-system-message-chip{border-color:rgba(160,185,239,.20)!important;background:linear-gradient(125deg,rgba(84,107,158,.18),rgba(255,255,255,.07))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 5px 16px rgba(2,8,28,.08)!important;-webkit-backdrop-filter:blur(18px) saturate(145%);backdrop-filter:blur(18px) saturate(145%)}
+:root:not(.dark) .sgo-reply-preview,:root:not(.dark) .sgo-edit-preview{border-color:rgba(104,126,174,.20)!important;background:linear-gradient(125deg,rgba(255,255,255,.92),rgba(230,238,252,.76))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.98),0 6px 18px rgba(50,68,112,.055)}
+:root:not(.dark) .sgo-reply-preview{border-left-color:#7899db!important}
+:root:not(.dark) .sgo-edit-preview{border-left-color:#c39a5c!important}
+:root:not(.dark) .sgo-reply-preview button,:root:not(.dark) .sgo-edit-preview button{border-color:rgba(104,126,174,.18);background:rgba(255,255,255,.72)}
+:root:not(.dark) .sgo-quoted-reply{border-color:rgba(104,126,174,.16);background:linear-gradient(120deg,rgba(255,255,255,.88),rgba(226,236,252,.70))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.96)}
+:root:not(.dark) .sgo-forwarded-label{border-color:rgba(104,126,174,.16);background:rgba(255,255,255,.62)}
+:root:not(.dark) .sgo-system-message-chip{color:#526582!important;border-color:rgba(104,126,174,.18)!important;background:linear-gradient(125deg,rgba(255,255,255,.86),rgba(230,238,251,.72))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.98),0 5px 14px rgba(50,68,112,.05)!important}
+@media(prefers-reduced-motion:reduce){.sgo-reply-preview button,.sgo-edit-preview button{transition:none}}

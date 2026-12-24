@@ -637,7 +637,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
 
       {/* Reply bar */}
       {replyMessage && (
-        <div className="flex items-center gap-2 px-3 py-2 glass-strong dark:glass-strong-dark border-t border-gray-200/30 dark:border-gray-700/20">
+        <div className="sgo-reply-preview flex items-center gap-2 px-3 py-2 glass-strong dark:glass-strong-dark border-t border-gray-200/30 dark:border-gray-700/20">
           <div className="flex-1 min-w-0">
             <p className="text-[12px] font-semibold text-brand truncate">
               {t('input.replyTo', { name: replyMessage.senderName || t('input.user') })}
@@ -655,7 +655,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
 
       {/* Editing bar */}
       {editingMessageId && (
-        <div className="flex items-center gap-2 px-3 py-2 glass-strong dark:glass-strong-dark border-t border-gray-200/30 dark:border-gray-700/20">
+        <div className="sgo-edit-preview flex items-center gap-2 px-3 py-2 glass-strong dark:glass-strong-dark border-t border-gray-200/30 dark:border-gray-700/20">
           <div className="flex-1 min-w-0">
             <p className="text-[12px] font-semibold text-brand truncate">{t('input.editing')}</p>
           </div>
