@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useChatStore } from '@/store/chatStore'
-import { Search, MessageCircle, Settings, Users, Plus, SquarePen, X, Globe, Loader2, UserPlus } from 'lucide-react'
+import { Search, MessageCircle, Settings, Users, Plus, X, Globe, Loader2, UserPlus } from 'lucide-react'
 import ChatItem from './ChatItem'
 import CreateGroupModal from './CreateGroupModal'
 import { useT } from '@/lib/i18n'
