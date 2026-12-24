@@ -72,7 +72,7 @@ export default function CreateGroupModal() {
       onClick={handleClose}
     >
       <div
-        className="w-full max-w-md rounded-2xl bg-white dark:bg-surface-dark border border-gray-200/60 dark:border-gray-700/40 shadow-2xl"
+        className="sgo-create-group-dialog flex w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white dark:bg-surface-dark border border-gray-200/60 dark:border-gray-700/40 shadow-2xl"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200/60 dark:border-gray-700/40">
@@ -90,7 +90,7 @@ export default function CreateGroupModal() {
           </button>
         </div>
 
-        <div className="px-5 py-4 space-y-4">
+        <div className="sgo-create-group-content min-h-0 flex-1 overflow-y-auto px-5 py-4 space-y-4">
           <div>
             <label className="block text-[13px] font-medium text-gray-600 dark:text-gray-300 mb-2">
               {t('group.name')}
