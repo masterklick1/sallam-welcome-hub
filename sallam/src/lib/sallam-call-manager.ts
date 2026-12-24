@@ -324,7 +324,7 @@ class SallamCallManager {
         void endSallamCallRealtime(current.conversationId, current.callId).catch(() => undefined)
       }
     }
-    this.recordHistory(current, 'FAILED')
+    this.recordHistory(current, current.status === 'incoming' ? 'REJECTED' : 'FAILED')
     this.releaseMedia()
     this.setState({ ...idleState(), error: message })
   }
