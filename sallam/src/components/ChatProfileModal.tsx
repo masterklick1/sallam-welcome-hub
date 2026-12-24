@@ -111,7 +111,7 @@ export default function ChatProfileModal({ chat, messages, onClose, onSearch, on
 
   return (
     <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/45 backdrop-blur-sm sm:items-center sm:p-4" onClick={onClose}>
-      <section role="dialog" aria-modal="true" aria-label={t('chat.profile.open')} className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-black/5 glass-strong shadow-2xl dark:border-white/5 dark:glass-strong-dark sm:rounded-2xl" onClick={(event) => event.stopPropagation()}>
+      <section role="dialog" aria-modal="true" aria-label={t('chat.profile.open')} className="sgo-chat-profile-dialog flex w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-black/5 glass-strong shadow-2xl dark:border-white/5 dark:glass-strong-dark sm:rounded-2xl" onClick={(event) => event.stopPropagation()}>
         <header className="flex items-center justify-between border-b border-black/5 px-4 py-3 dark:border-white/5">
           <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">{t('chat.profile.open')}</h2>
           <button type="button" onClick={onClose} aria-label={t('common.cancel')} className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10"><X size={19} /></button>
