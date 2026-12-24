@@ -427,7 +427,7 @@ export class SallamUserGateway {
       const open = async () => this.getDatabase();
       if (command.type === "send_message") await this.handleSend(socket, identity, command, open, timing);
       else if (command.type === "send_e2ee_envelopes") await this.handleE2EESend(socket, identity, command, timing);
-      else await this.handleRead(socket, identity, command, open, timing);
+      else if (command.type === "mark_read") await this.handleRead(socket, identity, command, open, timing);
     } catch (error) {
       const candidate = error as { status?: number; code?: string; message?: string };
       timing.outcome = candidate.code || "request_failed";
@@ -613,14 +613,17 @@ export class SallamUserGateway {
       }
       const peerId = isCaller ? call.calleeId : call.callerId;
       const peerDeviceId = isCaller ? call.calleeDeviceId : call.callerDeviceId;
-      const signal = command.type === "call_offer" ? {
-        event: "call_offer", sdp: command.sdp,
-      } : command.type === "call_answer" ? {
-        event: "call_answer", sdp: command.sdp,
-      } : {
-        event: "call_ice_candidate", candidate: command.candidate,
-        sdpMid: command.sdpMid ?? null, sdpMLineIndex: command.sdpMLineIndex ?? null,
-      };
+      let signal: Record<string, unknown>;
+      if (command.type === "call_offer") {
+        signal = { event: "call_offer", sdp: command.sdp };
+      } else if (command.type === "call_answer") {
+        signal = { event: "call_answer", sdp: command.sdp };
+      } else {
+        signal = {
+          event: "call_ice_candidate", candidate: command.candidate,
+          sdpMid: command.sdpMid ?? null, sdpMLineIndex: command.sdpMLineIndex ?? null,
+        };
+      }
       const response = await peerGateway(peerId).fetch("https://sallam-realtime/call-signal", {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({
