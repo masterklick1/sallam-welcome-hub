@@ -10,6 +10,12 @@ import { mapSallamConversationToChat, mapSallamMessageToMessage, mapSallamReacti
 import { markSallamConversationReadRealtime, sendSallamE2EEEnvelopesRealtime, sendSallamMessageRealtime } from '@/lib/sallam-realtime'
 import { getSallamE2EEClient } from '@/lib/e2ee'
 import { cacheSallamE2EEMessage, readSallamE2EEMessageCache } from '@/lib/e2ee/message-cache'
+import { downloadSallamAttachment } from '@/lib/sallam-api'
+import {
+  cacheDecryptedMediaBlob, clearDecryptedMediaUrl, decryptMediaBlob, getCachedDecryptedMediaBlob,
+  getDecryptedMediaUrl, mediaBase64ToBytes, mediaBytesToBase64, parseSallamE2EEMediaPayload,
+  setDecryptedMediaUrl,
+} from '@/lib/e2ee/media-crypto'
 
 // в”Ђв”Ђв”Ђ Mock Data (removed - using real Tinode data only) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 // Mock data has been removed. All data now comes from Tinode server.
@@ -28,7 +34,81 @@ let searchRequestSequence = 0
 let chatOpenRequestSequence = 0
 const sallamMessageLoadsInFlight = new Set<string>()
 const decryptedE2EEPlaintextCache = new Map<string, string>()
+const e2eeMediaHydrationInFlight = new Map<string, Promise<void>>()
 const e2eeMessageCacheKey = (conversationId: string, messageId: string) => `${conversationId}:${messageId}`
+
+async function hydrateSallamE2EEMedia(
+  conversationId: string,
+  messageId: string,
+  attachmentId: string,
+  payload: NonNullable<ReturnType<typeof parseSallamE2EEMediaPayload>>,
+): Promise<void> {
+  const existingUrl = getDecryptedMediaUrl(attachmentId)
+  if (existingUrl) {
+    useChatStore.setState((state) => ({
+      messages: {
+        ...state.messages,
+        [conversationId]: (state.messages[conversationId] || []).map((message) => message.id !== messageId ? message : {
+          ...message,
+          text: payload.text ?? message.text,
+          kind: payload.kind,
+          attachments: message.attachments?.map((attachment) => attachment.id === attachmentId
+            ? { ...attachment, fileName: payload.fileName, mimeType: payload.mimeType, sizeBytes: payload.sizeBytes, localUrl: existingUrl }
+            : attachment),
+        }),
+      },
+    }))
+    return
+  }
+  const key = `${conversationId}:${messageId}:${attachmentId}`
+  const pending = e2eeMediaHydrationInFlight.get(key)
+  if (pending) return pending
+  const task = (async () => {
+    let decrypted = await getCachedDecryptedMediaBlob(attachmentId).catch(() => null)
+    if (!decrypted) {
+      const encrypted = await downloadSallamAttachment(attachmentId)
+      decrypted = await decryptMediaBlob(
+        await encrypted.arrayBuffer(),
+        mediaBase64ToBytes(payload.mediaKey),
+        mediaBase64ToBytes(payload.iv),
+        payload.mimeType,
+      )
+      if (decrypted.size !== payload.sizeBytes) throw new Error('Decrypted media size does not match its authenticated metadata.')
+      void cacheDecryptedMediaBlob(attachmentId, decrypted).catch((error) => {
+        console.warn('SALLAM encrypted media cache could not be updated:', error)
+      })
+    }
+    if (decrypted.size !== payload.sizeBytes) throw new Error('Cached media size does not match its authenticated metadata.')
+    const url = URL.createObjectURL(decrypted)
+    setDecryptedMediaUrl(attachmentId, url)
+    let applied = false
+    useChatStore.setState((state) => {
+      const current = state.messages[conversationId] || []
+      const next = current.map((message) => {
+        if (message.id !== messageId || !message.attachments?.some((attachment) => attachment.id === attachmentId)) return message
+        applied = true
+        return {
+          ...message,
+          text: payload.text ?? message.text,
+          kind: payload.kind,
+          attachments: message.attachments.map((attachment) => attachment.id === attachmentId
+            ? {
+                ...attachment,
+                fileName: payload.fileName,
+                mimeType: payload.mimeType,
+                sizeBytes: payload.sizeBytes,
+                localUrl: url,
+              }
+            : attachment),
+        }
+      })
+      return { messages: { ...state.messages, [conversationId]: next } }
+    })
+    if (!applied) clearDecryptedMediaUrl(attachmentId)
+  })()
+  e2eeMediaHydrationInFlight.set(key, task)
+  try { await task } finally { e2eeMediaHydrationInFlight.delete(key) }
+}
 
 const CONTACTS_CACHE_KEY = 'sallam.contacts.v1'
 
@@ -1863,23 +1943,57 @@ export const useChatStore = create<ChatState>((set, get) => ({
         let attachment: SallamMessage['attachments'] = undefined
         const activeSallamChat = get().chats.find((chat) => chat.id === activeChatId)
         if (activeSallamChat?.encryptionMode === 'E2EE') {
-          if (imageFile || stickerId) throw new Error('Encrypted chats currently support text messages only.')
+          if (stickerId) throw new Error('Stickers are not supported in E2EE chats.')
           const client = await getSallamE2EEClient()
-          const prepared = await client.prepareEncryptedMessage(activeChatId, safeText, clientMessageId)
+          let encryptedPlaintext = safeText
+          let mediaOptions: { uploadId?: string; kind?: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE' | 'FILE' } = {}
+          let optimisticMedia: Message['attachments'] | undefined
+          if (imageFile) {
+            const { encryptedBlob, rawKey, iv } = await encryptMediaFile(imageFile)
+            const encryptedFile = new File([encryptedBlob], 'encrypted.bin', { type: 'application/octet-stream' })
+            const uploaded = await uploadSallamFile(encryptedFile, onUploadProgress)
+            stagedUploadId = uploaded.uploadId
+            const mimeType = imageFile.type || 'application/octet-stream'
+            const kind = mimeType.startsWith('image/') ? 'IMAGE'
+              : mimeType.startsWith('video/') ? 'VIDEO'
+                : mimeType.startsWith('audio/') ? (imageFile.name.startsWith('voice-') ? 'VOICE' : 'AUDIO')
+                  : 'FILE'
+            encryptedPlaintext = JSON.stringify({
+              v: 1,
+              type: 'media',
+              ...(safeText ? { text: safeText } : {}),
+              mediaKey: mediaBytesToBase64(rawKey),
+              iv: mediaBytesToBase64(iv),
+              fileName: imageFile.name,
+              mimeType,
+              sizeBytes: imageFile.size,
+              kind,
+            })
+            mediaOptions = { uploadId: uploaded.uploadId, kind }
+            optimisticMedia = [{
+              id: uploaded.uploadId,
+              fileName: imageFile.name,
+              mimeType,
+              sizeBytes: imageFile.size,
+              ...(localAttachment ? { localUrl: localAttachment.blobUrl } : {}),
+            }]
+          }
+          const prepared = await client.prepareEncryptedMessage(activeChatId, encryptedPlaintext, clientMessageId)
           if (!prepared.envelopes.length) throw new Error('No active recipient devices are ready for encrypted messaging.')
-          const submitPrepared = async (payload: typeof prepared) => {
+          const submitPrepared = async (payload: typeof prepared, options = mediaOptions) => {
             try {
               return await sendSallamE2EEEnvelopesRealtime({
                 conversationId: activeChatId,
                 clientEnvelopeId: payload.clientEnvelopeId,
                 protocolVersion: 1,
                 envelopes: payload.envelopes,
+                ...options,
               })
             } catch (realtimeError) {
               // The same stable clientEnvelopeId makes HTTP fallback idempotent
               // even when the WebSocket acknowledgement was lost after relay.
               try {
-                return await client.submitPreparedMessage(activeChatId, payload)
+                return await client.submitPreparedMessage(activeChatId, payload, false, options)
               } catch (httpError) {
                 throw httpError || realtimeError
               }
@@ -1894,14 +2008,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
               : ''
             if (errorCode !== 'E2EE_DEVICE_SET_CHANGED') throw error
             // The recipient device set changed while the cached session was in use.
-            // Refresh once, establish any new sessions, then retry this same message ID.
+            // Refresh once, establish any new sessions, then retry the same encrypted media and upload ID.
             client.invalidateConversationDevices(activeChatId)
-            const refreshed = await client.prepareEncryptedMessage(activeChatId, safeText, clientMessageId)
+            const refreshed = await client.prepareEncryptedMessage(activeChatId, encryptedPlaintext, clientMessageId)
             if (!refreshed.envelopes.length) throw new Error('No active recipient devices are ready for encrypted messaging.')
             encrypted = await submitPrepared(refreshed)
           }
           sentMessageId = encrypted.messageId
-          void cacheSallamE2EEMessage(sendSession?.userId || '', activeChatId, encrypted.messageId, safeText).catch((error) => {
+          void cacheSallamE2EEMessage(sendSession?.userId || '', activeChatId, encrypted.messageId, encryptedPlaintext).catch((error) => {
             console.warn('SALLAM encrypted message was sent but could not be cached locally:', error)
           })
           const existingEcho = get().messages[activeChatId]?.find((message) => message.id === encrypted.messageId)
@@ -1910,6 +2024,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
             ...(existingEcho || {}),
             id: encrypted.messageId,
             text: safeText,
+            ...(mediaOptions.kind ? { kind: mediaOptions.kind } : {}),
+            ...(optimisticMedia ? { attachments: optimisticMedia } : {}),
             isEncrypted: true,
             ts: existingEcho?.ts ?? optimisticTs,
             deliveryStatus: existingEcho?.deliveryStatus ?? 'SENT',
@@ -1927,10 +2043,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
               ? { ...chat, lastMessage: messageToPreview(confirmedMessage), lastMessageTs: confirmedMessage.ts }
               : chat),
           }))
-          const isEncryptedConversation = get().chats.find((chat) => chat.id === activeChatId)?.encryptionMode === 'E2EE'
-      if (sendSession?.userId && !isEncryptedConversation) {
-        writeSallamMessagesCache(sendSession.userId, activeChatId, get().messages[activeChatId] || [])
-      }
           return
         }
         if (imageFile) {
