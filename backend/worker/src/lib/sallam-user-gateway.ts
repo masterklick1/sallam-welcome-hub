@@ -199,8 +199,7 @@ export class SallamUserGateway {
       const body = await request.json().catch(() => null) as {
         sessionId?: unknown; conversationId?: unknown; peerId?: unknown;
       } | null;
-      if (!body || !isUuid(body.sessionId) || !isUuid(body.conversationId) || !isUuid(body.peerId) ||
-          body.peerId === this.userId) {
+      if (!body || !isUuid(body.sessionId) || !isUuid(body.conversationId) || !isUuid(body.peerId) ) {
         return new Response("Invalid call authorization", { status: 400 });
       }
       const privacy = await this.state.storage.get<StoredPrivacy>(PRIVACY_KEY);
