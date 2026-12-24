@@ -274,7 +274,7 @@ export default function ChatListScreen({ isDesktop = false }: ChatListScreenProp
 
       {publicGroupsOpen && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/55 p-4" role="dialog" aria-modal="true" aria-label="Открытые группы">
-          <section className="sgo-glass w-full max-w-lg max-h-[min(80vh,680px)] overflow-hidden rounded-3xl flex flex-col shadow-2xl">
+          <section className="sgo-glass w-full max-w-lg sgo-viewport-dialog max-h-[min(80vh,680px)] overflow-hidden rounded-3xl flex flex-col shadow-2xl">
             <header className="flex items-center justify-between gap-3 px-5 py-4 border-b border-black/5 dark:border-white/10">
               <div className="min-w-0"><h2 className="text-lg font-bold text-gray-900 dark:text-white">Открытые группы</h2><p className="text-xs text-gray-500 dark:text-gray-400">Находи сообщества и вступай в них</p></div>
               <button type="button" onClick={() => setPublicGroupsOpen(false)} className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10" aria-label="Закрыть"><X size={19} /></button>

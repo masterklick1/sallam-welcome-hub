@@ -1405,3 +1405,12 @@
 @media (prefers-reduced-motion: reduce) {
   .sgo-call-controls button:focus-visible { scroll-behavior: auto; }
 }
+
+
+/* Dynamic viewport sizing for dialogs and their scroll regions on mobile browsers. */
+.sgo-viewport-dialog { max-height: min(80vh, 680px); }
+.sgo-viewport-scroll { max-height: 48vh; }
+@supports (height: 100dvh) {
+  .sgo-viewport-dialog { max-height: min(80dvh, 680px); }
+  .sgo-viewport-scroll { max-height: 48dvh; }
+}
