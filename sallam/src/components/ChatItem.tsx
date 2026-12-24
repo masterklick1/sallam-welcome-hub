@@ -39,7 +39,7 @@ function ChatItem({ chat, isActive, isHidden = false, onClick }: ChatItemProps) 
     <button
       onClick={onClick}
       className={clsx(
-        'w-full flex items-center gap-3 px-4 py-3 transition-all duration-200 active:scale-[0.98]',
+        'sgo-chat-row w-full flex items-center gap-3 px-3 py-3 transition-all duration-200 active:scale-[0.98]',
         isActive
           ? 'bg-brand/10 dark:bg-brand/20'
           : 'hover:bg-black/5 dark:hover:bg-white/5'
