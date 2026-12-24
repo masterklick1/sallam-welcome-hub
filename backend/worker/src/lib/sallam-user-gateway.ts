@@ -606,33 +606,35 @@ export class SallamUserGateway {
     }
 
     if (command.type === "call_cancel" || command.type === "call_end") {
-      if ((command.type === "call_cancel" && (!isCaller || call.status !== "ringing")) ||
-          (command.type === "call_end" && call.status !== "accepted")) {
-        this.sendError(socket, command.requestId, "CALL_STATE_CONFLICT", "This call cannot be changed in its current state.");
-        return;
-      }
-      const action: CallAction = command.type === "call_cancel" ? "cancelled" : "ended";
+      // Either participant may terminate a call in ringing, connecting or accepted state.
+      const action: CallAction = call.status === "accepted" ? "ended" : "cancelled";
       const updated = await this.state.storage.transaction(async (tx) => {
         const current = await tx.get<StoredCall>(callKey(command.callId));
-        if (!current || (action === "cancelled" ? current.status !== "ringing" : current.status !== "accepted")) return null;
+        if (!current) {
+          if (await tx.get<string>(CALL_ACTIVE_KEY) === command.callId) await tx.delete(CALL_ACTIVE_KEY);
+          return call;
+        }
+        if (current.callerId !== identity.userId && current.calleeId !== identity.userId) return null;
         await tx.delete(callKey(command.callId));
         if (await tx.get<string>(CALL_ACTIVE_KEY) === command.callId) await tx.delete(CALL_ACTIVE_KEY);
         return current;
       });
       if (!updated) {
-        this.sendError(socket, command.requestId, "CALL_STATE_CONFLICT", "This call has already finished.");
+        this.sendError(socket, command.requestId, "FORBIDDEN", "You are not a participant in this call.");
         return;
       }
       const peerId = isCaller ? call.calleeId : call.callerId;
-      await peerGateway(peerId).fetch("https://sallam-realtime/call-action", {
+      const response = await peerGateway(peerId).fetch("https://sallam-realtime/call-action", {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ callId: call.callId, action, actorId: identity.userId }),
-      });
+      }).catch(() => null);
       this.sendLocal({
         event: action === "cancelled" ? "call_canceled" : "call_ended",
         callId: call.callId, conversationId: call.conversationId, userId: identity.userId, mediaType: call.mediaType,
       });
-      this.send(socket, { type: "command_ack", requestId: command.requestId, result: { callId: call.callId, status: action } });
+      this.send(socket, { type: "command_ack", requestId: command.requestId, result: {
+        callId: call.callId, status: action, peerNotified: Boolean(response?.ok),
+      } });
       return;
     }
 
