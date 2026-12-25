@@ -882,9 +882,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const targetChatId = chatId || get().activeChatId
     if (!targetChatId) return
 
-    const tn = getTinode()
     const target = get().chats.find((chat) => chat.id === targetChatId)
     if (!target?.botId) {
+      const tn = getTinode()
       const topic = tn.getTopic(targetChatId)
       if (topic?.isSubscribed()) {
         try {
