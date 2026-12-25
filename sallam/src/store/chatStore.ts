@@ -39,6 +39,10 @@ const e2eeMediaHydrationInFlight = new Map<string, Promise<void>>()
 const e2eeMediaMetadataRecoveryInFlight = new Map<string, Promise<void>>()
 const e2eeMessageCacheKey = (conversationId: string, messageId: string) => `${conversationId}:${messageId}`
 
+function getE2EEMessageStickerId(plaintext: string): string | null {
+  return decodeSallamStickerPayload(plaintext)
+}
+
 function getE2EEMessageDisplayText(plaintext: string): string {
   if (decodeSallamStickerPayload(plaintext)) return ''
   const payload = parseSallamE2EEMediaPayload(plaintext)
@@ -1496,6 +1500,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           return {
             ...message,
             text: getE2EEMessageDisplayText(plaintext),
+            ...(getE2EEMessageStickerId(plaintext) ? { stickerId: getE2EEMessageStickerId(plaintext)! } : {}),
             ...(mediaPayload ? { kind: mediaPayload.kind } : {}),
           }
         })
@@ -1523,6 +1528,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               mergedById.set(id, {
                 ...message,
                 text: getE2EEMessageDisplayText(plaintext),
+                ...(getE2EEMessageStickerId(plaintext) ? { stickerId: getE2EEMessageStickerId(plaintext)! } : {}),
                 ...(mediaPayload ? { kind: mediaPayload.kind } : {}),
               })
             }
@@ -1628,6 +1634,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       senderId: ownMessage ? CURRENT_USER_ID : senderUserId,
       senderName: ownMessage ? t('common.you') : (chat?.name || t('common.user')),
       text: getE2EEMessageDisplayText(plaintext),
+      ...(getE2EEMessageStickerId(plaintext) ? { stickerId: getE2EEMessageStickerId(plaintext)! } : {}),
       ...(mediaPayload ? { kind: mediaPayload.kind } : {}),
       isEncrypted: true,
       ts: messageTime,
@@ -1669,7 +1676,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const cachedPlaintext = decryptedE2EEPlaintextCache.get(e2eeMessageCacheKey(sallamMessage.conversationId, sallamMessage.id))
     const cachedMediaPayload = cachedPlaintext ? parseSallamE2EEMediaPayload(cachedPlaintext) : null
     const mappedWithCache = mapped.isEncrypted && cachedPlaintext !== undefined
-      ? { ...mapped, text: getE2EEMessageDisplayText(cachedPlaintext), ...(cachedMediaPayload ? { kind: cachedMediaPayload.kind } : {}) }
+      ? { ...mapped, text: getE2EEMessageDisplayText(cachedPlaintext), ...(getE2EEMessageStickerId(cachedPlaintext) ? { stickerId: getE2EEMessageStickerId(cachedPlaintext)! } : {}), ...(cachedMediaPayload ? { kind: cachedMediaPayload.kind } : {}) }
       : mapped
     set((state) => {
       const current = state.messages[sallamMessage.conversationId] || []
@@ -1717,7 +1724,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         set((state) => {
           const current = state.messages[sallamMessage.conversationId] || []
           const next = current.map((item) => item.id === sallamMessage.id && item.isEncrypted
-            ? { ...item, text: getE2EEMessageDisplayText(plaintext), ...(mediaPayload ? { kind: mediaPayload.kind } : {}) }
+            ? { ...item, text: getE2EEMessageDisplayText(plaintext), ...(getE2EEMessageStickerId(plaintext) ? { stickerId: getE2EEMessageStickerId(plaintext)! } : {}), ...(mediaPayload ? { kind: mediaPayload.kind } : {}) }
             : item)
           const last = next[next.length - 1]
           return {
