@@ -2107,7 +2107,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         },
         chats: state.chats.map((chat) =>
           chat.id === activeChatId
-            ? { ...chat, lastMessage: toChatPreviewText(safeText) || voiceLabel, lastMessageTs: optimisticTs }
+            ? { ...chat, lastMessage: stickerPayload ? `🙂 ${t('msg.kind.sticker')}` : (toChatPreviewText(safeText) || voiceLabel), lastMessageTs: optimisticTs }
             : chat,
         ),
       }))
