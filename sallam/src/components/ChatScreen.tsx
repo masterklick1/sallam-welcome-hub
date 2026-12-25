@@ -3,7 +3,7 @@ import { formatLastSeen, useT } from '@/lib/i18n'
 import { useUserSettingsStore } from '@/store/userSettingsStore'
 import { useChatStore } from '@/store/chatStore'
 import { isRealtimeConnected, watchSallamPresence } from '@/lib/sallam-realtime'
-import { ArrowLeft, ChevronDown, ChevronUp, EyeOff, Forward, Lock, MoreVertical, Phone, Search, Share2, Trash2, Users, Video, X } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronUp, EyeOff, Forward, Lock, MoreVertical, Phone, Search, Share2, Timer, Trash2, Users, Video, X } from 'lucide-react'
 import MessageBubble, { ReactionsBar, QUICK_REACTIONS } from './MessageBubble'
 import MessageInput from './MessageInput'
 import ChatProfileModal from './ChatProfileModal'
@@ -401,6 +401,24 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
           <MoreVertical size={20} className="text-gray-700 dark:text-gray-300" />
         </button>
       </header>
+
+      {isSallamChat && !chat.isGroup && (chat.disappearAfterSeconds ?? 0) > 0 && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mx-3 mt-2 flex items-start gap-2 rounded-xl border border-brand/20 bg-brand/5 px-3 py-2.5 text-brand dark:bg-brand/10"
+        >
+          <Timer size={17} className="mt-0.5 shrink-0" />
+          <div className="min-w-0">
+            <p className="text-sm font-semibold">
+              {t('disappear.on', {
+                time: t(chat.disappearAfterSeconds === 86400 ? 'disappear.day' : 'disappear.week'),
+              })}
+            </p>
+            <p className="mt-0.5 text-xs text-gray-600 dark:text-gray-300">{t('disappear.note')}</p>
+          </div>
+        </div>
+      )}
 
       {isSallamChat && chat?.pinnedMessageId && (
         <div className="sgo-pinned-message mx-2 my-1 flex items-center justify-between gap-3 rounded-xl border border-white/20 bg-white/70 px-3 py-1.5 shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-black/50">
