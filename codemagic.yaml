@@ -62,15 +62,15 @@ workflows:
               }
           """
 
-          build_types = re.search(r"(?m)^\s*buildTypes\s*\\{", source)
+          build_types = re.search(r"(?m)^\s*buildTypes\s*\{", source)
           if not build_types:
               raise SystemExit("Cannot locate buildTypes in generated Android Gradle file")
 
-          if not re.search(r"(?m)^\s*signingConfigs\s*\\{", source):
+          if not re.search(r"(?m)^\s*signingConfigs\s*\{", source):
               source = source[:build_types.start()] + signing_block + "\n" + source[build_types.start():]
 
-          build_types = re.search(r"(?m)^\s*buildTypes\s*\\{", source)
-          release = re.search(r"(?m)^(\s*)release\s*\\{", source[build_types.end():])
+          build_types = re.search(r"(?m)^\s*buildTypes\s*\{", source)
+          release = re.search(r"(?m)^(\s*)release\s*\{", source[build_types.end():])
           if not release:
               raise SystemExit("Cannot locate release build type")
 
