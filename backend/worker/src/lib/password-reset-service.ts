@@ -26,7 +26,7 @@ export class PasswordResetService {
       throw new ApiError(422, "VALIDATION_FAILED", "Enter a valid email address.");
     }
     const user = await this.prisma.user.findFirst({
-      where: { email, emailVerifiedAt: { not: null }, isActive: true },
+      where: { email, emailVerifiedAt: { not: null }, isActive: true, isBot: false },
       select: { id: true },
     });
     const now = this.now();
