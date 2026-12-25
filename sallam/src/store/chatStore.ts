@@ -582,6 +582,7 @@ function tinodeMsgToMessage(topicId: string, msg: TinodeMessage, myUserId: strin
   // The versioned text payload is the fallback contract shared with SALLAM chats.
   const stickerId = (typeof head?.sticker === 'string' ? head.sticker : parsed.stickerId)
     || decodeSallamStickerPayload(parsed.text)
+    || undefined
   const senderName = resolveSenderName(senderId, myUserId)
   return {
     id: msg.seq ? `${topicId}-${msg.seq}` : `msg_${Date.now()}`,
