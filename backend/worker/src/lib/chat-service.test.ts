@@ -467,3 +467,40 @@ describe("ChatService realtime message payloads", () => {
     });
   });
 });
+
+
+describe("ChatService bot group isolation", () => {
+  it("does not allow a bot principal to be invited when creating a human group", async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const service = new ChatService({ user: { findMany } } as never, "human-user");
+    await expect(service.createGroup({
+      title: "Team",
+      memberIds: ["00000000-0000-4000-8000-000000000001"],
+    })).rejects.toMatchObject({ status: 422 });
+    expect(findMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ["00000000-0000-4000-8000-000000000001"] },
+        isActive: true,
+        isBot: false,
+      },
+      select: { id: true },
+    });
+  });
+
+  it("does not allow adding a bot principal to an existing human group", async () => {
+    const memberFindFirst = vi.fn().mockResolvedValue({ role: "OWNER" });
+    const userFindFirst = vi.fn().mockResolvedValue(null);
+    const service = new ChatService({
+      conversationMember: { findFirst: memberFindFirst },
+      user: { findFirst: userFindFirst },
+    } as never, "human-user");
+    await expect(service.addGroupMember(
+      "00000000-0000-4000-8000-000000000002",
+      "00000000-0000-4000-8000-000000000001",
+    )).rejects.toMatchObject({ status: 404 });
+    expect(userFindFirst).toHaveBeenCalledWith({
+      where: { id: "00000000-0000-4000-8000-000000000001", isActive: true, isBot: false },
+      select: { id: true, displayName: true },
+    });
+  });
+});
