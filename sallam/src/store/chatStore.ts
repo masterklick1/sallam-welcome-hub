@@ -1468,6 +1468,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     sallamMessageLoadsInFlight.add(conversationId)
     let decryptedE2EEMessages = new Map<string, string>()
     const shouldRestoreE2EE = get().chats.find((chat) => chat.id === conversationId)?.encryptionMode === 'E2EE'
+      || (get().messages[conversationId] || []).some((message) => message.isEncrypted)
     try {
       // Restore device-local plaintext before waiting for the network. This keeps
       // already-decrypted history visible immediately after a page reload.
@@ -1558,6 +1559,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
       // cache was already applied above; this server sync only fills cache misses.
       if (shouldRestoreE2EE || incoming.some((message) => message.encryptionVersion != null)) {
         try {
+          // If the conversation was locally empty at startup, its encrypted
+          // history is only known after the server page arrives. Load the
+          // local cache here as a fallback before asking Signal for cache misses.
+          if (!decryptedE2EEMessages.size && incoming.some((message) => message.encryptionVersion != null)) {
+            decryptedE2EEMessages = await readSallamE2EEMessageCache(session.userId, conversationId)
+          }
           const client = await getSallamE2EEClient()
           const history = await client.loadConversationHistory(conversationId, new Set(decryptedE2EEMessages.keys()))
           for (const item of history) {
