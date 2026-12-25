@@ -832,7 +832,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     },
     {
       id: 'travel', name: 'Путешествия', coverUrl: '/stickers/happy-earth.svg',
-      stickers: ['✈️','🚗','🚀','🚲','🚂','🚢','🏝️','🏖️','⛰️','🌍','🌎','🌙','🌴','🏕️','🗺️','🧳','📸','🌅','🌄','🏙️'].map((emoji, i) => ({ id: `travel-${i + 1}`, pack: 'travel', url: i === 0 ? '/stickers/happy-earth.svg' : i === 1 ? '/stickers/rainbow-cloud.svg' : emoji })),
+      stickers: ['✈️','🚗','🚀','🚲','🚂','🚢','🏝️','🏖️','⛰️','🌍','🌎','🌙','🌴','🏕️','🗺️','🧳','📸','🌅','🌄','🏙️'].map((emoji, i) => ({ id: `travel-${i + 1}`, pack: 'travel', url: i === 0 ? '/stickers/happy-earth.svg' : i === 1 ? '/stickers/rainbow-cloud.svg' : emoji, emoji })),
     },
   ],
 
