@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Pause, Play } from 'lucide-react'
 import { downloadSallamAttachment } from '@/lib/sallam-api'
+import { acquireMediaObjectUrl, releaseMediaObjectUrl } from '@/lib/media-url-cache'
 import { useT } from '@/lib/i18n'
 
 const BARS = 28
@@ -51,7 +52,7 @@ export default function VoicePlayer({ attachmentId, directUrl, isOwn }: { attach
 
   useEffect(() => {
     let cancelled = false
-    let objectUrl: string | null = null
+    let objectUrlKey: string | null = null
     setFailed(false)
     setUrl(directUrl || null)
     void (async () => {
@@ -63,9 +64,9 @@ export default function VoicePlayer({ attachmentId, directUrl, isOwn }: { attach
             })
           : attachmentId ? await downloadSallamAttachment(attachmentId) : null
         if (!blob || cancelled) return
-        if (!directUrl) {
-          objectUrl = URL.createObjectURL(blob)
-          setUrl(objectUrl)
+        if (!directUrl && attachmentId) {
+          objectUrlKey = `voice:${attachmentId}`
+          setUrl(acquireMediaObjectUrl(objectUrlKey, blob))
         }
         const analysed = await analyse(blob)
         if (cancelled || !analysed) return
@@ -78,7 +79,7 @@ export default function VoicePlayer({ attachmentId, directUrl, isOwn }: { attach
     })()
     return () => {
       cancelled = true
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
+      if (objectUrlKey) releaseMediaObjectUrl(objectUrlKey)
     }
   }, [attachmentId, directUrl])
 
