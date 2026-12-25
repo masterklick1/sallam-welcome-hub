@@ -697,8 +697,9 @@ describe("E2EERelayService encrypted envelopes", () => {
   });
 });
 describe("E2EERelayService conversation encryption consent", () => {
-  it("waits for the other direct-chat member to accept", async () => {
+  it("waits for the other direct-chat member and allows the requester to retry", async () => {
     const deviceFindMany = vi.fn();
+    const memberAcceptanceUpdate = vi.fn().mockResolvedValue({ count: 1 });
     const service = new E2EERelayService({
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
         $queryRawUnsafe: vi.fn().mockResolvedValue([]),
@@ -707,7 +708,7 @@ describe("E2EERelayService conversation encryption consent", () => {
           members: [{ userId: USER, e2eeAcceptedAt: null }, { userId: PEER, e2eeAcceptedAt: null }],
         }) },
         conversationMember: {
-          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          updateMany: memberAcceptanceUpdate,
           findMany: vi.fn().mockResolvedValue([
             { userId: USER, e2eeAcceptedAt: new Date() },
             { userId: PEER, e2eeAcceptedAt: null },
@@ -721,6 +722,10 @@ describe("E2EERelayService conversation encryption consent", () => {
       enabled: false, acceptedByAll: false, acceptedCount: 1, consentRequested: true,
     });
     expect(deviceFindMany).not.toHaveBeenCalled();
+    expect(memberAcceptanceUpdate).toHaveBeenCalledWith({
+      where: { conversationId: CHAT, userId: USER, leftAt: null },
+      data: { e2eeAcceptedAt: expect.any(Date) },
+    });
   });
 
   it("enables E2EE when each member and the accepting device have keys, ignoring stale unkeyed sessions", async () => {
