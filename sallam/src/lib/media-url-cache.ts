@@ -6,15 +6,9 @@
 type Entry = { url: string; refs: number; revokeTimer: ReturnType<typeof setTimeout> | null };
 const entries = new Map<string, Entry>();
 
-/** Synchronously returns a currently live URL without changing its reference count. */
+/** Pure synchronous lookup; ownership is acquired separately in an effect. */
 export function peekMediaObjectUrl(key: string): string | null {
-  const entry = entries.get(key);
-  if (!entry) return null;
-  if (entry.revokeTimer) {
-    clearTimeout(entry.revokeTimer);
-    entry.revokeTimer = null;
-  }
-  return entry.url;
+  return entries.get(key)?.url ?? null;
 }
 
 export function retainMediaObjectUrl(key: string): string | null {
