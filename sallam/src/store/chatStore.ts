@@ -38,6 +38,7 @@ const decryptedE2EEPlaintextCache = new Map<string, string>()
 const e2eeMediaHydrationInFlight = new Map<string, Promise<void>>()
 const e2eeMediaMetadataRecoveryInFlight = new Map<string, Promise<void>>()
 const e2eeMessageCacheKey = (conversationId: string, messageId: string) => `${conversationId}:${messageId}`
+const initialCachedChats = readContactsCache()
 
 function getE2EEMessageStickerId(plaintext: string): string | null {
   return decodeSallamStickerPayload(plaintext)
@@ -148,7 +149,7 @@ async function hydrateSallamE2EEMedia(
     let decrypted = await getCachedDecryptedMediaBlob(attachmentId).catch(() => null)
     let shouldCache = false
     if (!decrypted) {
-      const encrypted = await downloadSallamAttachment(attachmentId)
+      const encrypted = await downloadSallamAttachment(attachmentId, { cache: false })
       const rawKey = mediaBase64ToBytes(payload.mediaKey)
       const iv = mediaBase64ToBytes(payload.iv)
       try {
@@ -773,9 +774,9 @@ const initialGroupSettings: Record<string, GroupSettings> = {
 }
 
 export const useChatStore = create<ChatState>((set, get) => ({
-  chats: readContactsCache(),
+  chats: initialCachedChats,
   messages: readSallamMessagesCache(),
-  sallamConversationIds: [],
+  sallamConversationIds: initialCachedChats.map((chat) => chat.id),
   activeChatId: null,
   searchQuery: '',
   searchResults: [],
@@ -850,10 +851,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const requestId = ++chatOpenRequestSequence
     if (!id) return
 
+    const cachedChatExists = get().sallamConversationIds.includes(id) || get().chats.some((chat) => chat.id === id)
+    if (cachedChatExists) {
+      // Open from the persisted inbox immediately; network refresh is non-blocking.
+      set({ activeChatId: id, view: 'chat', showEmojiPicker: false, showStickerPicker: false })
+      void get().loadSallamMessages(id).catch((error) => {
+        console.warn('SALLAM background message refresh failed:', error)
+      })
+      return
+    }
+
     const open = async () => {
-      // Cached rows are visible before the authenticated inbox has loaded.
-      // Resolve them through SALLAM, never through the disabled legacy SDK.
-      if (!get().sallamConversationIds.includes(id)) await get().initFromSallam()
+      // Unknown IDs (for example, a direct link) still require authoritative inbox validation.
+      await get().initFromSallam()
       if (requestId !== chatOpenRequestSequence) return
       if (!get().sallamConversationIds.includes(id)) {
         window.alert(t('err.chatLoad'))
@@ -2055,7 +2065,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           mediaPayload = plaintext ? parseSallamE2EEMediaPayload(plaintext) : null
           if (!blob) {
             if (!mediaPayload) throw new Error('Не удалось получить исходный E2EE-ключ вложения. Откройте исходное сообщение и повторите пересылку.')
-            const encryptedBlob = await downloadSallamAttachment(sourceAttachment.id)
+            const encryptedBlob = await downloadSallamAttachment(sourceAttachment.id, { cache: false })
             const rawKey = mediaBase64ToBytes(mediaPayload.mediaKey)
             try {
               blob = await decryptMediaBlob(await encryptedBlob.arrayBuffer(), rawKey, mediaBase64ToBytes(mediaPayload.iv), mediaPayload.mimeType)
