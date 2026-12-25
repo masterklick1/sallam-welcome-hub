@@ -92,7 +92,5 @@ export async function cacheMediaBlob(userId: string, attachmentId: string, blob:
     });
   } catch {
     // Private browsing, quota limits and storage eviction must never break chat media.
-  } finally {
-    db?.close();
   }
 }
