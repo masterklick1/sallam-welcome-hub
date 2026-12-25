@@ -146,6 +146,7 @@ async function hydrateSallamE2EEMedia(
   if (pending) return pending
   const task = (async () => {
     let decrypted = await getCachedDecryptedMediaBlob(attachmentId).catch(() => null)
+    let shouldCache = false
     if (!decrypted) {
       const encrypted = await downloadSallamAttachment(attachmentId)
       const rawKey = mediaBase64ToBytes(payload.mediaKey)
@@ -156,6 +157,7 @@ async function hydrateSallamE2EEMedia(
         rawKey.fill(0)
       }
       if (decrypted.size !== payload.sizeBytes) throw new Error('Decrypted media size does not match its authenticated metadata.')
+      shouldCache = true
     }
     if (decrypted.size !== payload.sizeBytes) throw new Error('Cached media size does not match its authenticated metadata.')
     const url = URL.createObjectURL(decrypted)
@@ -183,7 +185,7 @@ async function hydrateSallamE2EEMedia(
       })
       return { messages: { ...state.messages, [conversationId]: next } }
     })
-    if (applied && !await getCachedDecryptedMediaBlob(attachmentId).catch(() => null)) {
+    if (applied && shouldCache) {
       // Render the decrypted Blob first; IndexedDB re-encryption is best-effort background work.
       void Promise.resolve().then(() => cacheDecryptedMediaBlob(attachmentId, decrypted!)).catch((error) => {
         console.warn('SALLAM encrypted media cache could not be updated:', error)
