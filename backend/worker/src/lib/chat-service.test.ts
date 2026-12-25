@@ -34,6 +34,17 @@ describe("ChatService block enforcement", () => {
     });
   });
 
+
+  it("keeps bot principals out of the human contacts list query", async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const service = new ChatService({ contact: { findMany } } as never, "human-user");
+    await service.listContacts();
+    expect(findMany.mock.calls[0]![0].where.target).toMatchObject({
+      isActive: true,
+      isBot: false,
+    });
+  });
+
   it("does not allow a bot principal to be added as a human contact", async () => {
     const findFirst = vi.fn().mockResolvedValue(null);
     const service = new ChatService({
