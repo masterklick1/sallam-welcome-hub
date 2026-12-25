@@ -114,7 +114,7 @@ export default function EmojiStickerPicker({ onSelectEmoji }: { onSelectEmoji?: 
                       : 'bg-white/60 dark:bg-surface-variant-dark/60 text-gray-600 dark:text-gray-300'
                   }`}
                 >
-                  <span>{pack.coverUrl}</span>
+                  {isSallamStickerImage(pack.coverUrl) ? <img src={pack.coverUrl} alt="" className="h-6 w-6 object-contain" loading="lazy" /> : <span>{pack.coverUrl}</span>}
                   <span>{pack.name}</span>
                 </button>
               ))}
