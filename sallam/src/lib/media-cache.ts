@@ -31,7 +31,7 @@ function openDatabase(): Promise<IDBDatabase> {
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME, { keyPath: 'key', indexes: [{ name: 'cachedAt', keyPath: 'cachedAt' }] });
+        db.createObjectStore(STORE_NAME, { keyPath: 'key' }).createIndex('cachedAt', 'cachedAt', { unique: false });
       } else {
         const store = request.transaction?.objectStore(STORE_NAME);
         if (store && !store.indexNames.contains('cachedAt')) store.createIndex('cachedAt', 'cachedAt', { unique: false });
