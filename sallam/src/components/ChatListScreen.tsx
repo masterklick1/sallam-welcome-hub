@@ -239,7 +239,7 @@ export default function ChatListScreen({ isDesktop = false }: ChatListScreenProp
               </p>
             )}
             {unpinned.map((chat) => (
-              <ChatItem key={chat.id} chat={chat} isHidden={hiddenState.unlocked && hiddenState.ids.includes(chat.id)} onClick={() => setActiveChat(chat.id)} />
+              <ChatItem key={chat.id} chat={chat} isHidden={hiddenState.unlocked && hiddenState.ids.includes(chat.id)} onClick={() => openChatFromList(chat.id)} />
             ))}
           </div>
         )}
