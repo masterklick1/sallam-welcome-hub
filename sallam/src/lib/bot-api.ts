@@ -14,6 +14,7 @@ export interface BotRecord {
   webhook_last_error?: string
   webhook_last_delivery_at?: string
   provision_status?: 'pending' | 'ready' | 'failed'
+  provision_error?: string
 }
 
 interface ApiResponse<T> { success: boolean; data: T | null; error: { message?: string } | null }
