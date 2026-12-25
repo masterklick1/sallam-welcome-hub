@@ -97,6 +97,8 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   const searchInputRef = useRef<HTMLInputElement>(null)
   const [chatMenuOpen, setChatMenuOpen] = useState(false)
   const [disappearBusy, setDisappearBusy] = useState(false)
+  const [blockBusy, setBlockBusy] = useState(false)
+  const [blockFeedback, setBlockFeedback] = useState('')
   const [disappearFeedback, setDisappearFeedback] = useState('')
   const [disappearFeedbackIsError, setDisappearFeedbackIsError] = useState(false)
   const [e2eeBusy, setE2eeBusy] = useState(false)
@@ -583,12 +585,24 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
               </p>
             )}
             <div className="my-1 border-t border-black/10 dark:border-white/10" />
-            <button onClick={() => {
-              const action = chat.blockedByMe ? unblockSallamUser : blockSallamUser
+            <button type="button" disabled={blockBusy} onClick={() => {
+              if (!chat.peerId || blockBusy) return
               if (!chat.blockedByMe && !window.confirm(t('privacy.blockConfirm', { name: chat.name }))) return
-              void action(chat.peerId!).then(() => useChatStore.setState((state) => ({ chats: state.chats.map((item) => item.id === chat.id ? { ...item, blockedByMe: !chat.blockedByMe } : item) }))).catch((error) => console.warn('Could not update block:', error))
+              setBlockBusy(true)
+              setBlockFeedback('')
+              const wasBlocked = !!chat.blockedByMe
+              void (wasBlocked ? unblockSallamUser(chat.peerId) : blockSallamUser(chat.peerId))
+                .then(() => {
+                  useChatStore.setState((state) => ({ chats: state.chats.map((item) => item.id === chat.id ? { ...item, blockedByMe: !wasBlocked } : item) }))
+                  setBlockFeedback('')
+                })
+                .catch((error) => {
+                  console.warn('Could not update block:', error)
+                  setBlockFeedback(error instanceof Error ? error.message : 'Не удалось изменить блокировку.')
+                })
+                .finally(() => setBlockBusy(false))
               setChatMenuOpen(false)
-            }} className="block w-full rounded-xl px-3 py-2 text-left text-sm text-red-500 hover:bg-red-500/10">{t(chat.blockedByMe ? 'privacy.unblock' : 'privacy.block')}</button>
+            }} className="block w-full rounded-xl px-3 py-2 text-left text-sm text-red-500 hover:bg-red-500/10 disabled:opacity-50">{blockBusy ? t('common.loading') : t(chat.blockedByMe ? 'privacy.unblock' : 'privacy.block')}</button>
           </>}
           {chat.isGroup && <button onClick={() => { openGroupSettingsModal(chat.id); setChatMenuOpen(false) }} className="block w-full rounded-xl px-3 py-2 text-left text-sm">{t('chat.groupSettings')}</button>}
           <div className="my-1 border-t border-black/10 dark:border-white/10" />
@@ -903,7 +917,20 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
         />
       )}
 
-      {isSallamChat ? <MessageInput sallamMode /> : <MessageInput />}
+      {isSallamChat && !chat.isGroup && chat.blockedByMe ? (
+        <div className="mx-3 mb-3 flex items-center justify-between gap-3 rounded-xl border border-red-500/15 bg-red-500/5 px-3 py-2 text-xs text-gray-600 dark:text-gray-300" role="status" aria-live="polite">
+          <span className="min-w-0">Вы не сможете писать этому человеку, пока не снимете блокировку.</span>
+          <button type="button" disabled={blockBusy} onClick={() => {
+            if (!chat.peerId || blockBusy) return
+            setBlockBusy(true)
+            void unblockSallamUser(chat.peerId)
+              .then(() => useChatStore.setState((state) => ({ chats: state.chats.map((item) => item.id === chat.id ? { ...item, blockedByMe: false } : item })))
+              .catch((error) => setBlockFeedback(error instanceof Error ? error.message : 'Не удалось разблокировать пользователя.'))
+              .finally(() => setBlockBusy(false))
+          }} className="shrink-0 font-semibold text-brand disabled:opacity-50">{blockBusy ? t('common.loading') : t('privacy.unblock')}</button>
+          {blockFeedback && <span className="basis-full text-red-600 dark:text-red-400">{blockFeedback}</span>}
+        </div>
+      ) : isSallamChat ? <MessageInput sallamMode /> : <MessageInput />}
       <GroupSettingsModal />
     </div>
   )
