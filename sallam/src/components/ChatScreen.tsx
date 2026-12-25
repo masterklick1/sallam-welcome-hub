@@ -924,7 +924,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
             if (!chat.peerId || blockBusy) return
             setBlockBusy(true)
             void unblockSallamUser(chat.peerId)
-              .then(() => useChatStore.setState((state) => ({ chats: state.chats.map((item) => item.id === chat.id ? { ...item, blockedByMe: false } : item })))
+              .then(() => useChatStore.setState((state) => ({ chats: state.chats.map((item) => item.id === chat.id ? { ...item, blockedByMe: false } : item) })))
               .catch((error) => setBlockFeedback(error instanceof Error ? error.message : 'Не удалось разблокировать пользователя.'))
               .finally(() => setBlockBusy(false))
           }} className="shrink-0 font-semibold text-brand disabled:opacity-50">{blockBusy ? t('common.loading') : t('privacy.unblock')}</button>
