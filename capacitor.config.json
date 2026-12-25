@@ -1,0 +1,16 @@
+{
+  "appId": "com.masterklick.sallam",
+  "appName": "SALLAM",
+  "webDir": "www",
+  "server": {
+    "url": "https://sallam-welcome-hub.lovable.app",
+    "cleartext": false,
+    "allowNavigation": [
+      "sallam-welcome-hub.lovable.app"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  }
+}
