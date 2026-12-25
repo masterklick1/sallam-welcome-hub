@@ -3,6 +3,11 @@ workflows:
     name: SALLAM Android APK + AAB
     max_build_duration: 60
     instance_type: linux_x2
+    cache:
+      cache_paths:
+        - $HOME/.bun/install/cache
+        - $CM_BUILD_DIR/node_modules
+        - $HOME/.gradle/caches
     environment:
       android_signing:
         - sallam_keystore
@@ -13,10 +18,12 @@ workflows:
         SALLAM_WEB_URL: "https://sallam-go.lovable.app"
         NODE_OPTIONS: "--max-old-space-size=4096"
     scripts:
-      - name: Install project dependencies
+      - name: Install Bun and project dependencies from bun.lock
         script: |
           set -euo pipefail
-          npm ci
+          npm install --global bun@1.5.0
+          bun --version
+          bun install --frozen-lockfile
       - name: Install Capacitor tooling
         script: |
           set -euo pipefail
