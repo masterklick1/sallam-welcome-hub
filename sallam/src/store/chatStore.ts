@@ -156,9 +156,6 @@ async function hydrateSallamE2EEMedia(
         rawKey.fill(0)
       }
       if (decrypted.size !== payload.sizeBytes) throw new Error('Decrypted media size does not match its authenticated metadata.')
-      void cacheDecryptedMediaBlob(attachmentId, decrypted).catch((error) => {
-        console.warn('SALLAM encrypted media cache could not be updated:', error)
-      })
     }
     if (decrypted.size !== payload.sizeBytes) throw new Error('Cached media size does not match its authenticated metadata.')
     const url = URL.createObjectURL(decrypted)
@@ -186,6 +183,12 @@ async function hydrateSallamE2EEMedia(
       })
       return { messages: { ...state.messages, [conversationId]: next } }
     })
+    if (applied && !await getCachedDecryptedMediaBlob(attachmentId).catch(() => null)) {
+      // Render the decrypted Blob first; IndexedDB re-encryption is best-effort background work.
+      void Promise.resolve().then(() => cacheDecryptedMediaBlob(attachmentId, decrypted!)).catch((error) => {
+        console.warn('SALLAM encrypted media cache could not be updated:', error)
+      })
+    }
     if (!applied) clearDecryptedMediaUrl(attachmentId)
   })()
   e2eeMediaHydrationInFlight.set(key, task)
