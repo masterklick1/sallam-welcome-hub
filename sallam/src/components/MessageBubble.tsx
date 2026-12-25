@@ -9,7 +9,7 @@ import { downloadSallamAttachment, joinSallamGroupByInvite, readSallamSession } 
 import VoicePlayer from './VoicePlayer'
 import { translateSallamText, type TranslationLanguage } from '@/lib/sallam-api'
 import { detectLanguage } from '@/lib/language-detector'
-import { acquireMediaObjectUrl, releaseMediaObjectUrl } from '@/lib/media-url-cache'
+import { acquireMediaObjectUrl, peekMediaObjectUrl, releaseMediaObjectUrl } from '@/lib/media-url-cache'
 import { useUserSettingsStore } from '@/store/userSettingsStore'
 import { isSallamStickerImage } from '@/lib/sallam-sticker'
 
@@ -245,7 +245,16 @@ export default function MessageBubble({
   const [showOriginal, setShowOriginal] = useState(false)
   const [showReactionPicker, setShowReactionPicker] = useState(false)
   const [copiedCodeIndex, setCopiedCodeIndex] = useState<number | null>(null)
-  const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({})
+  const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>(() => {
+    if (message.isEncrypted) return {}
+    const userId = readSallamSession()?.userId || 'anonymous'
+    return Object.fromEntries((message.attachments || [])
+      .filter((item) => !item.localUrl && !item.id.startsWith('local:') && (item.mimeType.startsWith('image/') || item.mimeType.startsWith('video/')))
+      .flatMap((item) => {
+        const url = peekMediaObjectUrl(`attachment:${userId}:${item.id}`)
+        return url ? [[item.id, url]] : []
+      }))
+  })
   const [attachmentLoadErrors, setAttachmentLoadErrors] = useState<Record<string, boolean>>({})
   const attachmentIdsKey = `${message.isEncrypted ? 'e2ee' : 'plain'}:${(message.attachments || []).filter((item) => !message.isEncrypted && !item.localUrl && !item.id.startsWith('local:') && (item.mimeType.startsWith('image/') || item.mimeType.startsWith('video/'))).map((item) => item.id).join('|')}`
 
@@ -253,7 +262,6 @@ export default function MessageBubble({
     let cancelled = false
     const acquiredKeys: string[] = []
     const imageAttachments = message.isEncrypted ? [] : (message.attachments || []).filter((item) => !item.localUrl && !item.id.startsWith('local:') && (item.mimeType.startsWith('image/') || item.mimeType.startsWith('video/')))
-    setAttachmentUrls({})
     setAttachmentLoadErrors({})
     void Promise.all(imageAttachments.map(async (item) => {
       try {
