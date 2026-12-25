@@ -1,0 +1,156 @@
+workflows:
+  sallam-android:
+    name: SALLAM Android APK + AAB
+    max_build_duration: 60
+    instance_type: linux_x2
+    cache:
+      cache_paths:
+        - $HOME/.bun/install/cache
+        - $CM_BUILD_DIR/node_modules
+        - $HOME/.gradle/caches
+    environment:
+      android_signing:
+        - sallam_keystore
+      node: 22
+      java: 21
+      vars:
+        SALLAM_WEB_URL: "https://sallam-go.lovable.app"
+        NODE_OPTIONS: "--max-old-space-size=4096"
+    scripts:
+      - name: Install Bun and project dependencies
+        script: |
+          set -euo pipefail
+          npm install --global bun@1.5.0
+          bun --version
+          bun install --frozen-lockfile
+
+      - name: Install Capacitor tooling without changing project manifests
+        script: |
+          set -euo pipefail
+          bun add --no-save @capacitor/core@^8 @capacitor/cli@^8 @capacitor/android@^8
+
+      - name: Validate hosted SALLAM URL and app identity
+        script: |
+          set -euo pipefail
+          node - <<'NODE'
+          const fs = require("node:fs");
+          const config = JSON.parse(fs.readFileSync("capacitor.config.json", "utf8"));
+          const expected = new URL(process.env.SALLAM_WEB_URL);
+          if (expected.protocol !== "https:" || expected.hostname !== "sallam-go.lovable.app") {
+            throw new Error("SALLAM_WEB_URL must be the approved HTTPS production host");
+          }
+          const configured = new URL(config.server?.url ?? "");
+          if (configured.href !== expected.href) {
+            throw new Error("Capacitor server.url does not match SALLAM_WEB_URL");
+          }
+          if (config.appId !== "com.masterklick.sallam") {
+            throw new Error("Unexpected Android application ID");
+          }
+          NODE
+
+      - name: Prepare Capacitor Android project and call permissions
+        script: |
+          set -euo pipefail
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          android_name = "{http://schemas.android.com/apk/res/android}name"
+          existing = {node.get(android_name) for node in root.findall("uses-permission")}
+          required = (
+              "android.permission.INTERNET",
+              "android.permission.CAMERA",
+              "android.permission.RECORD_AUDIO",
+              "android.permission.MODIFY_AUDIO_SETTINGS",
+          )
+          for permission in required:
+              if permission not in existing:
+                  node = ET.Element("uses-permission")
+                  node.set(android_name, permission)
+                  root.insert(0, node)
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
+          PY
+
+      - name: Verify Codemagic Android signing identity
+        script: |
+          set -euo pipefail
+          test -s "${CM_KEYSTORE_PATH:-}" || { echo "Keystore 'sallam_keystore' is not configured"; exit 1; }
+          test -n "${CM_KEYSTORE_PASSWORD:-}"
+          test -n "${CM_KEY_ALIAS:-}"
+          test -n "${CM_KEY_PASSWORD:-}"
+          keytool -list -keystore "$CM_KEYSTORE_PATH" -storepass "$CM_KEYSTORE_PASSWORD" -alias "$CM_KEY_ALIAS"
+
+      - name: Configure release signing and monotonic Android version
+        script: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          import re
+
+          gradle = Path("android/app/build.gradle")
+          if not gradle.exists():
+              raise SystemExit("Expected Capacitor Groovy file android/app/build.gradle was not generated")
+          source = gradle.read_text()
+
+          signing_block = """
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv("CM_KEYSTORE_PATH"))
+                      storePassword System.getenv("CM_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("CM_KEY_ALIAS")
+                      keyPassword System.getenv("CM_KEY_PASSWORD")
+                  }
+              }
+          """
+          build_types = re.search(r"(?m)^\s*buildTypes\s*\{", source)
+          if not build_types:
+              raise SystemExit("Cannot locate buildTypes block in Android Gradle file")
+          if not re.search(r"(?m)^\s*signingConfigs\s*\{", source):
+              source = source[:build_types.start()] + signing_block + "\n" + source[build_types.start():]
+
+          build_types = re.search(r"(?m)^\s*buildTypes\s*\{", source)
+          release = re.search(r"(?m)^(\s*)release\s*\{", source[build_types.end():])
+          if not release:
+              raise SystemExit("Cannot locate release build type")
+          release_start = build_types.end() + release.end()
+          release_tail = source[release_start:]
+          if "signingConfig signingConfigs.release" not in release_tail.split("\n    }", 1)[0]:
+              indent = release.group(1) + "    "
+              source = source[:release_start] + "\n" + indent + "signingConfig signingConfigs.release" + source[release_start:]
+
+          build_number = int(os.environ.get("BUILD_NUMBER", "1"))
+          if build_number < 1 or build_number > 2100000000:
+              raise SystemExit(f"Invalid Android versionCode from BUILD_NUMBER: {build_number}")
+          version = re.search(r"(?m)^(\s*)versionCode\s+\d+\s*$", source)
+          if not version:
+              raise SystemExit("Cannot locate versionCode in Android defaultConfig")
+          source = source[:version.start()] + f"{version.group(1)}versionCode {build_number}" + source[version.end():]
+          gradle.write_text(source)
+          print(f"Configured Android versionCode={build_number}")
+          PY
+
+      - name: Build and verify signed APK and AAB
+        script: |
+          set -euo pipefail
+          cd android
+          chmod +x gradlew
+          ./gradlew clean assembleRelease bundleRelease
+          APK="app/build/outputs/apk/release/app-release.apk"
+          AAB="app/build/outputs/bundle/release/app-release.aab"
+          test -s "$APK"
+          test -s "$AAB"
+          apksigner verify --verbose "$APK"
+          jarsigner -verify "$AAB"
+
+    artifacts:
+      - android/app/build/outputs/apk/release/*.apk
+      - android/app/build/outputs/bundle/release/*.aab
