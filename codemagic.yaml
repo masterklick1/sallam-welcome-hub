@@ -44,14 +44,14 @@ workflows:
           test -n "${CM_KEYSTORE_PASSWORD:-}"
           test -n "${CM_KEY_ALIAS:-}"
           test -n "${CM_KEY_PASSWORD:-}"
-          GRADLE_FILE="android/app/build.gradle"
-          if ! grep -q "signingConfigs" "$GRADLE_FILE"; then
-            python3 - <<'PY'
+          python3 - <<'PY'
           from pathlib import Path
           import re
+
           p = Path("android/app/build.gradle")
-          s = p.read_text()
-          signing = """
+          source = p.read_text()
+
+          signing_block = """
               signingConfigs {
                   release {
                       storeFile file(System.getenv("CM_KEYSTORE_PATH"))
@@ -61,21 +61,26 @@ workflows:
                   }
               }
           """
-          build_types = re.search(r"(?m)^\\s*buildTypes\\s*\\{", s)
+
+          build_types = re.search(r"(?m)^\\s*buildTypes\\s*\\{", source)
           if not build_types:
               raise SystemExit("Cannot locate buildTypes in generated Android Gradle file")
-          if "signingConfigs" not in s:
-              s = s[:build_types.start()] + signing + "\\n" + s[build_types.start():]
-          build_types = re.search(r"(?m)^\\s*buildTypes\\s*\\{", s)
-          release = re.search(r"(?m)^(\\s*)release\\s*\\{", s[build_types.end():])
+
+          if not re.search(r"(?m)^\\s*signingConfigs\\s*\\{", source):
+              source = source[:build_types.start()] + signing_block + "\\n" + source[build_types.start():]
+
+          build_types = re.search(r"(?m)^\\s*buildTypes\\s*\\{", source)
+          release = re.search(r"(?m)^(\\s*)release\\s*\\{", source[build_types.end():])
           if not release:
               raise SystemExit("Cannot locate release build type")
-          insert_at = build_types.end() + release.end()
-          indent = release.group(1) + "    "
-          s = s[:insert_at] + "\\n" + indent + "signingConfig signingConfigs.release" + s[insert_at:]
-          p.write_text(s)
+
+          release_body_start = build_types.end() + release.end()
+          if "signingConfig signingConfigs.release" not in source[release_body_start:]:
+              indent = release.group(1) + "    "
+              source = source[:release_body_start] + "\\n" + indent + "signingConfig signingConfigs.release" + source[release_body_start:]
+
+          p.write_text(source)
           PY
-          fi
       - name: Build release APK and AAB
         script: |
           set -euo pipefail
