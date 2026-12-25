@@ -1,6 +1,7 @@
 import { useChatStore } from '@/store/chatStore'
 import { useT } from '@/lib/i18n'
 import { X } from 'lucide-react'
+import { isSallamStickerImage } from '@/lib/sallam-sticker'
 
 const COMMON_EMOJIS: string[][] = [
   ['🥹', '😊', '😁', '🤩', '😎', '🥳'],
@@ -127,7 +128,11 @@ export default function EmojiStickerPicker({ onSelectEmoji }: { onSelectEmoji?: 
                   onClick={() => handleStickerSelect(sticker.url)}
                   className="w-16 h-16 flex items-center justify-center text-[34px] hover:bg-black/5 dark:hover:bg-white/5 rounded-xl transition-all duration-200 hover:scale-105 active:scale-95"
                 >
-                  {sticker.emoji}
+                  {isSallamStickerImage(sticker.url) ? (
+                    <img src={sticker.url} alt={sticker.emoji} loading="lazy" className="h-14 w-14 object-contain" draggable={false} />
+                  ) : (
+                    sticker.emoji
+                  )}
                 </button>
               ))}
             </div>
