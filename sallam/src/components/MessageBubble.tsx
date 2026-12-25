@@ -282,8 +282,9 @@ export default function MessageBubble({
         return null
       }
     })).then((entries) => {
-      if (cancelled) acquiredKeys.forEach(releaseMediaObjectUrl)
-      else setAttachmentUrls(Object.fromEntries(entries.filter((entry): entry is readonly [string, string] => !!entry)))
+      // Cleanup owns every acquired reference, including retained URLs. Do not
+      // release again here when cancelled: that would decrement the same ref twice.
+      if (!cancelled) setAttachmentUrls(Object.fromEntries(entries.filter((entry): entry is readonly [string, string] => !!entry)))
     })
     return () => {
       cancelled = true
