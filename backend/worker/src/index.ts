@@ -717,7 +717,7 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
     if (isRead) data = await service.list();
     else if (path === "/api/v1/bots" && request.method === "POST") { data = await service.create(body); status = 201; }
     else {
-      const match = path.match(/^\\/api\\/v1\\/bots\\/([0-9a-f-]{36})(?:\\/(tokens\\/(?:regenerate|revoke)|webhook|updates\\/(?:test|incoming)))?$/i);
+      const match = path.match(/^\/api\/v1\/bots\/([0-9a-f-]{36})(?:\/(tokens\/(?:regenerate|revoke)|webhook|updates\/(?:test|incoming)))?$/i);
       if (!match) throw new ApiError(404, "NOT_FOUND", "Route not found.");
       const botId = match[1]!;
       const action = match[2] || "";
