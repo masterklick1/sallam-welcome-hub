@@ -9,6 +9,7 @@ import { downloadSallamAttachment, joinSallamGroupByInvite } from '@/lib/sallam-
 import VoicePlayer from './VoicePlayer'
 import { translateSallamText, type TranslationLanguage } from '@/lib/sallam-api'
 import { detectLanguage } from '@/lib/language-detector'
+import { acquireMediaObjectUrl, releaseMediaObjectUrl } from '@/lib/media-url-cache'
 import { useUserSettingsStore } from '@/store/userSettingsStore'
 import { isSallamStickerImage } from '@/lib/sallam-sticker'
 
@@ -250,15 +251,17 @@ export default function MessageBubble({
 
   useEffect(() => {
     let cancelled = false
-    const created: string[] = []
+    const acquiredKeys: string[] = []
     const imageAttachments = message.isEncrypted ? [] : (message.attachments || []).filter((item) => !item.localUrl && !item.id.startsWith('local:') && (item.mimeType.startsWith('image/') || item.mimeType.startsWith('video/')))
     setAttachmentUrls({})
     setAttachmentLoadErrors({})
     void Promise.all(imageAttachments.map(async (item) => {
       try {
         const blob = await downloadSallamAttachment(item.id)
-        const url = URL.createObjectURL(blob)
-        created.push(url)
+        if (cancelled) return null
+        const cacheKey = `attachment:${item.id}`
+        const url = acquireMediaObjectUrl(cacheKey, blob)
+        acquiredKeys.push(cacheKey)
         return [item.id, url] as const
       } catch (error) {
         console.error('SALLAM attachment download failed:', error)
@@ -266,12 +269,12 @@ export default function MessageBubble({
         return null
       }
     })).then((entries) => {
-      if (cancelled) created.forEach((url) => URL.revokeObjectURL(url))
+      if (cancelled) acquiredKeys.forEach(releaseMediaObjectUrl)
       else setAttachmentUrls(Object.fromEntries(entries.filter((entry): entry is readonly [string, string] => !!entry)))
     })
     return () => {
       cancelled = true
-      created.forEach((url) => URL.revokeObjectURL(url))
+      acquiredKeys.forEach(releaseMediaObjectUrl)
     }
   }, [attachmentIdsKey])
 
