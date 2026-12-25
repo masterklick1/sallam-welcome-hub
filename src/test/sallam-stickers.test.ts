@@ -4,10 +4,7 @@ import { decodeSallamStickerPayload, encodeSallamStickerPayload, isSallamSticker
 vi.mock("../../sallam/src/lib/i18n", () => ({ t: (key: string) => key }));
 
 type Mapped = { stickerId?: string; text: string; deleted?: boolean };
-const adapterPath = "../../sallam/src/lib/sallam-chat-adapter";
-const { mapSallamMessageToMessage } = (await import(/* @vite-ignore */ adapterPath)) as {
-  mapSallamMessageToMessage: (message: Record<string, unknown>, currentUserId: string) => Mapped;
-};
+import { mapSallamMessageToMessage } from "../../sallam/src/lib/sallam-chat-adapter";
 
 const base = {
   id: "sticker-message", conversationId: "chat-1", senderId: "peer", kind: "TEXT",
@@ -43,6 +40,9 @@ describe("SALLAM sticker message contract", () => {
     expect(isSallamStickerImage("https://cdn.example.com/sticker.webp")).toBe(true);
     expect(isSallamStickerImage("//evil.example/sticker.svg")).toBe(false);
     expect(isSallamStickerImage("javascript:alert(1)")).toBe(false);
+    expect(isSallamStickerImage("https://user:pass@cdn.example.com/sticker.webp")).toBe(false);
+    expect(isSallamStickerImage("/private/sticker.svg")).toBe(false);
+    expect(isSallamStickerImage("/stickers/../private.svg")).toBe(false);
   });
 
   it("rejects malformed and oversized sticker payloads", () => {
