@@ -120,7 +120,21 @@ export default function EmojiStickerPicker({ onSelectEmoji }: { onSelectEmoji?: 
                       : 'bg-white/60 dark:bg-surface-variant-dark/60 text-gray-600 dark:text-gray-300'
                   }`}
                 >
-                  {isSallamStickerImage(pack.coverUrl) ? <img src={pack.coverUrl} alt="" className="h-6 w-6 object-contain" loading="lazy" /> : <span>{pack.coverUrl}</span>}
+                  {isSallamStickerImage(pack.coverUrl) ? (
+                    <span className="relative inline-flex h-6 w-6 items-center justify-center">
+                      <img
+                        src={pack.coverUrl}
+                        alt=""
+                        className="h-6 w-6 object-contain"
+                        loading="lazy"
+                        onError={(event) => {
+                          event.currentTarget.style.display = 'none'
+                          event.currentTarget.nextElementSibling?.classList.remove('hidden')
+                        }}
+                      />
+                      <span className="hidden text-lg leading-none">{pack.stickers[0]?.emoji || '✨'}</span>
+                    </span>
+                  ) : <span>{pack.coverUrl}</span>}
                   <span>{pack.name}</span>
                 </button>
               ))}
@@ -135,7 +149,20 @@ export default function EmojiStickerPicker({ onSelectEmoji }: { onSelectEmoji?: 
                   className="w-16 h-16 flex items-center justify-center text-[34px] hover:bg-black/5 dark:hover:bg-white/5 rounded-xl transition-all duration-200 hover:scale-105 active:scale-95"
                 >
                   {isSallamStickerImage(sticker.url) ? (
-                    <img src={sticker.url} alt={sticker.emoji} loading="lazy" className="h-14 w-14 object-contain" draggable={false} />
+                    <span className="relative inline-flex h-14 w-14 items-center justify-center">
+                      <img
+                        src={sticker.url}
+                        alt={sticker.emoji}
+                        loading="lazy"
+                        className="h-14 w-14 object-contain"
+                        draggable={false}
+                        onError={(event) => {
+                          event.currentTarget.style.display = 'none'
+                          event.currentTarget.nextElementSibling?.classList.remove('hidden')
+                        }}
+                      />
+                      <span className="hidden text-[34px] leading-none">{sticker.emoji}</span>
+                    </span>
                   ) : (
                     sticker.emoji
                   )}
