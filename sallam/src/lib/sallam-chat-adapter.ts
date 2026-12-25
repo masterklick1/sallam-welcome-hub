@@ -109,7 +109,7 @@ export function mapSallamMessageToMessage(message: SallamMessage, currentUserId:
     senderId: isOwnMessage ? 'usr_me' : message.senderId,
     senderName: isOwnMessage ? t('common.you') : (message.sender?.displayName || message.sender?.username || t('common.user')),
     kind: message.kind,
-    ...(stickerId ? { stickerId } : {}),
+    ...(!message.deletedAt && stickerId ? { stickerId } : {}),
     text: message.deletedAt
       ? t('msg.deleted')
       : message.encryptionVersion
