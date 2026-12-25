@@ -403,8 +403,10 @@ export class E2EERelayService {
       }
       if (conversation.encryptionMode === "E2EE") return { enabled: true, acceptedByAll: true, missingDeviceCount: 0 };
 
+      // Repeated accepts are intentional: they refresh the request and let the
+      // API re-notify the peer if the first realtime event was missed.
       const acceptance = await tx.conversationMember.updateMany({
-        where: { conversationId, userId, leftAt: null, e2eeAcceptedAt: null },
+        where: { conversationId, userId, leftAt: null },
         data: { e2eeAcceptedAt: now },
       });
       const members = await tx.conversationMember.findMany({
@@ -413,7 +415,7 @@ export class E2EERelayService {
       });
       const acceptedByAll = members.length === 2 && members.every((member) => member.e2eeAcceptedAt !== null);
       if (!acceptedByAll) {
-        return { enabled: false, acceptedByAll: false, acceptedCount: members.filter((member) => member.e2eeAcceptedAt !== null).length, missingDeviceCount: 0, consentRequested: acceptance.count > 0 };
+        return { enabled: false, acceptedByAll: false, acceptedCount: members.filter((member) => member.e2eeAcceptedAt !== null).length, missingDeviceCount: 0, consentRequested: true };
       }
 
       const memberIds = members.map((member) => member.userId);
@@ -422,11 +424,18 @@ export class E2EERelayService {
           userId: { in: memberIds },
           sessions: { some: { revokedAt: null, expiresAt: { gt: now } } },
         },
-        select: { id: true, e2eeKeyBundle: { select: { id: true } } },
+        select: { id: true, userId: true, e2eeKeyBundle: { select: { id: true } } },
       });
-      const missingDeviceCount = activeDevices.filter((device) => !device.e2eeKeyBundle).length;
-      if (activeDevices.length === 0 || missingDeviceCount > 0 || !activeDevices.some((device) => device.id === deviceId)) {
-        return { enabled: false, acceptedByAll: true, acceptedCount: 2, missingDeviceCount: Math.max(missingDeviceCount, activeDevices.length === 0 ? 1 : 0) };
+      // Old active sessions without a bundle must not block the whole chat.
+      // Each member needs at least one active keyed device, and the device
+      // performing this acceptance must itself have a registered bundle.
+      const membersMissingKeyedDevice = memberIds.filter((memberId) =>
+        !activeDevices.some((device) => device.userId === memberId && !!device.e2eeKeyBundle));
+      const currentDeviceReady = activeDevices.some((device) =>
+        device.id === deviceId && !!device.e2eeKeyBundle);
+      const missingDeviceCount = membersMissingKeyedDevice.length + (currentDeviceReady ? 0 : 1);
+      if (missingDeviceCount > 0) {
+        return { enabled: false, acceptedByAll: true, acceptedCount: 2, missingDeviceCount };
       }
 
       await tx.conversation.updateMany({
