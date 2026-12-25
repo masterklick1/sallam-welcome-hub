@@ -59,6 +59,7 @@ export function mapSallamConversationToChat(
     blockedByMe: peer?.blockedByMe ?? false,
     encryptionMode: conversation.encryptionMode ?? 'PLAINTEXT',
     pinnedMessageId: conversation.pinnedMessageId ?? null,
+    disappearAfterSeconds: conversation.disappearAfterSeconds ?? null,
     ...(conversation.pinnedMessage ? { pinnedMessage: {
       id: conversation.pinnedMessage.id,
       chatId: conversation.id,
