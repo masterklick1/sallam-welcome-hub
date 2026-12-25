@@ -93,6 +93,8 @@ export interface Chat {
   blockedByMe?: boolean
   encryptionMode?: 'PLAINTEXT' | 'E2EE'
   pinnedMessageId?: string | null
+  /** Lifetime in seconds for newly sent messages; null means no expiry. */
+  disappearAfterSeconds?: number | null
   pinnedMessage?: Message
   e2eeAcceptedByMe?: boolean
   e2eeConsentRequestedBy?: string
