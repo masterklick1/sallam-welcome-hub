@@ -30,6 +30,47 @@ export default function App() {
     document.documentElement.classList.toggle('dark', darkMode)
   }, [darkMode])
 
+  // Android/browser system Back is delivered as a history pop. Keep one
+  // in-app guard while a nested screen is open so Back returns to the previous
+  // SALLAM screen instead of leaving the app.
+  useEffect(() => {
+    const backGuardKey = '__sallamBackGuard'
+    const pushBackGuard = () => {
+      const currentState = window.history.state
+      const nextState = currentState && typeof currentState === 'object'
+        ? { ...currentState, [backGuardKey]: true }
+        : { [backGuardKey]: true }
+      window.history.pushState(nextState, '', window.location.href)
+    }
+
+    const ensureBackGuard = () => {
+      const currentState = window.history.state
+      if (!currentState || typeof currentState !== 'object' || currentState[backGuardKey] !== true) {
+        pushBackGuard()
+      }
+    }
+
+    const handleSystemBack = () => {
+      const state = useChatStore.getState()
+      const hasInAppScreen = state.view !== 'chatList' || !!state.activeChatId
+      if (!hasInAppScreen && !state.fullscreenImage) return
+
+      // Re-arm synchronously before changing React state; this prevents the
+      // WebView/browser from navigating away while the screen transition renders.
+      pushBackGuard()
+      if (state.fullscreenImage) {
+        state.setFullscreenImage(null)
+        return
+      }
+      state.goBack()
+    }
+
+    ensureBackGuard()
+    window.addEventListener('popstate', handleSystemBack)
+    return () => window.removeEventListener('popstate', handleSystemBack)
+  }, [view, activeChatId, fullscreenImage])
+
+
   useEffect(() => {
     document.documentElement.lang = language
   }, [language])
