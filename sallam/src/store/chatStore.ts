@@ -2007,29 +2007,168 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (targetChats.some((target, index) => !target || !get().sallamConversationIds.includes(targets[index]))) throw new Error('Выбранный чат недоступен.')
     const text = source.originalText || source.text || ''
     const attachments = source.attachments || []
+    if (attachments.length > 1) throw new Error('Пересылка нескольких вложений одним сообщением пока не поддерживается.')
+    const sourceAttachment = attachments[0]
+    let sourceMediaPromise: Promise<{ blob: Blob; fileName: string; mimeType: string; kind: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE' | 'FILE'; durationMs?: number; width?: number; height?: number }> | null = null
+    const getSourceMedia = () => {
+      if (!sourceAttachment) throw new Error('У исходного сообщения нет вложения.')
+      if (sourceMediaPromise) return sourceMediaPromise
+      sourceMediaPromise = (async () => {
+        const fallbackKind = sourceAttachment.mimeType?.startsWith('image/') ? 'IMAGE'
+          : sourceAttachment.mimeType?.startsWith('video/') ? 'VIDEO'
+            : sourceAttachment.mimeType?.startsWith('audio/') ? 'AUDIO' : 'FILE'
+        let mediaPayload: ReturnType<typeof parseSallamE2EEMediaPayload> = null
+        let blob: Blob | null = null
+        if (sourceAttachment.localUrl) {
+          try {
+            const response = await fetch(sourceAttachment.localUrl)
+            if (response.ok) blob = await response.blob()
+          } catch {
+            // A stale object URL after reload is expected; continue with the secure media cache/download path.
+          }
+        }
+        if (!blob) blob = await getCachedDecryptedMediaBlob(sourceAttachment.id)
+        if (source.isEncrypted) {
+          const session = readSallamSession()
+          if (!session?.userId) throw new Error('Сессия недоступна для расшифровки вложения.')
+          let plaintext = decryptedE2EEPlaintextCache.get(e2eeMessageCacheKey(activeChatId, source.id))
+          if (!plaintext) {
+            const cached = await readSallamE2EEMessageCache(session.userId, activeChatId)
+            for (const [cachedId, cachedText] of cached) decryptedE2EEPlaintextCache.set(e2eeMessageCacheKey(activeChatId, cachedId), cachedText)
+            plaintext = cached.get(source.id)
+          }
+          if (!plaintext) {
+            const client = await getSallamE2EEClient()
+            const history = await client.loadConversationHistory(activeChatId, new Set())
+            const recovered = history.find((item) => item.messageId === source.id)
+            if (recovered) {
+              plaintext = recovered.plaintext
+              decryptedE2EEPlaintextCache.set(e2eeMessageCacheKey(activeChatId, source.id), plaintext)
+              void cacheSallamE2EEMessage(session.userId, activeChatId, source.id, plaintext).catch(() => undefined)
+            }
+          }
+          mediaPayload = plaintext ? parseSallamE2EEMediaPayload(plaintext) : null
+          if (!blob) {
+            if (!mediaPayload) throw new Error('Не удалось получить исходный E2EE-ключ вложения. Откройте исходное сообщение и повторите пересылку.')
+            const encryptedBlob = await downloadSallamAttachment(sourceAttachment.id)
+            const rawKey = mediaBase64ToBytes(mediaPayload.mediaKey)
+            try {
+              blob = await decryptMediaBlob(await encryptedBlob.arrayBuffer(), rawKey, mediaBase64ToBytes(mediaPayload.iv), mediaPayload.mimeType)
+            } finally {
+              rawKey.fill(0)
+            }
+          }
+          if (mediaPayload && blob.size !== mediaPayload.sizeBytes) throw new Error('Размер расшифрованного вложения не совпадает с исходными данными.')
+        } else if (!blob) {
+          blob = await downloadSallamAttachment(sourceAttachment.id)
+        }
+        if (!blob || blob.size < 1) throw new Error('Исходное вложение пустое или недоступно.')
+        const messageKind = source.kind === 'IMAGE' || source.kind === 'VIDEO' || source.kind === 'AUDIO' || source.kind === 'VOICE' || source.kind === 'FILE'
+          ? source.kind
+          : fallbackKind
+        return {
+          blob,
+          fileName: mediaPayload?.fileName || sourceAttachment.fileName || 'attachment',
+          mimeType: mediaPayload?.mimeType || sourceAttachment.mimeType || blob.type || 'application/octet-stream',
+          kind: mediaPayload?.kind || messageKind,
+          ...(mediaPayload?.durationMs !== undefined ? { durationMs: mediaPayload.durationMs } : {}),
+          ...(mediaPayload?.width !== undefined ? { width: mediaPayload.width } : {}),
+          ...(mediaPayload?.height !== undefined ? { height: mediaPayload.height } : {}),
+        }
+      })()
+      return sourceMediaPromise
+    }
     const sendToTarget = async (targetId: string) => {
       const target = get().chats.find((chat) => chat.id === targetId)
       if (target?.encryptionMode === 'E2EE') {
-        if (attachments.length) throw new Error('Пересылка вложений в E2EE-чат пока не поддерживается.')
-        if (!text.trim()) throw new Error('У сообщения нет расшифрованного текста для пересылки.')
+        if (!attachments.length && !text.trim()) throw new Error('У сообщения нет текста или вложения для пересылки.')
         const client = await getSallamE2EEClient()
         const clientEnvelopeId = crypto.randomUUID()
-        const prepared = await client.prepareEncryptedMessage(targetId, text, clientEnvelopeId)
-        if (!prepared.envelopes.length) throw new Error('Нет активных устройств E2EE для выбранного чата.')
-        let encrypted: Awaited<ReturnType<typeof client.submitPreparedMessage>>
+        let encryptedPlaintext = text
+        let mediaOptions: { uploadId?: string; kind?: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE' | 'FILE' } = {}
+        let optimisticMedia: Message['attachments'] | undefined
+        let stagedUploadId: string | null = null
+        let mediaBlob: Blob | null = null
         try {
-          encrypted = await sendSallamE2EEEnvelopesRealtime({ conversationId: targetId, clientEnvelopeId: prepared.clientEnvelopeId, protocolVersion: 1, envelopes: prepared.envelopes, isForwarded: true })
-        } catch (realtimeError) {
-          try { encrypted = await client.submitPreparedMessage(targetId, prepared, true) }
-          catch (httpError) { throw httpError || realtimeError }
+          if (sourceAttachment) {
+            const media = await getSourceMedia()
+            mediaBlob = media.blob
+            const { encryptedBlob, rawKey, iv } = await encryptMediaFile(media.blob)
+            try {
+              const encryptedFile = new File([encryptedBlob], 'encrypted.bin', { type: 'application/octet-stream' })
+              const uploaded = await uploadSallamFile(encryptedFile, undefined, { encrypted: true })
+              stagedUploadId = uploaded.uploadId
+              encryptedPlaintext = JSON.stringify({
+                v: 1,
+                type: 'media',
+                ...(text.trim() ? { text } : {}),
+                mediaKey: mediaBytesToBase64(rawKey),
+                iv: mediaBytesToBase64(iv),
+                fileName: media.fileName,
+                mimeType: media.mimeType,
+                sizeBytes: media.blob.size,
+                kind: media.kind,
+                ...(media.durationMs !== undefined ? { durationMs: media.durationMs } : {}),
+                ...(media.width !== undefined ? { width: media.width } : {}),
+                ...(media.height !== undefined ? { height: media.height } : {}),
+              })
+            } finally {
+              rawKey.fill(0)
+            }
+            mediaOptions = { uploadId: stagedUploadId, kind: media.kind }
+            optimisticMedia = [{ id: stagedUploadId, fileName: media.fileName, mimeType: media.mimeType, sizeBytes: media.blob.size }]
+          }
+          const prepared = await client.prepareEncryptedMessage(targetId, encryptedPlaintext, clientEnvelopeId)
+          if (!prepared.envelopes.length) throw new Error('Нет активных устройств E2EE для выбранного чата.')
+          const submitPrepared = async (payload: typeof prepared) => {
+            try {
+              return await sendSallamE2EEEnvelopesRealtime({
+                conversationId: targetId,
+                clientEnvelopeId: payload.clientEnvelopeId,
+                protocolVersion: 1,
+                envelopes: payload.envelopes,
+                ...mediaOptions,
+                isForwarded: true,
+              })
+            } catch (realtimeError) {
+              try { return await client.submitPreparedMessage(targetId, payload, true, mediaOptions) }
+              catch (httpError) { throw httpError || realtimeError }
+            }
+          }
+          let encrypted: Awaited<ReturnType<typeof client.submitPreparedMessage>>
+          try {
+            encrypted = await submitPrepared(prepared)
+          } catch (error) {
+            const errorCode = error && typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code) : ''
+            if (errorCode !== 'E2EE_DEVICE_SET_CHANGED') throw error
+            client.invalidateConversationDevices(targetId)
+            const refreshed = await client.prepareEncryptedMessage(targetId, encryptedPlaintext, clientEnvelopeId)
+            if (!refreshed.envelopes.length) throw new Error('Нет активных устройств E2EE для выбранного чата.')
+            encrypted = await submitPrepared(refreshed)
+          }
+          const session = readSallamSession()
+          void cacheSallamE2EEMessage(session?.userId || '', targetId, encrypted.messageId, encryptedPlaintext).catch((error) => console.warn('Forwarded E2EE message was sent but local cache failed:', error))
+          const forwardedMessage: Message = {
+            id: encrypted.messageId, chatId: targetId, senderId: CURRENT_USER_ID, senderName: t('common.you'),
+            text: sourceAttachment ? (text || '') : text,
+            ...(mediaOptions.kind ? { kind: mediaOptions.kind } : {}),
+            ...(optimisticMedia ? { attachments: optimisticMedia } : {}),
+            isEncrypted: true, isForwarded: true, ts: new Date(), read: false, deliveryStatus: 'SENT',
+          }
+          if (sourceAttachment && mediaBlob && optimisticMedia?.[0]) {
+            const localUrl = URL.createObjectURL(mediaBlob)
+            setDecryptedMediaUrl(optimisticMedia[0].id, localUrl)
+            void cacheDecryptedMediaBlob(optimisticMedia[0].id, mediaBlob).catch(() => undefined)
+            forwardedMessage.attachments = [{ ...optimisticMedia[0], localUrl }]
+          }
+          set((state) => ({
+            messages: { ...state.messages, [targetId]: [...(state.messages[targetId] || []).filter((item) => item.id !== encrypted.messageId), forwardedMessage] },
+            chats: state.chats.map((chat) => chat.id === targetId ? { ...chat, lastMessage: '↪️ Переслано', lastMessageTs: forwardedMessage.ts } : chat),
+          }))
+        } catch (error) {
+          if (stagedUploadId) await discardSallamUpload(stagedUploadId).catch(() => undefined)
+          throw error
         }
-        const session = readSallamSession()
-        void cacheSallamE2EEMessage(session?.userId || '', targetId, encrypted.messageId, text).catch((error) => console.warn('Forwarded E2EE message was sent but local cache failed:', error))
-        const forwardedMessage: Message = { id: encrypted.messageId, chatId: targetId, senderId: CURRENT_USER_ID, senderName: t('common.you'), text, isEncrypted: true, isForwarded: true, ts: new Date(), read: false, deliveryStatus: 'SENT' }
-        set((state) => ({
-          messages: { ...state.messages, [targetId]: [...(state.messages[targetId] || []).filter((item) => item.id !== encrypted.messageId), forwardedMessage] },
-          chats: state.chats.map((chat) => chat.id === targetId ? { ...chat, lastMessage: '↪️ Переслано', lastMessageTs: forwardedMessage.ts } : chat),
-        }))
         return
       }
       const kind = attachments.length
@@ -2044,6 +2183,25 @@ export const useChatStore = create<ChatState>((set, get) => ({
           messages: { ...state.messages, [targetId]: [...(state.messages[targetId] || []).filter((item) => item.id !== mapped.id), mapped] },
           chats: state.chats.map((chat) => chat.id === targetId ? { ...chat, lastMessage: mapped.text || "↪️ Переслано", lastMessageTs: mapped.ts } : chat),
         }))
+        return
+      }
+      if (source.isEncrypted) {
+        const media = await getSourceMedia()
+        const plainFile = new File([media.blob], media.fileName, { type: media.mimeType })
+        const uploaded = await uploadSallamFile(plainFile)
+        try {
+          const sent = await sendSallamMessage({
+            conversationId: targetId, text, kind: media.kind, isForwarded: true, uploadId: uploaded.uploadId,
+          })
+          const mapped = mapSallamMessageToMessage(sent, readSallamSession()?.userId || '')
+          set((state) => ({
+            messages: { ...state.messages, [targetId]: [...(state.messages[targetId] || []).filter((item) => item.id !== mapped.id), mapped] },
+            chats: state.chats.map((chat) => chat.id === targetId ? { ...chat, lastMessage: '↪️ Переслано', lastMessageTs: mapped.ts } : chat),
+          }))
+        } catch (error) {
+          await discardSallamUpload(uploaded.uploadId).catch(() => undefined)
+          throw error
+        }
         return
       }
       await sendSallamMessage({
