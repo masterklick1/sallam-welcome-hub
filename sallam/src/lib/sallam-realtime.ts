@@ -366,6 +366,7 @@ async function connect(currentGeneration: number): Promise<void> {
                   ...chat,
                   ...(frame.encryptionMode ? { encryptionMode: frame.encryptionMode } : {}),
                   ...(frame.pinnedMessageId !== undefined ? { pinnedMessageId: frame.pinnedMessageId } : {}),
+                  ...(frame.disappearAfterSeconds !== undefined ? { disappearAfterSeconds: frame.disappearAfterSeconds } : {}),
                   ...(frame.title !== undefined && frame.title !== null ? { name: frame.title } : {}),
                   ...(frame.description !== undefined ? { description: frame.description || undefined } : {}),
                   ...(frame.encryptionMode === 'PLAINTEXT'
