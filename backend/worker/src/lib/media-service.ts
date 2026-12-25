@@ -17,7 +17,7 @@ const ALLOWED_TYPES = new Set([
   "video/mp4", "video/webm", "video/quicktime",
   "application/octet-stream",
 ]);
-const BLOCKED_EXTENSIONS = new Set([".exe", ".bat", ".cmd", ".sh", ".vbs", ".msi"]);
+const BLOCKED_EXTENSIONS = new Set([".exe", ".bat", ".cmd", ".sh", ".vbs", ".msi", ".apk", ".jar"]);
 
 function isAllowedType(type: string): boolean {
   return ALLOWED_TYPES.has(type) || type.startsWith("audio/") || type.startsWith("video/");
