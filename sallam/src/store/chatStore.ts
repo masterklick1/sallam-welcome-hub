@@ -578,14 +578,18 @@ function tinodeMsgToMessage(topicId: string, msg: TinodeMessage, myUserId: strin
   const senderId = !msg.from || msg.from === myUserId ? CURRENT_USER_ID : msg.from
   const parsed = parseTinodeContent(msg.content)
   const head = msg.head as Record<string, unknown> | undefined
-  const stickerId = typeof head?.sticker === 'string' ? head.sticker : parsed.stickerId
+  // Older Tinode conversations may not preserve custom head.sticker metadata.
+  // The versioned text payload is the fallback contract shared with SALLAM chats.
+  const stickerId = (typeof head?.sticker === 'string' ? head.sticker : parsed.stickerId)
+    || decodeSallamStickerPayload(parsed.text)
+    || undefined
   const senderName = resolveSenderName(senderId, myUserId)
   return {
     id: msg.seq ? `${topicId}-${msg.seq}` : `msg_${Date.now()}`,
     chatId: topicId,
     senderId,
     senderName,
-    text: parsed.text,
+    text: stickerId ? '' : parsed.text,
     imageUrl: parsed.imageUrl,
     stickerId,
     ts: msg.ts instanceof Date ? msg.ts : new Date(msg.ts),
@@ -2493,7 +2497,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       })
 
       try {
-        const stickerDraft = topic.createMessage(stickerId, false) as Record<string, unknown>
+        // Keep the sticker identity in the message body as well as the Tinode
+        // header: some legacy topic payloads drop custom head fields on delivery.
+        const stickerDraft = topic.createMessage(encodeSallamStickerPayload(stickerId), false) as Record<string, unknown>
         const withStickerHead = {
           ...stickerDraft,
           head: {
