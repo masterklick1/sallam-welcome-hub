@@ -1,5 +1,6 @@
 ﻿import { create } from 'zustand'
 import { t } from '@/lib/i18n'
+import { decodeSallamStickerPayload, encodeSallamStickerPayload } from '@/lib/sallam-sticker'
 import type { Chat, Message, Reaction, StickerPack } from '@/types'
 import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createImageDrafty, uploadFile, getFileUrl } from '@/lib/tinode-client'
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
@@ -39,6 +40,7 @@ const e2eeMediaMetadataRecoveryInFlight = new Map<string, Promise<void>>()
 const e2eeMessageCacheKey = (conversationId: string, messageId: string) => `${conversationId}:${messageId}`
 
 function getE2EEMessageDisplayText(plaintext: string): string {
+  if (decodeSallamStickerPayload(plaintext)) return ''
   const payload = parseSallamE2EEMediaPayload(plaintext)
   if (payload) return payload.text ?? ''
   // Never render a malformed media envelope's raw key material as chat text.
@@ -2050,8 +2052,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (!activeChatId) return
 
     const safeText = text.trim()
+    const stickerPayload = stickerId ? encodeSallamStickerPayload(stickerId) : ''
     if (sallamConversationIds.includes(activeChatId)) {
-      if (stickerId || (!safeText && !imageFile)) return
+      if (!stickerPayload && !safeText && !imageFile) return
       const clientMessageId = crypto.randomUUID()
       const optimisticId = `pending:${clientMessageId}`
       const optimisticTs = new Date()
@@ -2061,7 +2064,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         chatId: activeChatId,
         senderId: CURRENT_USER_ID,
         senderName: t('common.you'),
-        text: safeText || voiceLabel,
+        text: stickerPayload ? '' : (safeText || voiceLabel),
+        ...(stickerPayload ? { stickerId } : {}),
         ts: optimisticTs,
         read: false,
         ...(localAttachment ? {
@@ -2091,7 +2095,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       try {
         const prefs = JSON.parse(localStorage.getItem('sallam.translation.preferences.v1') || '{}') as Record<string, { enabled?: boolean; sourceLanguage?: TranslationLanguage; targetLanguage?: TranslationLanguage }>
         const preference = prefs[activeChatId]
-        if (preference?.enabled && preference.sourceLanguage && preference.targetLanguage && preference.sourceLanguage !== preference.targetLanguage) {
+        if (!stickerPayload && preference?.enabled && preference.sourceLanguage && preference.targetLanguage && preference.sourceLanguage !== preference.targetLanguage) {
           translation = { translateFrom: preference.sourceLanguage, translateTo: preference.targetLanguage }
         }
       } catch { /* Translation preferences are optional; send normally if unavailable. */ }
@@ -2106,9 +2110,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         let attachment: SallamMessage['attachments'] = undefined
         const activeSallamChat = get().chats.find((chat) => chat.id === activeChatId)
         if (activeSallamChat?.encryptionMode === 'E2EE') {
-          if (stickerId) throw new Error('Stickers are not supported in E2EE chats.')
           const client = await getSallamE2EEClient()
-          let encryptedPlaintext = safeText
+          let encryptedPlaintext = stickerPayload || safeText
           let mediaOptions: { uploadId?: string; kind?: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE' | 'FILE' } = {}
           let optimisticMedia: Message['attachments'] | undefined
           if (imageFile) {
@@ -2187,7 +2190,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
             ...optimisticMessage,
             ...(existingEcho || {}),
             id: encrypted.messageId,
-            text: safeText,
+            text: stickerPayload ? '' : safeText,
+            ...(stickerPayload ? { stickerId } : {}),
             ...(mediaOptions.kind ? { kind: mediaOptions.kind } : {}),
             ...(optimisticMedia ? { attachments: optimisticMedia } : {}),
             isEncrypted: true,
@@ -2226,7 +2230,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           try {
             sent = await sendSallamMessageRealtime({
               conversationId: activeChatId,
-              text: safeText,
+              text: stickerPayload || safeText,
               clientMessageId,
               ...translation,
             })
@@ -2234,7 +2238,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             // HTTP uses the same idempotency key if the socket ack was lost.
             sent = await sendSallamMessage({
               conversationId: activeChatId,
-              text: safeText,
+              text: stickerPayload || safeText,
               kind: 'TEXT',
               clientMessageId,
               ...translation,
@@ -2252,7 +2256,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
           ...(existingEcho || {}),
           id: sent.id,
           // Keep the author's source text locally; the translated copy remains metadata/text.
-          text: sent.text ?? (attachment?.length ? '' : safeText),
+          text: stickerPayload ? '' : (sent.text ?? (attachment?.length ? '' : safeText)),
+          ...(stickerPayload ? { stickerId } : {}),
           originalText: sentTranslation.originalText ?? (sent.text !== safeText ? safeText : null),
           translatedFrom: sentTranslation.translatedFrom ?? null,
           translatedTo: sentTranslation.translatedTo ?? null,
