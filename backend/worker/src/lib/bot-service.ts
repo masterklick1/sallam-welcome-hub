@@ -144,6 +144,9 @@ export class BotService {
       const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-sallam-signature": "sha256=" + hex }, body, redirect: "error", signal: AbortSignal.timeout(8000) });
       status = response.status;
       if (!response.ok) error = "Webhook returned HTTP " + response.status;
+      else if (typeof update === "object" && update !== null && "update_id" in update && Number.isSafeInteger((update as { update_id?: unknown }).update_id)) {
+        await this.db.botUpdate.deleteMany({ where: { botId, updateId: (update as { update_id: number }).update_id } });
+      }
     } catch (cause) {
       error = cause instanceof Error ? cause.message.slice(0, 500) : "Webhook delivery failed.";
     }
