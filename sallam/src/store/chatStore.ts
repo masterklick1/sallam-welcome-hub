@@ -2063,11 +2063,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
           blob = await downloadSallamAttachment(sourceAttachment.id)
         }
         if (!blob || blob.size < 1) throw new Error('Исходное вложение пустое или недоступно.')
+        const messageKind = source.kind === 'IMAGE' || source.kind === 'VIDEO' || source.kind === 'AUDIO' || source.kind === 'VOICE' || source.kind === 'FILE'
+          ? source.kind
+          : fallbackKind
         return {
           blob,
           fileName: mediaPayload?.fileName || sourceAttachment.fileName || 'attachment',
           mimeType: mediaPayload?.mimeType || sourceAttachment.mimeType || blob.type || 'application/octet-stream',
-          kind: mediaPayload?.kind || (source.kind && ['IMAGE', 'VIDEO', 'AUDIO', 'VOICE', 'FILE'].includes(source.kind) ? source.kind as 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE' | 'FILE' : fallbackKind),
+          kind: mediaPayload?.kind || messageKind,
           ...(mediaPayload?.durationMs !== undefined ? { durationMs: mediaPayload.durationMs } : {}),
           ...(mediaPayload?.width !== undefined ? { width: mediaPayload.width } : {}),
           ...(mediaPayload?.height !== undefined ? { height: mediaPayload.height } : {}),
