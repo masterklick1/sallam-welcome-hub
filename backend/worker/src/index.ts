@@ -1103,6 +1103,14 @@ export default {
         return new Response(response.body, { status: response.status, headers: responseHeaders });
       }
 
+      if (url.pathname === "/api/v1/bots" || /^\/api\/v1\/bots\/[0-9a-f-]{36}(?:\/(?:tokens\/(?:regenerate|revoke)|webhook|updates\/(?:test|incoming)))?$/i.test(url.pathname)) {
+        const response = await handleBots(request, env, ctx);
+        const responseHeaders = new Headers(response.headers);
+        cors.forEach((value, key) => responseHeaders.set(key, value));
+        responseHeaders.set("x-request-id", id);
+        return new Response(response.body, { status: response.status, headers: responseHeaders });
+      }
+
       if (
         url.pathname === "/api/v1/realtime/ticket" ||
         url.pathname === "/api/v1/calls/ice-servers" ||
