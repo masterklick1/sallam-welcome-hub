@@ -6,6 +6,20 @@
 type Entry = { url: string; refs: number; revokeTimer: ReturnType<typeof setTimeout> | null };
 const entries = new Map<string, Entry>();
 
+/** Pure synchronous lookup; ownership is acquired separately in an effect. */
+export function peekMediaObjectUrl(key: string): string | null {
+  return entries.get(key)?.url ?? null;
+}
+
+export function retainMediaObjectUrl(key: string): string | null {
+  const existing = entries.get(key);
+  if (!existing) return null;
+  if (existing.revokeTimer) clearTimeout(existing.revokeTimer);
+  existing.revokeTimer = null;
+  existing.refs += 1;
+  return existing.url;
+}
+
 export function acquireMediaObjectUrl(key: string, blob: Blob): string {
   const existing = entries.get(key);
   if (existing) {

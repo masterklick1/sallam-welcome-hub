@@ -5,9 +5,10 @@
  * and must opt out at the download call site.
  */
 const DB_NAME = 'sallam-media-cache';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = 'media';
 const MAX_MEDIA_BYTES = 50 * 1024 * 1024;
+const MAX_CACHE_BYTES = 250 * 1024 * 1024;
 
 type CachedMediaRecord = {
   key: string;
@@ -30,7 +31,10 @@ function openDatabase(): Promise<IDBDatabase> {
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME, { keyPath: 'key' });
+        db.createObjectStore(STORE_NAME, { keyPath: 'key' }).createIndex('cachedAt', 'cachedAt', { unique: false });
+      } else {
+        const store = request.transaction?.objectStore(STORE_NAME);
+        if (store && !store.indexNames.contains('cachedAt')) store.createIndex('cachedAt', 'cachedAt', { unique: false });
       }
     };
     request.onsuccess = () => {
@@ -63,6 +67,11 @@ export async function getCachedMediaBlob(userId: string, attachmentId: string): 
     if (!record || record.userId !== userId || record.attachmentId !== attachmentId ||
         !(record.blob instanceof Blob) || record.size !== record.blob.size ||
         record.size < 1 || record.size > MAX_MEDIA_BYTES) return null;
+    // Refresh recency best-effort so the next write can evict true least-recently-used entries.
+    try {
+      const touch = db.transaction(STORE_NAME, 'readwrite');
+      touch.objectStore(STORE_NAME).put({ ...record, cachedAt: Date.now() });
+    } catch { /* Cache reads must remain available if recency metadata cannot be updated. */ }
     return record.blob;
   } catch {
     return null;
@@ -77,15 +86,29 @@ export async function cacheMediaBlob(userId: string, attachmentId: string, blob:
     db = await openDatabase();
     await new Promise<void>((resolve, reject) => {
       const transaction = db!.transaction(STORE_NAME, 'readwrite');
-      transaction.objectStore(STORE_NAME).put({
-        key: recordKey(userId, attachmentId),
-        userId,
-        attachmentId,
-        blob,
-        mimeType: blob.type || 'application/octet-stream',
-        size: blob.size,
-        cachedAt: Date.now(),
-      } satisfies CachedMediaRecord);
+      const store = transaction.objectStore(STORE_NAME);
+      const key = recordKey(userId, attachmentId);
+      const request = store.getAll();
+      request.onsuccess = () => {
+        const records = (request.result as CachedMediaRecord[]).filter((record) => record.key !== key);
+        let totalBytes = records.reduce((total, record) => total + (Number.isFinite(record.size) ? record.size : 0), 0);
+        records.sort((a, b) => a.cachedAt - b.cachedAt);
+        for (const record of records) {
+          if (totalBytes + blob.size <= MAX_CACHE_BYTES) break;
+          store.delete(record.key);
+          totalBytes -= Number.isFinite(record.size) ? record.size : 0;
+        }
+        store.put({
+          key,
+          userId,
+          attachmentId,
+          blob,
+          mimeType: blob.type || 'application/octet-stream',
+          size: blob.size,
+          cachedAt: Date.now(),
+        } satisfies CachedMediaRecord);
+      };
+      request.onerror = () => reject(request.error ?? new Error('Media cache eviction scan failed.'));
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error ?? new Error('Media cache write failed.'));
       transaction.onabort = () => reject(transaction.error ?? new Error('Media cache write aborted.'));
@@ -93,4 +116,9 @@ export async function cacheMediaBlob(userId: string, attachmentId: string, blob:
   } catch {
     // Private browsing, quota limits and storage eviction must never break chat media.
   }
+}
+
+/** Returns whether a valid account-scoped media blob is already cached. */
+export async function hasCachedMediaBlob(userId: string, attachmentId: string): Promise<boolean> {
+  return (await getCachedMediaBlob(userId, attachmentId)) !== null;
 }
