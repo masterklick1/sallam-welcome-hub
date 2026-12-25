@@ -115,6 +115,7 @@ export class ChatService {
         ownerId: this.userId,
         target: {
           isActive: true,
+          isBot: false,
           NOT: {
             OR: [
               { blocksReceived: { some: { actorId: this.userId } } },
@@ -161,7 +162,7 @@ export class ChatService {
 
     return this.db.user.findMany({
       where: {
-        id: { not: this.userId }, isActive: true,
+        id: { not: this.userId }, isActive: true, isBot: false,
         OR: [
           { username: { contains: usernameQuery, mode: "insensitive" } },
           { displayName: { contains: rawQuery, mode: "insensitive" } },
@@ -186,7 +187,7 @@ export class ChatService {
     const alias = cleanString(value.alias, 80);
     if (!targetUserId || targetUserId === this.userId) throw new ApiError(422, "VALIDATION_FAILED", "Select a valid user.");
     const target = await this.db.user.findFirst({
-      where: { id: targetUserId, isActive: true },
+      where: { id: targetUserId, isActive: true, isBot: false },
       select: { id: true },
     });
     if (!target) throw new ApiError(404, "NOT_FOUND", "User not found.");
@@ -579,7 +580,7 @@ export class ChatService {
     const targetUserId = cleanString(value.userId, 64);
     if (!targetUserId || targetUserId === this.userId) throw new ApiError(422, "VALIDATION_FAILED", "Select a valid user.");
     const target = await this.db.user.findFirst({
-      where: { id: targetUserId, isActive: true },
+      where: { id: targetUserId, isActive: true, isBot: false },
       select: { id: true, messagesFrom: true, contacts: { where: { targetUserId: this.userId }, take: 1, select: { id: true } } },
     });
     if (!target) throw new ApiError(404, "NOT_FOUND", "User not found.");
