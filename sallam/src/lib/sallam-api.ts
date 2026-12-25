@@ -1,4 +1,5 @@
 import { apiErrorText, t } from '@/lib/i18n';
+import { cacheMediaBlob, getCachedMediaBlob } from '@/lib/media-cache';
 
 export const API_BASE = 'https://sallam-api.masterklick1.workers.dev';
 
@@ -725,7 +726,38 @@ export function attachSallamFile(messageId: string, uploadId: string): Promise<{
   return request(`/api/v1/messages/${encodeURIComponent(messageId)}/attachments`, { uploadId }, requireAccessToken());
 }
 
-export async function downloadSallamAttachment(attachmentId: string): Promise<Blob> {
-  const response = await authenticatedBinaryRequest(`/api/v1/media/${encodeURIComponent(attachmentId)}`, { method: 'GET' });
-  return response.blob();
+const attachmentDownloadsInFlight = new Map<string, Promise<Blob>>();
+
+export async function downloadSallamAttachment(
+  attachmentId: string,
+  options: { cache?: boolean } = {},
+): Promise<Blob> {
+  const session = readSallamSession();
+  const cacheEnabled = options.cache !== false && !!session?.userId;
+  const userId = session?.userId || '';
+  const cacheKey = cacheEnabled ? `${userId}:${attachmentId}` : `no-cache:${userId}:${attachmentId}`;
+
+  if (cacheEnabled) {
+    const cached = await getCachedMediaBlob(userId, attachmentId);
+    if (cached) return cached;
+  }
+
+  const pending = attachmentDownloadsInFlight.get(cacheKey);
+  if (pending) return pending;
+
+  const download = (async () => {
+    const response = await authenticatedBinaryRequest(`/api/v1/media/${encodeURIComponent(attachmentId)}`, { method: 'GET' });
+    const blob = await response.blob();
+    if (cacheEnabled && blob.size > 0) {
+      // Disk caching is best-effort and must not delay media rendering.
+      void cacheMediaBlob(userId, attachmentId, blob);
+    }
+    return blob;
+  })();
+  attachmentDownloadsInFlight.set(cacheKey, download);
+  try {
+    return await download;
+  } finally {
+    if (attachmentDownloadsInFlight.get(cacheKey) === download) attachmentDownloadsInFlight.delete(cacheKey);
+  }
 }
