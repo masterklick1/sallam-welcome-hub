@@ -9,7 +9,7 @@ import { downloadSallamAttachment, joinSallamGroupByInvite, readSallamSession } 
 import VoicePlayer from './VoicePlayer'
 import { translateSallamText, type TranslationLanguage } from '@/lib/sallam-api'
 import { detectLanguage } from '@/lib/language-detector'
-import { acquireMediaObjectUrl, peekMediaObjectUrl, releaseMediaObjectUrl } from '@/lib/media-url-cache'
+import { acquireMediaObjectUrl, peekMediaObjectUrl, releaseMediaObjectUrl, retainMediaObjectUrl } from '@/lib/media-url-cache'
 import { useUserSettingsStore } from '@/store/userSettingsStore'
 import { isSallamStickerImage } from '@/lib/sallam-sticker'
 
@@ -264,10 +264,15 @@ export default function MessageBubble({
     const imageAttachments = message.isEncrypted ? [] : (message.attachments || []).filter((item) => !item.localUrl && !item.id.startsWith('local:') && (item.mimeType.startsWith('image/') || item.mimeType.startsWith('video/')))
     setAttachmentLoadErrors({})
     void Promise.all(imageAttachments.map(async (item) => {
+      const cacheKey = `attachment:${readSallamSession()?.userId || 'anonymous'}:${item.id}`
+      const retainedUrl = retainMediaObjectUrl(cacheKey)
+      if (retainedUrl) {
+        acquiredKeys.push(cacheKey)
+        return [item.id, retainedUrl] as const
+      }
       try {
         const blob = await downloadSallamAttachment(item.id)
         if (cancelled) return null
-        const cacheKey = `attachment:${readSallamSession()?.userId || 'anonymous'}:${item.id}`
         const url = acquireMediaObjectUrl(cacheKey, blob)
         acquiredKeys.push(cacheKey)
         return [item.id, url] as const
