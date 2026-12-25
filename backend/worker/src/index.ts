@@ -478,7 +478,11 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     } else if (/^\/api\/v1\/blocks\/[0-9a-f-]{36}$/i.test(path) && request.method === "DELETE") {
       const result = await privacy.unblock(path.split("/").pop()!);
       data = result;
-      await syncLivePrivacy(env, prisma, [session.userId, result.userId]);
+      // The block record is already deleted. Do not make the user's HTTP response
+      // wait for two separate Realtime Gateway privacy refreshes.
+      const privacySync = syncLivePrivacy(env, prisma, [session.userId, result.userId]);
+      if (ctx) ctx.waitUntil(privacySync);
+      else await privacySync;
     } else if (/^\/api\/v1\/conversations\/[0-9a-f-]{36}$/i.test(path) && request.method === "PATCH") {
       const { memberIds, ...result } = await privacy.setDisappearing(path.split("/").pop()!, await readJsonBody(request));
       data = result;
