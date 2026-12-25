@@ -795,30 +795,44 @@ export const useChatStore = create<ChatState>((set, get) => ({
   // Stickers & data
   stickerPacks: [
     {
-      id: 'funny',
-      name: t('stickers.funny'),
-      coverUrl: 'рџ„',
-      stickers: [
-        { id: 'funny-1', pack: 'funny', url: 'рџ„', emoji: 'рџ„' },
-        { id: 'funny-2', pack: 'funny', url: 'рџ‚', emoji: 'рџ‚' },
-        { id: 'funny-3', pack: 'funny', url: 'рџ¤Ј', emoji: 'рџ¤Ј' },
-        { id: 'funny-4', pack: 'funny', url: 'рџЋ', emoji: 'рџЋ' },
-        { id: 'funny-5', pack: 'funny', url: 'рџ¤©', emoji: 'рџ¤©' },
-        { id: 'funny-6', pack: 'funny', url: 'рџҐі', emoji: 'рџҐі' },
-      ],
+      id: 'funny', name: 'Юмор', coverUrl: '😂',
+      stickers: ['😂','🤣','😹','😆','😜','🤪','😎','🤓','🥸','🤭','🫢','😏','🙃','😵‍💫','🤯','🥴','😝','😛','🤡','👻'].map((emoji, i) => ({ id: `funny-${i + 1}`, pack: 'funny', url: emoji, emoji })),
     },
     {
-      id: 'love',
-      name: t('stickers.love'),
-      coverUrl: 'вќ¤пёЏ',
-      stickers: [
-        { id: 'love-1', pack: 'love', url: 'вќ¤пёЏ', emoji: 'вќ¤пёЏ' },
-        { id: 'love-2', pack: 'love', url: 'рџ«¶', emoji: 'рџ«¶' },
-        { id: 'love-3', pack: 'love', url: 'рџЌ', emoji: 'рџЌ' },
-        { id: 'love-4', pack: 'love', url: 'рџ', emoji: 'рџ' },
-        { id: 'love-5', pack: 'love', url: 'рџ”Ґ', emoji: 'рџ”Ґ' },
-        { id: 'love-6', pack: 'love', url: 'рџ‘Ќ', emoji: 'рџ‘Ќ' },
-      ],
+      id: 'love', name: 'Любовь', coverUrl: '❤️',
+      stickers: ['❤️','🧡','💛','💚','💙','💜','🖤','🤍','💖','💗','💓','💞','💕','💘','💝','😘','😍','🥰','🫶','💋'].map((emoji, i) => ({ id: `love-${i + 1}`, pack: 'love', url: emoji, emoji })),
+    },
+    {
+      id: 'animals', name: 'Животные', coverUrl: '🐾',
+      stickers: ['🐱','🐶','🐼','🐻','🐨','🦊','🐸','🐵','🐰','🦁','🐯','🐷','🐮','🐔','🐧','🦄','🐢','🐬','🦋','🐾'].map((emoji, i) => ({ id: `animals-${i + 1}`, pack: 'animals', url: emoji, emoji })),
+    },
+    {
+      id: 'greetings', name: 'Приветствия', coverUrl: '👋',
+      stickers: ['👋','🤚','🖐️','✋','🫡','🙋','🙌','👏','🤝','🙏','🤗','💐','🌹','☀️','🌞','🌈','✨','💫','🎈','🥳'].map((emoji, i) => ({ id: `greetings-${i + 1}`, pack: 'greetings', url: emoji, emoji })),
+    },
+    {
+      id: 'reactions', name: 'Реакции', coverUrl: '💯',
+      stickers: ['👍','👎','👌','🤌','✌️','🤞','🤟','🤘','💪','🫶','🫰','☝️','👇','👉','👈','👏','🙌','💯','🔥','⭐'].map((emoji, i) => ({ id: `reactions-${i + 1}`, pack: 'reactions', url: emoji, emoji })),
+    },
+    {
+      id: 'celebration', name: 'Праздники', coverUrl: '🎉',
+      stickers: ['🎉','🎊','🎂','🎁','🎈','🥂','🍾','🎆','🎇','🧨','🏆','🥇','🎖️','💐','🌷','🌸','🪅','🪩','🎄','🎅'].map((emoji, i) => ({ id: `celebration-${i + 1}`, pack: 'celebration', url: emoji, emoji })),
+    },
+    {
+      id: 'mood', name: 'Настроение', coverUrl: '🥹',
+      stickers: ['🥹','😊','😇','🥲','😌','🤩','😴','🥱','😔','😭','😤','😡','🤬','😱','😳','🫣','🤔','🧐','🤫','🤐'].map((emoji, i) => ({ id: `mood-${i + 1}`, pack: 'mood', url: emoji, emoji })),
+    },
+    {
+      id: 'motivation', name: 'Мотивация', coverUrl: '🚀',
+      stickers: ['🚀','💪','🔥','⚡','🏆','🎯','💎','🌟','⭐','💥','📈','🧠','👑','🦾','🏅','🥇','💡','🛠️','🌱','🙌'].map((emoji, i) => ({ id: `motivation-${i + 1}`, pack: 'motivation', url: emoji, emoji })),
+    },
+    {
+      id: 'food', name: 'Еда и отдых', coverUrl: '🍕',
+      stickers: ['🍕','🍔','🍟','🌮','🍣','🍩','🍰','🍓','🍉','🍒','☕','🧋','🍵','🥐','🍦','🍫','🥑','🍜','🍿','🧁'].map((emoji, i) => ({ id: `food-${i + 1}`, pack: 'food', url: emoji, emoji })),
+    },
+    {
+      id: 'travel', name: 'Путешествия', coverUrl: '✈️',
+      stickers: ['✈️','🚗','🚀','🚲','🚂','🚢','🏝️','🏖️','⛰️','🌍','🌎','🌙','🌴','🏕️','🗺️','🧳','📸','🌅','🌄','🏙️'].map((emoji, i) => ({ id: `travel-${i + 1}`, pack: 'travel', url: emoji, emoji })),
     },
   ],
 
