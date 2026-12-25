@@ -370,7 +370,9 @@ async function connect(currentGeneration: number): Promise<void> {
                   ...(frame.description !== undefined ? { description: frame.description || undefined } : {}),
                   ...(frame.encryptionMode === 'PLAINTEXT'
                     ? { e2eeAcceptedByMe: false, e2eeConsentRequestedBy: undefined }
-                    : {}),
+                    : frame.encryptionMode === 'E2EE'
+                      ? { e2eeAcceptedByMe: true, e2eeConsentRequestedBy: undefined }
+                      : {}),
                 }
               : chat),
           }));

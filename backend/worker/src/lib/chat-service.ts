@@ -239,14 +239,17 @@ export class ChatService {
           select: {
             id: true, type: true, title: true, description: true, avatarKey: true, createdAt: true, lastMessageAt: true, disappearAfterSeconds: true, encryptionMode: true, pinnedMessageId: true,
             pinnedMessage: { select: { id: true, kind: true, text: true, deletedAt: true, createdAt: true, attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true } } } },
-            members: { where: { leftAt: null }, select: { user: { select: {
+            members: { where: { leftAt: null }, select: {
+              userId: true, e2eeAcceptedAt: true,
+              user: { select: {
               id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, showOnlineTo: true,
               devices: { select: { lastActiveAt: true } },
               // Only the rows that concern the person asking: is he in their contacts, is either blocked.
               contacts: { where: { targetUserId: this.userId }, take: 1, select: { id: true } },
               blocksMade: { where: { targetUserId: this.userId }, take: 1, select: { id: true } },
               blocksReceived: { where: { actorId: this.userId }, take: 1, select: { id: true } },
-            } } } },
+            } },
+            } },
             typingStates: { where: { expiresAt: { gt: now } }, select: { userId: true } },
             messages: {
               where: { hiddenFor: { none: { userId: this.userId } }, ...notExpired(now) },
@@ -265,6 +268,9 @@ export class ChatService {
         attachments: conversation.pinnedMessage.attachments.map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
       } : null,
       e2eeAcceptedByMe: e2eeAcceptedAt !== null,
+      e2eeConsentRequestedBy: conversation.type === "DIRECT" && conversation.encryptionMode === "PLAINTEXT" && e2eeAcceptedAt === null
+        ? conversation.members.find((member) => member.userId !== this.userId && member.e2eeAcceptedAt !== null)?.userId
+        : undefined,
       members: conversation.members.map((m) => {
         const devices = m.user.devices ?? [];
         const dates = devices.map((device) => device.lastActiveAt).filter((value): value is Date => value !== null);

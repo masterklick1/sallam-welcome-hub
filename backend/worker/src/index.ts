@@ -826,7 +826,7 @@ async function handleE2EE(request: Request, env: Env, ctx?: ExecutionContext): P
           conversationId,
           encryptionMode: "E2EE",
         }))));
-      } else if (ctx && !result.enabled && result.acceptedCount === 1 && result.consentRequested === true) {
+      } else if (ctx && !result.enabled && result.consentRequested === true) {
         const peer = await prisma.conversationMember.findFirst({
           where: { conversationId, userId: { not: session.userId }, leftAt: null },
           select: { userId: true },

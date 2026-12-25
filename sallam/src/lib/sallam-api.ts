@@ -87,6 +87,7 @@ export type SallamConversation = {
   pinnedMessageId?: string | null;
   pinnedMessage?: Pick<SallamMessage, 'id' | 'kind' | 'text' | 'deletedAt' | 'createdAt' | 'attachments'> | null;
   e2eeAcceptedByMe?: boolean;
+  e2eeConsentRequestedBy?: string;
   members: SallamUser[];
   lastMessage: Pick<SallamMessage, 'id' | 'senderId' | 'kind' | 'text' | 'encryptionVersion' | 'createdAt'> | null;
 };
