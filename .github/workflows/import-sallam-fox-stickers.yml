@@ -1,0 +1,51 @@
+name: Import SALLAM fox sticker assets
+on:
+  push:
+    branches:
+      - feature/sallam-fox-stickers
+    paths:
+      - sallam_fox_stickers_16_png.zip
+      - .github/workflows/import-sallam-fox-stickers.yml
+permissions:
+  contents: write
+jobs:
+  import:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/sallam-fox-stickers
+          fetch-depth: 0
+      - name: Extract approved transparent PNG stickers
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p sallam/public/stickers/fox
+          python - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import PurePosixPath
+          import os
+          archive = 'sallam_fox_stickers_16_png.zip'
+          with ZipFile(archive) as z:
+              pngs = [n for n in z.namelist() if n.lower().endswith('.png') and not n.startswith('/') and '..' not in PurePosixPath(n).parts]
+              if len(pngs) != 16:
+                  raise SystemExit(f'Expected 16 PNGs, found {len(pngs)}')
+              for name in sorted(pngs):
+                  if PurePosixPath(name).name == '01_hello.png':
+                      print('Skipping 01_hello.png: known incorrect speech-bubble text')
+                      continue
+                  target = 'sallam/public/stickers/fox/' + PurePosixPath(name).name
+                  data = z.read(name)
+                  if not data.startswith(b'\x89PNG\r\n\x1a\n'):
+                      raise SystemExit(f'Invalid PNG: {name}')
+                  with open(target, 'wb') as f:
+                      f.write(data)
+                  print(f'Imported {target} ({len(data)} bytes)')
+          PY
+          rm -f .github/workflows/import-sallam-fox-stickers.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sallam/public/stickers/fox .github/workflows/import-sallam-fox-stickers.yml
+          git commit -m "Add SALLAM 3D fox sticker artwork"
+          git push origin HEAD:feature/sallam-fox-stickers
