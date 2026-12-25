@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { LANGUAGES, localeOf, useT } from '@/lib/i18n'
 import { useChatStore } from '@/store/chatStore'
 import { useAuthStore } from '@/store/auth'
-import { getSallamPrivacy, updateSallamPrivacy, listSallamBlocked, unblockSallamUser, changeSallamPassword, revokeOtherSallamSessions, updateMySallamProfile, uploadMySallamAvatar, downloadMySallamAvatar, type SallamAudience, type SallamBlockedUser } from '@/lib/sallam-api'
+import { getSallamPrivacy, updateSallamPrivacy, listSallamBlocked, unblockSallamUser, changeSallamPassword, revokeOtherSallamSessions, getMySallamProfile, updateMySallamProfile, uploadMySallamAvatar, downloadMySallamAvatar, type SallamAudience, type SallamBlockedUser } from '@/lib/sallam-api'
 import { useUserSettingsStore, type AccentColor } from '@/store/userSettingsStore'
 import BotsScreen from './BotsScreen'
 import { listSallamDevices, revokeSallamDevice, type SallamDevice } from '@/lib/sallam-api'
@@ -74,6 +74,7 @@ export default function SettingsScreen() {
   const [devices, setDevices] = useState<SallamDevice[]>([])
   const [devicesLoading, setDevicesLoading] = useState(false)
   const [devicesError, setDevicesError] = useState('')
+  const [devicesSuccess, setDevicesSuccess] = useState('')
   const [endingOtherSessions, setEndingOtherSessions] = useState(false)
   const [privacy, setPrivacy] = useState<{ showOnlineTo: SallamAudience; messagesFrom: SallamAudience } | null>(null)
   const [blockedUsers, setBlockedUsers] = useState<SallamBlockedUser[]>([])
@@ -95,6 +96,7 @@ export default function SettingsScreen() {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [profileName, setProfileName] = useState(displayName || '')
   const [profileBio, setProfileBio] = useState('')
+  const [profileLoaded, setProfileLoaded] = useState(false)
   const [avatarDataUrl, setAvatarDataUrl] = useState<string | null>(avatar || null)
   const [selectedAvatarFile, setSelectedAvatarFile] = useState<File | null>(null)
 
@@ -105,6 +107,23 @@ export default function SettingsScreen() {
   useEffect(() => {
     setProfileName(displayName || '')
   }, [displayName])
+
+  useEffect(() => {
+    if (view !== 'profile') return
+    let cancelled = false
+    setProfileLoaded(false)
+    setProfileError('')
+    void getMySallamProfile().then((profile) => {
+      if (cancelled) return
+      setProfileName(profile.displayName || '')
+      setProfileBio(profile.bio ?? '')
+      setProfileLoaded(true)
+    }).catch((error) => {
+      if (cancelled) return
+      setProfileError(error instanceof Error ? error.message : t('profile.saveFailed'))
+    })
+    return () => { cancelled = true }
+  }, [view])
 
   useEffect(() => {
     setAvatarDataUrl(avatar || null)
@@ -215,6 +234,10 @@ export default function SettingsScreen() {
       setProfileError(t('profile.nameEmpty'))
       return
     }
+    if (!profileLoaded) {
+      setProfileError(t('profile.saveFailed'))
+      return
+    }
     setSavingProfile(true)
     setProfileError('')
     setProfileSuccess('')
@@ -233,6 +256,7 @@ export default function SettingsScreen() {
         bio: profileBio.trim() || null,
       })
       useAuthStore.setState({ displayName: updated.displayName })
+      setProfileBio(updated.bio ?? '')
       setProfileSuccess(t('profile.saved'))
     } catch (error) {
       setProfileError(error instanceof Error ? error.message : t('profile.saveFailed'))
@@ -335,7 +359,7 @@ export default function SettingsScreen() {
 
             <button
               onClick={() => void saveProfile()}
-              disabled={savingProfile}
+              disabled={savingProfile || !profileLoaded}
               className="w-full h-11 rounded-xl bg-brand text-white font-semibold disabled:opacity-60"
             >
               {savingProfile ? t('profile.saving') : t('profile.save')}
@@ -482,10 +506,10 @@ export default function SettingsScreen() {
           <button
             onClick={() => {
               if (!window.confirm(t('devices.endOthersConfirm'))) return
-              setEndingOtherSessions(true); setDevicesError('')
+              setEndingOtherSessions(true); setDevicesError(''); setDevicesSuccess('')
               void revokeOtherSallamSessions().then(async (result) => {
                 setDevicesError('')
-                setPasswordSuccess(t('devices.endOthersDone', { n: result.revokedSessions }))
+                setDevicesSuccess(t('devices.endOthersDone', { n: result.revokedSessions }))
                 await loadDevices()
               }).catch((error) => setDevicesError(error instanceof Error ? error.message : t('devices.revokeFailed')))
                 .finally(() => setEndingOtherSessions(false))
@@ -494,6 +518,7 @@ export default function SettingsScreen() {
             className="w-full rounded-xl border border-red-500/40 bg-red-500/10 text-red-500 font-semibold py-3 disabled:opacity-50"
           >{endingOtherSessions ? t('security.updating') : t('devices.endOthers')}</button>
           {devicesError && <p role="alert" className="text-sm text-red-500">{devicesError}</p>}
+          {devicesSuccess && <p role="status" className="text-sm text-green-600 dark:text-green-400">{devicesSuccess}</p>}
           {devicesLoading && devices.length === 0 && <p className="text-sm text-gray-500">{t('devices.loading')}</p>}
           {!devicesLoading && devices.length === 0 && !devicesError && <div className="rounded-2xl border border-dashed border-black/10 dark:border-white/10 p-5 text-center text-sm text-gray-500">{t('devices.empty')}</div>}
           {devices.map((device) => (
