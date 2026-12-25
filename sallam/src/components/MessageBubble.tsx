@@ -246,12 +246,12 @@ export default function MessageBubble({
   const [copiedCodeIndex, setCopiedCodeIndex] = useState<number | null>(null)
   const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({})
   const [attachmentLoadErrors, setAttachmentLoadErrors] = useState<Record<string, boolean>>({})
-  const attachmentIdsKey = (message.attachments || []).filter((item) => !item.localUrl && !item.id.startsWith('local:') && (item.mimeType.startsWith('image/') || item.mimeType.startsWith('video/'))).map((item) => item.id).join('|')
+  const attachmentIdsKey = `${message.isEncrypted ? 'e2ee' : 'plain'}:${(message.attachments || []).filter((item) => !message.isEncrypted && !item.localUrl && !item.id.startsWith('local:') && (item.mimeType.startsWith('image/') || item.mimeType.startsWith('video/'))).map((item) => item.id).join('|')}`
 
   useEffect(() => {
     let cancelled = false
     const created: string[] = []
-    const imageAttachments = (message.attachments || []).filter((item) => !item.localUrl && !item.id.startsWith('local:') && (item.mimeType.startsWith('image/') || item.mimeType.startsWith('video/')))
+    const imageAttachments = message.isEncrypted ? [] : (message.attachments || []).filter((item) => !item.localUrl && !item.id.startsWith('local:') && (item.mimeType.startsWith('image/') || item.mimeType.startsWith('video/')))
     setAttachmentUrls({})
     setAttachmentLoadErrors({})
     void Promise.all(imageAttachments.map(async (item) => {
