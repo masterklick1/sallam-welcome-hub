@@ -1,7 +1,7 @@
 ﻿import { format } from 'date-fns'
 import { useT } from '@/lib/i18n'
 import clsx from 'clsx'
-import { Check, CheckCheck, Copy, Download, FileText, FileArchive, FileSpreadsheet, FilePresentation, FileCode, Reply, LoaderCircle, Image as ImageIcon, RefreshCw, Users, ArrowRight, Link2, Lock } from 'lucide-react'
+import { Check, CheckCheck, Copy, Download, FileText, Archive, Table, Presentation, Code, Reply, LoaderCircle, Image as ImageIcon, RefreshCw, Users, ArrowRight, Link2, Lock } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Message, Reaction, ReactionType } from '@/types'
 import { useChatStore } from '@/store/chatStore'
@@ -633,10 +633,10 @@ export default function MessageBubble({
             )
           }
           const fileKind = getAttachmentFileKind(attachment.fileName, mimeType)
-          const FileKindIcon = fileKind === 'ARCHIVE' ? FileArchive
-            : fileKind === 'SHEET' ? FileSpreadsheet
-              : fileKind === 'SLIDES' ? FilePresentation
-                : fileKind === 'CODE' ? FileCode : FileText
+          const FileKindIcon = fileKind === 'ARCHIVE' ? Archive
+            : fileKind === 'SHEET' ? Table
+              : fileKind === 'SLIDES' ? Presentation
+                : fileKind === 'CODE' ? Code : FileText
           const fileKindLabel = ({ PDF: 'PDF', WORD: 'ДОКУМЕНТ', SHEET: 'ТАБЛИЦА', SLIDES: 'ПРЕЗЕНТАЦИЯ', ARCHIVE: 'АРХИВ', CODE: 'ТЕКСТ / КОД', FILE: 'ФАЙЛ' } as const)[fileKind]
           return (
             <div key={attachment.id} className="sgo-media-file mb-2 flex items-center gap-3 rounded-xl border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 px-3 py-2.5 text-left">
