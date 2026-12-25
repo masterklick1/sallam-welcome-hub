@@ -26,7 +26,7 @@ workflows:
       - name: Install Capacitor tooling
         script: |
           set -euo pipefail
-          npm install --no-save --package-lock=false @capacitor/core@^8 @capacitor/cli@^8 @capacitor/android@^8
+          bun add --no-save @capacitor/core@^8 @capacitor/cli@^8 @capacitor/android@^8
       - name: Validate hosted SALLAM URL
         script: |
           set -euo pipefail
