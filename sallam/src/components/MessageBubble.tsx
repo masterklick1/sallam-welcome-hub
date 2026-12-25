@@ -18,7 +18,8 @@ import { isSallamStickerImage } from '@/lib/sallam-sticker'
 type AttachmentFileKind = 'PDF' | 'WORD' | 'SHEET' | 'SLIDES' | 'ARCHIVE' | 'CODE' | 'FILE'
 
 function getAttachmentFileKind(fileName: string, mimeType: string): AttachmentFileKind {
-  const extension = fileName.toLowerCase().match(/\\.([a-z0-9]+)$/)?.[1] || ''
+  const normalizedName = fileName.toLowerCase()
+  const extension = normalizedName.includes('.') ? normalizedName.slice(normalizedName.lastIndexOf('.') + 1) : ''
   if (mimeType === 'application/pdf' || extension === 'pdf') return 'PDF'
   if (['doc', 'docx', 'odt', 'rtf'].includes(extension) || mimeType.includes('word') || mimeType.includes('rtf')) return 'WORD'
   if (['xls', 'xlsx', 'csv', 'ods'].includes(extension) || mimeType.includes('spreadsheet') || mimeType.includes('excel') || mimeType === 'text/csv') return 'SHEET'
