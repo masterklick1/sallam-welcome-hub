@@ -2072,6 +2072,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const { activeChatId, sallamConversationIds } = get()
     if (!activeChatId) return
 
+    // Graphic stickers are currently supported only in regular chats.
+    // Keep the existing E2EE message pipeline unchanged.
+    const activeChat = get().chats.find((chat) => chat.id === activeChatId)
+    if (stickerId && activeChat?.encryptionMode === 'E2EE') return
+
     const safeText = text.trim()
     const stickerPayload = stickerId ? encodeSallamStickerPayload(stickerId) : ''
     if (sallamConversationIds.includes(activeChatId)) {
