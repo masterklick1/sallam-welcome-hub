@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Pause, Play } from 'lucide-react'
-import { downloadSallamAttachment } from '@/lib/sallam-api'
+import { downloadSallamAttachment, readSallamSession } from '@/lib/sallam-api'
 import { acquireMediaObjectUrl, releaseMediaObjectUrl } from '@/lib/media-url-cache'
 import { useT } from '@/lib/i18n'
 
@@ -65,7 +65,7 @@ export default function VoicePlayer({ attachmentId, directUrl, isOwn }: { attach
           : attachmentId ? await downloadSallamAttachment(attachmentId) : null
         if (!blob || cancelled) return
         if (!directUrl && attachmentId) {
-          objectUrlKey = `voice:${attachmentId}`
+          objectUrlKey = `voice:${readSallamSession()?.userId || 'anonymous'}:${attachmentId}`
           setUrl(acquireMediaObjectUrl(objectUrlKey, blob))
         }
         const analysed = await analyse(blob)
