@@ -1466,7 +1466,54 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     if (sallamMessageLoadsInFlight.has(conversationId)) return
     sallamMessageLoadsInFlight.add(conversationId)
+    let decryptedE2EEMessages = new Map<string, string>()
+    const shouldRestoreE2EE = get().chats.find((chat) => chat.id === conversationId)?.encryptionMode === 'E2EE'
+      || (get().messages[conversationId] || []).some((message) => message.isEncrypted)
     try {
+      // Restore device-local plaintext before waiting for the network. This keeps
+      // already-decrypted history visible immediately after a page reload.
+      if (shouldRestoreE2EE) {
+        try {
+          decryptedE2EEMessages = await readSallamE2EEMessageCache(session.userId, conversationId)
+          for (const [messageId, plaintext] of decryptedE2EEMessages) {
+            decryptedE2EEPlaintextCache.set(e2eeMessageCacheKey(conversationId, messageId), plaintext)
+          }
+          if (decryptedE2EEMessages.size) {
+            set((state) => ({
+              messages: {
+                ...state.messages,
+                [conversationId]: (state.messages[conversationId] || []).map((message) => {
+                  if (!message.isEncrypted || !decryptedE2EEMessages.has(message.id)) return message
+                  const plaintext = decryptedE2EEMessages.get(message.id)!
+                  const mediaPayload = parseSallamE2EEMediaPayload(plaintext)
+                  return {
+                    ...message,
+                    text: getE2EEMessageDisplayText(plaintext),
+                    ...(getE2EEMessageStickerId(plaintext) ? { stickerId: getE2EEMessageStickerId(plaintext)! } : {}),
+                    ...(mediaPayload ? { kind: mediaPayload.kind } : {}),
+                  }
+                }),
+              },
+            }))
+            // A cached decrypted Blob is applied immediately; only a cache miss
+            // falls through to the authenticated encrypted download path.
+            for (const message of get().messages[conversationId] || []) {
+              if (!message.isEncrypted) continue
+              const plaintext = decryptedE2EEMessages.get(message.id)
+              const mediaPayload = plaintext ? parseSallamE2EEMediaPayload(plaintext) : null
+              const attachment = message.attachments?.find((item) => !item.localUrl)
+              if (mediaPayload && attachment) {
+                void hydrateSallamE2EEMedia(conversationId, message.id, attachment.id, mediaPayload).catch((error) => {
+                  console.warn('SALLAM cached encrypted media could not be restored:', error)
+                })
+              }
+            }
+          }
+        } catch (error) {
+          console.warn('SALLAM encrypted local cache could not be restored immediately:', error)
+        }
+      }
+
       const cursor = readSallamSyncCursor(session.userId, conversationId)
       const currentMessages = get().messages[conversationId] || []
       const hasLocalHistory = currentMessages.length > 0
@@ -1507,12 +1554,17 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (!currentSession?.userId || currentSession.userId !== session.userId) return
       if (nextCursor) writeSallamSyncCursor(session.userId, conversationId, nextCursor)
 
-      let decryptedE2EEMessages = new Map<string, string>()
       // A chat may return to PLAINTEXT while its earlier messages remain encrypted.
-      // Keep decrypting those historical envelopes after the mode switch.
-      if (get().chats.find((chat) => chat.id === conversationId)?.encryptionMode === 'E2EE' || incoming.some((message) => message.encryptionVersion != null)) {
+      // Keep decrypting those historical envelopes after the mode switch. Local
+      // cache was already applied above; this server sync only fills cache misses.
+      if (shouldRestoreE2EE || incoming.some((message) => message.encryptionVersion != null)) {
         try {
-          decryptedE2EEMessages = await readSallamE2EEMessageCache(session.userId, conversationId)
+          // If the conversation was locally empty at startup, its encrypted
+          // history is only known after the server page arrives. Load the
+          // local cache here as a fallback before asking Signal for cache misses.
+          if (!decryptedE2EEMessages.size && incoming.some((message) => message.encryptionVersion != null)) {
+            decryptedE2EEMessages = await readSallamE2EEMessageCache(session.userId, conversationId)
+          }
           const client = await getSallamE2EEClient()
           const history = await client.loadConversationHistory(conversationId, new Set(decryptedE2EEMessages.keys()))
           for (const item of history) {
