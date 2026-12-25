@@ -42,7 +42,7 @@ workflows:
           if (expected.hostname !== "sallam-go.lovable.app") {
             throw new Error("Unexpected SALLAM production hostname");
           }
-          if (config.server?.url !== expected.href.replace(/\\/$/, "")) {
+          if (config.server?.url !== (expected.href.endsWith("/") ? expected.href.slice(0, -1) : expected.href)) {
             throw new Error("Capacitor server.url does not match SALLAM_WEB_URL");
           }
           if (config.appId !== "com.masterklick.sallam") {
