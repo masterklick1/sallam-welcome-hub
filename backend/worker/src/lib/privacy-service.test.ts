@@ -37,6 +37,14 @@ describe("who sees online", () => {
     expect(peer).toMatchObject({ online: false, lastSeenAt: null, presenceHidden: true });
     expect(chat!.members.find((item) => item.id === ME)).toMatchObject({ online: true, presenceHidden: false });
   });
+  it("does not allow a human to block a system bot as a person", async () => {
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const service = new PrivacyService({ user: { findFirst } } as never, ME);
+    await expect(service.block({ userId: PEER })).rejects.toMatchObject({ status: 404 });
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { id: PEER, isBot: false }, select: { id: true },
+    });
+  });
 });
 
 describe("who can write first", () => {
