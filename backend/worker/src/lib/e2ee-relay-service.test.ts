@@ -718,12 +718,12 @@ describe("E2EERelayService conversation encryption consent", () => {
     } as never);
 
     await expect(service.acceptConversationE2EE(USER, DEVICE, CHAT)).resolves.toMatchObject({
-      enabled: false, acceptedByAll: false, acceptedCount: 1,
+      enabled: false, acceptedByAll: false, acceptedCount: 1, consentRequested: true,
     });
     expect(deviceFindMany).not.toHaveBeenCalled();
   });
 
-  it("enables E2EE only after both members accept and every active device has keys", async () => {
+  it("enables E2EE when each member and the accepting device have keys, ignoring stale unkeyed sessions", async () => {
     const conversationUpdate = vi.fn().mockResolvedValue({ count: 1 });
     const service = new E2EERelayService({
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
@@ -744,8 +744,9 @@ describe("E2EERelayService conversation encryption consent", () => {
         },
         device: {
           findMany: vi.fn().mockResolvedValue([
-            { id: DEVICE, e2eeKeyBundle: { id: "sender-key" } },
-            { id: PEER_DEVICE, e2eeKeyBundle: { id: "peer-key" } },
+            { id: DEVICE, userId: USER, e2eeKeyBundle: { id: "sender-key" } },
+            { id: PEER_DEVICE, userId: PEER, e2eeKeyBundle: { id: "peer-key" } },
+            { id: "00000000-0000-4000-8000-0000000000f1", userId: PEER, e2eeKeyBundle: null },
           ]),
         },
       })),
