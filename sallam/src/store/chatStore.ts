@@ -795,43 +795,43 @@ export const useChatStore = create<ChatState>((set, get) => ({
   // Stickers & data
   stickerPacks: [
     {
-      id: 'funny', name: 'Юмор', coverUrl: '😂',
+      id: 'funny', name: 'Юмор', coverUrl: '/stickers/laugh-tears.svg',
       stickers: ['😂','🤣','😹','😆','😜','🤪','😎','🤓','🥸','🤭','🫢','😏','🙃','😵‍💫','🤯','🥴','😝','😛','🤡','👻'].map((emoji, i) => ({ id: `funny-${i + 1}`, pack: 'funny', url: i === 0 ? '/stickers/laugh-tears.svg' : emoji, emoji })),
     },
     {
-      id: 'love', name: 'Любовь', coverUrl: '❤️',
+      id: 'love', name: 'Любовь', coverUrl: '/stickers/blow-kiss.svg',
       stickers: ['❤️','🧡','💛','💚','💙','💜','🖤','🤍','💖','💗','💓','💞','💕','💘','💝','😘','😍','🥰','🫶','💋'].map((emoji, i) => ({ id: `love-${i + 1}`, pack: 'love', url: i === 0 ? '/stickers/blow-kiss.svg' : i === 1 ? '/stickers/heart-bear.svg' : emoji, emoji })),
     },
     {
-      id: 'animals', name: 'Животные', coverUrl: '🐾',
+      id: 'animals', name: 'Животные', coverUrl: '/stickers/waving-fox.svg',
       stickers: ['🐱','🐶','🐼','🐻','🐨','🦊','🐸','🐵','🐰','🦁','🐯','🐷','🐮','🐔','🐧','🦄','🐢','🐬','🦋','🐾'].map((emoji, i) => ({ id: `animals-${i + 1}`, pack: 'animals', url: ['/stickers/waving-fox.svg','/stickers/thumbs-up-cat.svg','/stickers/happy-frog.svg','/stickers/happy-corgi.svg'][i] || emoji, emoji })),
     },
     {
-      id: 'greetings', name: 'Приветствия', coverUrl: '👋',
+      id: 'greetings', name: 'Приветствия', coverUrl: '/stickers/waving-ghost.svg',
       stickers: ['👋','🤚','🖐️','✋','🫡','🙋','🙌','👏','🤝','🙏','🤗','💐','🌹','☀️','🌞','🌈','✨','💫','🎈','🥳'].map((emoji, i) => ({ id: `greetings-${i + 1}`, pack: 'greetings', url: i === 0 ? '/stickers/waving-ghost.svg' : emoji, emoji })),
     },
     {
-      id: 'reactions', name: 'Реакции', coverUrl: '💯',
+      id: 'reactions', name: 'Реакции', coverUrl: '/stickers/cool-sun.svg',
       stickers: ['👍','👎','👌','🤌','✌️','🤞','🤟','🤘','💪','🫶','🫰','☝️','👇','👉','👈','👏','🙌','💯','🔥','⭐'].map((emoji, i) => ({ id: `reactions-${i + 1}`, pack: 'reactions', url: i === 0 ? '/stickers/cool-sun.svg' : emoji, emoji })),
     },
     {
-      id: 'celebration', name: 'Праздники', coverUrl: '🎉',
+      id: 'celebration', name: 'Праздники', coverUrl: '/stickers/party-penguin.svg',
       stickers: ['🎉','🎊','🎂','🎁','🎈','🥂','🍾','🎆','🎇','🧨','🏆','🥇','🎖️','💐','🌷','🌸','🪅','🪩','🎄','🎅'].map((emoji, i) => ({ id: `celebration-${i + 1}`, pack: 'celebration', url: i === 0 ? '/stickers/party-penguin.svg' : i === 1 ? '/stickers/gold-trophy.svg' : emoji, emoji })),
     },
     {
-      id: 'mood', name: 'Настроение', coverUrl: '🥹',
+      id: 'mood', name: 'Настроение', coverUrl: '/stickers/sleepy-moon.svg',
       stickers: ['🥹','😊','😇','🥲','😌','🤩','😴','🥱','😔','😭','😤','😡','🤬','😱','😳','🫣','🤔','🧐','🤫','🤐'].map((emoji, i) => ({ id: `mood-${i + 1}`, pack: 'mood', url: i === 0 ? '/stickers/sleepy-moon.svg' : emoji, emoji })),
     },
     {
-      id: 'motivation', name: 'Мотивация', coverUrl: '🚀',
+      id: 'motivation', name: 'Мотивация', coverUrl: '/stickers/cute-rocket.svg',
       stickers: ['🚀','💪','🔥','⚡','🏆','🎯','💎','🌟','⭐','💥','📈','🧠','👑','🦾','🏅','🥇','💡','🛠️','🌱','🙌'].map((emoji, i) => ({ id: `motivation-${i + 1}`, pack: 'motivation', url: i === 0 ? '/stickers/cute-rocket.svg' : emoji, emoji })),
     },
     {
-      id: 'food', name: 'Еда и отдых', coverUrl: '🍕',
+      id: 'food', name: 'Еда и отдых', coverUrl: '/stickers/coffee-heart.svg',
       stickers: ['🍕','🍔','🍟','🌮','🍣','🍩','🍰','🍓','🍉','🍒','☕','🧋','🍵','🥐','🍦','🍫','🥑','🍜','🍿','🧁'].map((emoji, i) => ({ id: `food-${i + 1}`, pack: 'food', url: i === 0 ? '/stickers/coffee-heart.svg' : emoji, emoji })),
     },
     {
-      id: 'travel', name: 'Путешествия', coverUrl: '✈️',
+      id: 'travel', name: 'Путешествия', coverUrl: '/stickers/happy-earth.svg',
       stickers: ['✈️','🚗','🚀','🚲','🚂','🚢','🏝️','🏖️','⛰️','🌍','🌎','🌙','🌴','🏕️','🗺️','🧳','📸','🌅','🌄','🏙️'].map((emoji, i) => ({ id: `travel-${i + 1}`, pack: 'travel', url: i === 0 ? '/stickers/happy-earth.svg' : i === 1 ? '/stickers/rainbow-cloud.svg' : emoji })),
     },
   ],
