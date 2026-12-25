@@ -102,7 +102,7 @@ export class BotService {
     const secret = typeof value.secret === "string" ? value.secret : "";
     let parsed: URL;
     try { parsed = new URL(url); } catch { throw new ApiError(422, "VALIDATION_FAILED", "Webhook URL is invalid."); }
-    if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password || !secret || secret.length < 16 || secret.length > 256) {
+    if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password ||\n        parsed.hostname === "localhost" || parsed.hostname.endsWith(".localhost") || parsed.hostname.endsWith(".local") ||\n        parsed.hostname.endsWith(".internal") || parsed.hostname === "metadata.google.internal" ||\n        /^\\d{1,3}(?:\\.\\d{1,3}){3}$/.test(parsed.hostname) || parsed.hostname.includes(":") ||\n        !secret || secret.length < 16 || secret.length > 256) {
       throw new ApiError(422, "VALIDATION_FAILED", "Webhook must use HTTPS and a secret of 16–256 characters.");
     }
     const bot = await this.ownedBot(botId);
@@ -137,7 +137,7 @@ export class BotService {
       const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secretHash), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
       const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
       const hex = Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, "0")).join("");
-      const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-sallam-signature": "sha256=" + hex }, body, signal: AbortSignal.timeout(8000) });
+      const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-sallam-signature": "sha256=" + hex }, body, redirect: "error", signal: AbortSignal.timeout(8000) });
       status = response.status;
       if (!response.ok) error = "Webhook returned HTTP " + response.status;
     } catch (cause) {
