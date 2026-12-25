@@ -338,7 +338,7 @@ export class ChatService {
     const memberIds = [...new Set(rawIds as string[])];
     if (title.length < 1 || title.length > 100) throw new ApiError(422, "VALIDATION_FAILED", "Group name must contain 1–100 characters.");
     if (!memberIds.length) throw new ApiError(422, "VALIDATION_FAILED", "Select at least one invited member.");
-    const users = await this.db.user.findMany({ where: { id: { in: memberIds }, isActive: true }, select: { id: true } });
+    const users = await this.db.user.findMany({ where: { id: { in: memberIds }, isActive: true, isBot: false }, select: { id: true } });
     if (users.length !== memberIds.length) throw new ApiError(422, "VALIDATION_FAILED", "One or more selected users are unavailable.");
     const blocked = await this.db.userBlock.findFirst({ where: { OR: memberIds.flatMap((targetUserId) => [
       { actorId: this.userId, targetUserId }, { actorId: targetUserId, targetUserId: this.userId },
@@ -431,7 +431,7 @@ export class ChatService {
     await this.requireGroupAdmin(conversationId);
     const targetUserId = cleanString(targetUserIdValue, 64);
     if (!/^[0-9a-f-]{36}$/i.test(targetUserId) || targetUserId === this.userId) throw new ApiError(422, "VALIDATION_FAILED", "Select a valid user.");
-    const target = await this.db.user.findFirst({ where: { id: targetUserId, isActive: true }, select: { id: true, displayName: true } });
+    const target = await this.db.user.findFirst({ where: { id: targetUserId, isActive: true, isBot: false }, select: { id: true, displayName: true } });
     if (!target) throw new ApiError(404, "NOT_FOUND", "User not found.");
     const existing = await this.db.conversationMember.findUnique({ where: { conversationId_userId: { conversationId, userId: targetUserId } }, select: { leftAt: true } });
     if (existing && existing.leftAt === null) throw new ApiError(409, "CONFLICT", "User is already in this group.");
