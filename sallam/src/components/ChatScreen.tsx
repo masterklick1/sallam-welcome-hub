@@ -97,6 +97,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   const searchInputRef = useRef<HTMLInputElement>(null)
   const [chatMenuOpen, setChatMenuOpen] = useState(false)
   const [disappearBusy, setDisappearBusy] = useState(false)
+  const [disappearFeedback, setDisappearFeedback] = useState('')
   const [e2eeBusy, setE2eeBusy] = useState(false)
   const [e2eeFeedback, setE2eeFeedback] = useState('')
   // The first participant initially sees "waiting for the other person".
@@ -520,12 +521,46 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
           </>}
           {isSallamChat && !chat.isGroup && chat.peerId && <>
             <p className="px-3 py-2 text-xs font-semibold uppercase tracking-wide text-gray-500">{t('disappear.title')}</p>
-            {([{ value: null, key: 'disappear.off' }, { value: 86400, key: 'disappear.day' }, { value: 604800, key: 'disappear.week' }] as const).map((option) => (
-              <button key={option.key} disabled={disappearBusy} onClick={() => {
-                setDisappearBusy(true)
-                void setSallamDisappearing(chat.id, option.value).then(() => setChatMenuOpen(false)).catch((error) => console.warn('Could not update disappearing timer:', error)).finally(() => setDisappearBusy(false))
-              }} className="block w-full rounded-xl px-3 py-2 text-left text-sm hover:bg-black/5 dark:hover:bg-white/10">{t(option.key)}</button>
-            ))}
+            {([{ value: null, key: 'disappear.off' }, { value: 86400, key: 'disappear.day' }, { value: 604800, key: 'disappear.week' }] as const).map((option) => {
+              const selected = (chat.disappearAfterSeconds ?? null) === option.value
+              return (
+                <button
+                  key={option.key}
+                  type="button"
+                  disabled={disappearBusy}
+                  aria-pressed={selected}
+                  onClick={() => {
+                    setDisappearBusy(true)
+                    setDisappearFeedback('')
+                    void setSallamDisappearing(chat.id, option.value)
+                      .then((updated) => {
+                        useChatStore.setState((state) => ({
+                          chats: state.chats.map((item) => item.id === chat.id
+                            ? { ...item, disappearAfterSeconds: updated.disappearAfterSeconds }
+                            : item),
+                        }))
+                        setDisappearFeedback(t(option.key))
+                      })
+                      .catch((error) => {
+                        console.warn('Could not update disappearing timer:', error)
+                        setDisappearFeedback(error instanceof Error ? error.message : 'Could not save disappearing-message setting.')
+                      })
+                      .finally(() => setDisappearBusy(false))
+                  }}
+                  className={`block w-full rounded-xl px-3 py-2 text-left text-sm hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-50 ${selected ? 'bg-brand/10 font-semibold text-brand dark:bg-brand/20' : ''}`}
+                >
+                  <span className="flex items-center justify-between gap-3">
+                    <span>{t(option.key)}</span>
+                    {selected && <span aria-hidden="true">✓</span>}
+                  </span>
+                </button>
+              )
+            })}
+            {disappearFeedback && (
+              <p role="status" aria-live="polite" className="px-3 py-2 text-xs text-gray-600 dark:text-gray-300">
+                {disappearFeedback}
+              </p>
+            )}
             <div className="my-1 border-t border-black/10 dark:border-white/10" />
             <button onClick={() => {
               const action = chat.blockedByMe ? unblockSallamUser : blockSallamUser
