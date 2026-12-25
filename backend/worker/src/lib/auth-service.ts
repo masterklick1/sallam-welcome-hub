@@ -87,6 +87,7 @@ export class AuthService {
     const sallamGoNumber = normalizeSallamGoLoginNumber(input.identifier);
     const user = await this.prisma.user.findFirst({
       where: {
+        isBot: false,
         OR: [
           { username: identifier },
           { email: identifier },
@@ -222,7 +223,7 @@ export class AuthService {
         userId: claims.userId,
         revokedAt: null,
         expiresAt: { gt: this.now() },
-        user: { is: { isActive: true } },
+        user: { is: { isActive: true, isBot: false } },
       },
       select: { id: true, userId: true, deviceId: true },
     });
