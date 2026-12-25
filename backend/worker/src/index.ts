@@ -747,16 +747,33 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
 
 async function handleBotRuntime(request: Request, env: Env): Promise<Response> {
   if (!env.DATABASE_URL) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Bot runtime is not configured.");
-  if (request.method !== "GET") throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
+  const url = new URL(request.url);
+  const getMethods = ["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo"];
+  const postMethods = ["/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook"];
+  if ((getMethods.includes(url.pathname) && request.method !== "GET") ||
+      (postMethods.includes(url.pathname) && request.method !== "POST")) {
+    throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
+  }
   const prisma = createDatabase(env);
   try {
     const runtime = await BotRuntimeService.authenticate(prisma, request.headers.get("authorization"));
-    const url = new URL(request.url);
     if (url.pathname === "/api/v1/bot-api/getMe") {
       return json({ success: true, data: runtime.getMe(), error: null });
     }
     if (url.pathname === "/api/v1/bot-api/getUpdates") {
       return json({ success: true, data: await runtime.getUpdates(url.searchParams.get("offset"), url.searchParams.get("limit")), error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/getWebhookInfo") {
+      return json({ success: true, data: await runtime.getWebhookInfo(), error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/setWebhook") {
+      return json({ success: true, data: await runtime.setWebhook(await readJsonBody(request)), error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/deleteWebhook") {
+      const body = await readJsonBody(request);
+      const drop = typeof body === "object" && body !== null && !Array.isArray(body) &&
+        (body as Record<string, unknown>).drop_pending_updates === true;
+      return json({ success: true, data: await runtime.deleteWebhook(drop), error: null });
     }
     throw new ApiError(404, "NOT_FOUND", "Bot API method not found.");
   } finally { await prisma.$disconnect(); }
@@ -1123,7 +1140,7 @@ export default {
       }
 
 
-      if (url.pathname === "/api/v1/bot-api/getMe" || url.pathname === "/api/v1/bot-api/getUpdates") {
+      if (["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo", "/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook"].includes(url.pathname)) {
         const response = await handleBotRuntime(request, env);
         const responseHeaders = new Headers(response.headers);
         cors.forEach((value, key) => responseHeaders.set(key, value));
