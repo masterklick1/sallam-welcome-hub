@@ -60,16 +60,24 @@ export default function CallOverlay() {
             <div className="sgo-call-audio-backdrop absolute inset-0" />
           </>
         )}
+        {call.mediaType === 'video' && (
+          <div className="sgo-call-info sgo-call-info--video absolute left-4 top-4 z-20 max-w-[min(62%,280px)] text-left">
+            <h2 className="text-base font-semibold">{call.peerName || t('call.contact')}</h2>
+            <p className="mt-1 text-xs text-white/65">{title}{' · '}{t('call.video')}</p>
+          </div>
+        )}
         <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-6 text-center">
           {call.mediaType !== 'video' && (
-            <div className="sgo-call-avatar mb-6 flex h-28 w-28 items-center justify-center rounded-full border border-cyan-300/20 text-4xl font-semibold"><span className="sgo-call-avatar-ring sgo-call-avatar-ring--one" aria-hidden="true" /><span className="sgo-call-avatar-ring sgo-call-avatar-ring--two" aria-hidden="true" />
-              {(call.peerName || 'S').trim().charAt(0).toUpperCase()}
-            </div>
+            <>
+              <div className="sgo-call-avatar mb-6 flex h-28 w-28 items-center justify-center rounded-full border border-cyan-300/20 text-4xl font-semibold"><span className="sgo-call-avatar-ring sgo-call-avatar-ring--one" aria-hidden="true" /><span className="sgo-call-avatar-ring sgo-call-avatar-ring--two" aria-hidden="true" />
+                {(call.peerName || 'S').trim().charAt(0).toUpperCase()}
+              </div>
+              <div className="sgo-call-info">
+                <h2 className="text-2xl font-semibold">{call.peerName || t('call.contact')}</h2>
+                <p className="mt-2 text-sm text-white/65">{title}{' · '}{t('call.audio')}</p>
+              </div>
+            </>
           )}
-          <div className="sgo-call-info">
-            <h2 className="text-2xl font-semibold">{call.peerName || t('call.contact')}</h2>
-            <p className="mt-2 text-sm text-white/65">{active ? title : title}{' · '}{call.mediaType === 'video' ? t('call.video') : t('call.audio')}</p>
-          </div>
         </div>
         <div className="sgo-call-controls relative z-10 flex items-center justify-center gap-3 border-t px-4 py-5">
           {incoming ? (
