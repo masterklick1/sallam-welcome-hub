@@ -5,7 +5,7 @@ import { Check, CheckCheck, Copy, Download, FileText, Reply, LoaderCircle, Image
 import { useEffect, useRef, useState } from 'react'
 import type { Message, Reaction, ReactionType } from '@/types'
 import { useChatStore } from '@/store/chatStore'
-import { downloadSallamAttachment, joinSallamGroupByInvite } from '@/lib/sallam-api'
+import { downloadSallamAttachment, joinSallamGroupByInvite, readSallamSession } from '@/lib/sallam-api'
 import VoicePlayer from './VoicePlayer'
 import { translateSallamText, type TranslationLanguage } from '@/lib/sallam-api'
 import { detectLanguage } from '@/lib/language-detector'
@@ -259,7 +259,7 @@ export default function MessageBubble({
       try {
         const blob = await downloadSallamAttachment(item.id)
         if (cancelled) return null
-        const cacheKey = `attachment:${item.id}`
+        const cacheKey = `attachment:${readSallamSession()?.userId || 'anonymous'}:${item.id}`
         const url = acquireMediaObjectUrl(cacheKey, blob)
         acquiredKeys.push(cacheKey)
         return [item.id, url] as const
