@@ -1,0 +1,79 @@
+workflows:
+  sallam-android:
+    name: SALLAM Android APK + AAB
+    max_build_duration: 60
+    instance_type: linux_x2
+    environment:
+      android_signing:
+        - sallam_keystore
+      node: 22
+      java: 21
+      vars:
+        APP_ID: "com.masterklick.sallam"
+        SALLAM_WEB_URL: "https://sallam-welcome-hub.lovable.app"
+        NODE_OPTIONS: "--max-old-space-size=4096"
+    scripts:
+      - name: Install project dependencies
+        script: |
+          set -euo pipefail
+          npm ci
+      - name: Install Capacitor tooling
+        script: |
+          set -euo pipefail
+          npm install --no-save --package-lock=false @capacitor/core@^8 @capacitor/cli@^8 @capacitor/android@^8
+      - name: Validate hosted SALLAM URL
+        script: |
+          set -euo pipefail
+          test -n "$SALLAM_WEB_URL"
+          case "$SALLAM_WEB_URL" in
+            https://*) ;;
+            *) echo "SALLAM_WEB_URL must use HTTPS"; exit 1 ;;
+          esac
+          node -e "const u=new URL(process.env.SALLAM_WEB_URL); if(u.hostname !== 'sallam-welcome-hub.lovable.app') process.exit(2)"
+      - name: Prepare Capacitor Android project
+        script: |
+          set -euo pipefail
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+      - name: Configure release signing
+        script: |
+          set -euo pipefail
+          test -n "${CM_KEYSTORE_PATH:-}" || { echo "Codemagic keystore 'sallam_keystore' is not configured"; exit 1; }
+          test -n "${CM_KEYSTORE_PASSWORD:-}"
+          test -n "${CM_KEY_ALIAS:-}"
+          test -n "${CM_KEY_PASSWORD:-}"
+          GRADLE_FILE="android/app/build.gradle"
+          if ! grep -q "signingConfigs" "$GRADLE_FILE"; then
+            python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/build.gradle")
+          s = p.read_text()
+          block = """
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv("CM_KEYSTORE_PATH"))
+                      storePassword System.getenv("CM_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("CM_KEY_ALIAS")
+                      keyPassword System.getenv("CM_KEY_PASSWORD")
+                  }
+              }
+          """
+          marker = "    buildTypes {"
+          if marker not in s:
+              raise SystemExit("Cannot locate buildTypes in generated Android Gradle file")
+          s = s.replace(marker, block + "\n" + marker, 1)
+          s = s.replace("            release {", "            release {\n                signingConfig signingConfigs.release", 1)
+          p.write_text(s)
+          PY
+          fi
+      - name: Build release APK and AAB
+        script: |
+          set -euo pipefail
+          cd android
+          chmod +x gradlew
+          ./gradlew clean assembleRelease bundleRelease
+    artifacts:
+      - android/app/build/outputs/apk/release/*.apk
+      - android/app/build/outputs/bundle/release/*.aab
