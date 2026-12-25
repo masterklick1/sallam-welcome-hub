@@ -68,6 +68,7 @@ export function mapSallamConversationToChat(
       attachments: conversation.pinnedMessage.attachments?.map((item) => ({ ...item, sizeBytes: Number(item.sizeBytes) })),
     } } : {}),
     e2eeAcceptedByMe: conversation.e2eeAcceptedByMe ?? false,
+    ...(conversation.e2eeConsentRequestedBy ? { e2eeConsentRequestedBy: conversation.e2eeConsentRequestedBy } : {}),
     typing: peer?.typing ?? false,
     ...(peer?.lastSeenAt ? { lastSeenAt: peer.lastSeenAt } : {}),
     description: conversation.type === 'GROUP' ? (conversation.description || undefined) : (peer?.bio || undefined),
