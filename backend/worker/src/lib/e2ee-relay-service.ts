@@ -405,7 +405,7 @@ export class E2EERelayService {
 
       // Repeated accepts are intentional: they refresh the request and let the
       // API re-notify the peer if the first realtime event was missed.
-      const acceptance = await tx.conversationMember.updateMany({
+      await tx.conversationMember.updateMany({
         where: { conversationId, userId, leftAt: null },
         data: { e2eeAcceptedAt: now },
       });
