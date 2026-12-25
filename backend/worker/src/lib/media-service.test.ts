@@ -181,4 +181,14 @@ describe("SALLAM private media", () => {
       .rejects.toMatchObject({ status: 404 });
     expect(bucket.get).not.toHaveBeenCalled();
   });
+  it("does not expose a bot principal as a peer avatar", async () => {
+    const { bucket } = fakeBucket();
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const service = new MediaService({ user: { findFirst } } as never, bucket, "human-user");
+    await expect(service.downloadPeerUserAvatar("00000000-0000-4000-8000-000000000001"))
+      .rejects.toMatchObject({ status: 404 });
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ isBot: false }),
+    }));
+  });
 });
