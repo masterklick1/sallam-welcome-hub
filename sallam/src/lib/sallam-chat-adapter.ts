@@ -1,6 +1,7 @@
 import type { Chat, Message, Reaction, ReactionType } from '@/types'
 import type { SallamConversation, SallamMessage } from './sallam-api'
 import { t } from './i18n'
+import { decodeSallamStickerPayload } from './sallam-sticker'
 
 function formatCallSystemText(value: string | null | undefined): string {
   const match = value?.match(/^call:(AUDIO|VIDEO):(MISSED|REJECTED|CANCELLED|COMPLETED|FAILED):(\d+)$/i)
@@ -38,10 +39,11 @@ export function mapSallamConversationToChat(
     ? conversation.members.find((member) => member.id !== currentUserId)
     : undefined
   const lastMessage = conversation.lastMessage
+  const previewSticker = lastMessage ? decodeSallamStickerPayload(lastMessage.text) : null
   const preview = lastMessage
-    ? (lastMessage.encryptionVersion ? t('msg.encrypted') : (lastMessage.kind === 'SYSTEM'
+    ? (lastMessage.encryptionVersion ? t('msg.encrypted') : (previewSticker ? `🙂 ${t('msg.kind.sticker')}` : (lastMessage.kind === 'SYSTEM'
       ? formatCallSystemText(lastMessage.text)
-      : (lastMessage.text?.trim() || messageKindLabel(lastMessage.kind))))
+      : (lastMessage.text?.trim() || messageKindLabel(lastMessage.kind)))))
     : undefined
 
   return {
@@ -95,6 +97,7 @@ export function mapSallamReactions(reactions: Array<{ userId: string; emoji: str
 export function mapSallamMessageToMessage(message: SallamMessage, currentUserId: string): Message {
   const isOwnMessage = message.senderId === currentUserId
   const recipientReceipts = (message.receipts || []).filter((receipt) => receipt.userId !== currentUserId);
+  const stickerId = decodeSallamStickerPayload(message.text)
   const deliveryStatus = recipientReceipts.length > 0 && recipientReceipts.every((receipt) => receipt.status === 'READ')
     ? 'READ'
     : recipientReceipts.length > 0 && recipientReceipts.every((receipt) => receipt.status === 'DELIVERED' || receipt.status === 'READ')
@@ -106,13 +109,16 @@ export function mapSallamMessageToMessage(message: SallamMessage, currentUserId:
     senderId: isOwnMessage ? 'usr_me' : message.senderId,
     senderName: isOwnMessage ? t('common.you') : (message.sender?.displayName || message.sender?.username || t('common.user')),
     kind: message.kind,
+    ...(!message.deletedAt && stickerId ? { stickerId } : {}),
     text: message.deletedAt
       ? t('msg.deleted')
       : message.encryptionVersion
         ? t('msg.encrypted')
-        : message.kind === 'SYSTEM'
-          ? formatCallSystemText(message.text)
-          : (message.text?.trim() || (message.attachments?.length ? '' : message.kind === 'TEXT' ? '' : messageKindLabel(message.kind))),
+        : stickerId
+          ? ''
+          : message.kind === 'SYSTEM'
+            ? formatCallSystemText(message.text)
+            : (message.text?.trim() || (message.attachments?.length ? '' : message.kind === 'TEXT' ? '' : messageKindLabel(message.kind))),
     isEncrypted: message.encryptionVersion != null,
     isForwarded: message.isForwarded === true,
     edited: !!message.editedAt,

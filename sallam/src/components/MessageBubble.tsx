@@ -10,6 +10,7 @@ import VoicePlayer from './VoicePlayer'
 import { translateSallamText, type TranslationLanguage } from '@/lib/sallam-api'
 import { detectLanguage } from '@/lib/language-detector'
 import { useUserSettingsStore } from '@/store/userSettingsStore'
+import { isSallamStickerImage } from '@/lib/sallam-sticker'
 
 // в”Ђв”Ђв”Ђ Markdown renderer в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
@@ -502,8 +503,18 @@ export default function MessageBubble({
 
         {/* Sticker */}
         {message.stickerId && (
-          <div className="text-[64px] leading-none select-none">
-            {message.stickerId}
+          <div className="mb-1 flex min-h-16 max-w-[220px] items-center justify-center select-none">
+            {isSallamStickerImage(message.stickerId) ? (
+              <img
+                src={message.stickerId}
+                alt="Стикер"
+                loading="lazy"
+                className="max-h-[180px] max-w-[180px] object-contain"
+                draggable={false}
+              />
+            ) : (
+              <span className="text-[64px] leading-none">{message.stickerId}</span>
+            )}
           </div>
         )}
 

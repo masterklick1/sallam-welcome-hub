@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+ <defs><filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur in="SourceAlpha" stdDeviation="5"/><feOffset dy="7"/><feComponentTransfer><feFuncA type="linear" slope=".22"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter><radialGradient id="glow"><stop offset="0" stop-color="#65c6ed" stop-opacity=".24"/><stop offset="1" stop-color="#65c6ed" stop-opacity="0"/></radialGradient></defs>
+ <circle cx="128" cy="128" r="118" fill="url(#glow)"/>
+ <text x="128" y="151" text-anchor="middle" dominant-baseline="middle" font-size="166" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif" paint-order="stroke fill" stroke="#fff" stroke-width="12" stroke-linejoin="round" filter="url(#shadow)">🌍</text>
+ </svg>

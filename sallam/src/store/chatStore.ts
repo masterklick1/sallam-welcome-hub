@@ -1,5 +1,6 @@
 ﻿import { create } from 'zustand'
 import { t } from '@/lib/i18n'
+import { decodeSallamStickerPayload, encodeSallamStickerPayload } from '@/lib/sallam-sticker'
 import type { Chat, Message, Reaction, StickerPack } from '@/types'
 import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createImageDrafty, uploadFile, getFileUrl } from '@/lib/tinode-client'
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
@@ -38,7 +39,12 @@ const e2eeMediaHydrationInFlight = new Map<string, Promise<void>>()
 const e2eeMediaMetadataRecoveryInFlight = new Map<string, Promise<void>>()
 const e2eeMessageCacheKey = (conversationId: string, messageId: string) => `${conversationId}:${messageId}`
 
+function getE2EEMessageStickerId(plaintext: string): string | null {
+  return decodeSallamStickerPayload(plaintext)
+}
+
 function getE2EEMessageDisplayText(plaintext: string): string {
+  if (decodeSallamStickerPayload(plaintext)) return ''
   const payload = parseSallamE2EEMediaPayload(plaintext)
   if (payload) return payload.text ?? ''
   // Never render a malformed media envelope's raw key material as chat text.
@@ -789,30 +795,44 @@ export const useChatStore = create<ChatState>((set, get) => ({
   // Stickers & data
   stickerPacks: [
     {
-      id: 'funny',
-      name: t('stickers.funny'),
-      coverUrl: 'рџ„',
-      stickers: [
-        { id: 'funny-1', pack: 'funny', url: 'рџ„', emoji: 'рџ„' },
-        { id: 'funny-2', pack: 'funny', url: 'рџ‚', emoji: 'рџ‚' },
-        { id: 'funny-3', pack: 'funny', url: 'рџ¤Ј', emoji: 'рџ¤Ј' },
-        { id: 'funny-4', pack: 'funny', url: 'рџЋ', emoji: 'рџЋ' },
-        { id: 'funny-5', pack: 'funny', url: 'рџ¤©', emoji: 'рџ¤©' },
-        { id: 'funny-6', pack: 'funny', url: 'рџҐі', emoji: 'рџҐі' },
-      ],
+      id: 'funny', name: 'Юмор', coverUrl: '/stickers/laugh-tears.svg',
+      stickers: ['😂','🤣','😹','😆','😜','🤪','😎','🤓','🥸','🤭','🫢','😏','🙃','😵‍💫','🤯','🥴','😝','😛','🤡','👻'].map((emoji, i) => ({ id: `funny-${i + 1}`, pack: 'funny', url: i === 0 ? '/stickers/laugh-tears.svg' : emoji, emoji })),
     },
     {
-      id: 'love',
-      name: t('stickers.love'),
-      coverUrl: 'вќ¤пёЏ',
-      stickers: [
-        { id: 'love-1', pack: 'love', url: 'вќ¤пёЏ', emoji: 'вќ¤пёЏ' },
-        { id: 'love-2', pack: 'love', url: 'рџ«¶', emoji: 'рџ«¶' },
-        { id: 'love-3', pack: 'love', url: 'рџЌ', emoji: 'рџЌ' },
-        { id: 'love-4', pack: 'love', url: 'рџ', emoji: 'рџ' },
-        { id: 'love-5', pack: 'love', url: 'рџ”Ґ', emoji: 'рџ”Ґ' },
-        { id: 'love-6', pack: 'love', url: 'рџ‘Ќ', emoji: 'рџ‘Ќ' },
-      ],
+      id: 'love', name: 'Любовь', coverUrl: '/stickers/blow-kiss.svg',
+      stickers: ['❤️','🧡','💛','💚','💙','💜','🖤','🤍','💖','💗','💓','💞','💕','💘','💝','😘','😍','🥰','🫶','💋'].map((emoji, i) => ({ id: `love-${i + 1}`, pack: 'love', url: i === 0 ? '/stickers/blow-kiss.svg' : i === 1 ? '/stickers/heart-bear.svg' : emoji, emoji })),
+    },
+    {
+      id: 'animals', name: 'Животные', coverUrl: '/stickers/waving-fox.svg',
+      stickers: ['🐱','🐶','🐼','🐻','🐨','🦊','🐸','🐵','🐰','🦁','🐯','🐷','🐮','🐔','🐧','🦄','🐢','🐬','🦋','🐾'].map((emoji, i) => ({ id: `animals-${i + 1}`, pack: 'animals', url: ['/stickers/waving-fox.svg','/stickers/thumbs-up-cat.svg','/stickers/happy-frog.svg','/stickers/happy-corgi.svg'][i] || emoji, emoji })),
+    },
+    {
+      id: 'greetings', name: 'Приветствия', coverUrl: '/stickers/waving-ghost.svg',
+      stickers: ['👋','🤚','🖐️','✋','🫡','🙋','🙌','👏','🤝','🙏','🤗','💐','🌹','☀️','🌞','🌈','✨','💫','🎈','🥳'].map((emoji, i) => ({ id: `greetings-${i + 1}`, pack: 'greetings', url: i === 0 ? '/stickers/waving-ghost.svg' : emoji, emoji })),
+    },
+    {
+      id: 'reactions', name: 'Реакции', coverUrl: '/stickers/cool-sun.svg',
+      stickers: ['👍','👎','👌','🤌','✌️','🤞','🤟','🤘','💪','🫶','🫰','☝️','👇','👉','👈','👏','🙌','💯','🔥','⭐'].map((emoji, i) => ({ id: `reactions-${i + 1}`, pack: 'reactions', url: i === 0 ? '/stickers/cool-sun.svg' : emoji, emoji })),
+    },
+    {
+      id: 'celebration', name: 'Праздники', coverUrl: '/stickers/party-penguin.svg',
+      stickers: ['🎉','🎊','🎂','🎁','🎈','🥂','🍾','🎆','🎇','🧨','🏆','🥇','🎖️','💐','🌷','🌸','🪅','🪩','🎄','🎅'].map((emoji, i) => ({ id: `celebration-${i + 1}`, pack: 'celebration', url: i === 0 ? '/stickers/party-penguin.svg' : i === 1 ? '/stickers/gold-trophy.svg' : emoji, emoji })),
+    },
+    {
+      id: 'mood', name: 'Настроение', coverUrl: '/stickers/sleepy-moon.svg',
+      stickers: ['🥹','😊','😇','🥲','😌','🤩','😴','🥱','😔','😭','😤','😡','🤬','😱','😳','🫣','🤔','🧐','🤫','🤐'].map((emoji, i) => ({ id: `mood-${i + 1}`, pack: 'mood', url: i === 0 ? '/stickers/sleepy-moon.svg' : emoji, emoji })),
+    },
+    {
+      id: 'motivation', name: 'Мотивация', coverUrl: '/stickers/cute-rocket.svg',
+      stickers: ['🚀','💪','🔥','⚡','🏆','🎯','💎','🌟','⭐','💥','📈','🧠','👑','🦾','🏅','🥇','💡','🛠️','🌱','🙌'].map((emoji, i) => ({ id: `motivation-${i + 1}`, pack: 'motivation', url: i === 0 ? '/stickers/cute-rocket.svg' : emoji, emoji })),
+    },
+    {
+      id: 'food', name: 'Еда и отдых', coverUrl: '/stickers/coffee-heart.svg',
+      stickers: ['🍕','🍔','🍟','🌮','🍣','🍩','🍰','🍓','🍉','🍒','☕','🧋','🍵','🥐','🍦','🍫','🥑','🍜','🍿','🧁'].map((emoji, i) => ({ id: `food-${i + 1}`, pack: 'food', url: i === 0 ? '/stickers/coffee-heart.svg' : emoji, emoji })),
+    },
+    {
+      id: 'travel', name: 'Путешествия', coverUrl: '/stickers/happy-earth.svg',
+      stickers: ['✈️','🚗','🚀','🚲','🚂','🚢','🏝️','🏖️','⛰️','🌍','🌎','🌙','🌴','🏕️','🗺️','🧳','📸','🌅','🌄','🏙️'].map((emoji, i) => ({ id: `travel-${i + 1}`, pack: 'travel', url: i === 0 ? '/stickers/happy-earth.svg' : i === 1 ? '/stickers/rainbow-cloud.svg' : emoji, emoji })),
     },
   ],
 
@@ -1494,6 +1514,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           return {
             ...message,
             text: getE2EEMessageDisplayText(plaintext),
+            ...(getE2EEMessageStickerId(plaintext) ? { stickerId: getE2EEMessageStickerId(plaintext)! } : {}),
             ...(mediaPayload ? { kind: mediaPayload.kind } : {}),
           }
         })
@@ -1521,6 +1542,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               mergedById.set(id, {
                 ...message,
                 text: getE2EEMessageDisplayText(plaintext),
+                ...(getE2EEMessageStickerId(plaintext) ? { stickerId: getE2EEMessageStickerId(plaintext)! } : {}),
                 ...(mediaPayload ? { kind: mediaPayload.kind } : {}),
               })
             }
@@ -1626,6 +1648,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       senderId: ownMessage ? CURRENT_USER_ID : senderUserId,
       senderName: ownMessage ? t('common.you') : (chat?.name || t('common.user')),
       text: getE2EEMessageDisplayText(plaintext),
+      ...(getE2EEMessageStickerId(plaintext) ? { stickerId: getE2EEMessageStickerId(plaintext)! } : {}),
       ...(mediaPayload ? { kind: mediaPayload.kind } : {}),
       isEncrypted: true,
       ts: messageTime,
@@ -1667,7 +1690,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const cachedPlaintext = decryptedE2EEPlaintextCache.get(e2eeMessageCacheKey(sallamMessage.conversationId, sallamMessage.id))
     const cachedMediaPayload = cachedPlaintext ? parseSallamE2EEMediaPayload(cachedPlaintext) : null
     const mappedWithCache = mapped.isEncrypted && cachedPlaintext !== undefined
-      ? { ...mapped, text: getE2EEMessageDisplayText(cachedPlaintext), ...(cachedMediaPayload ? { kind: cachedMediaPayload.kind } : {}) }
+      ? { ...mapped, text: getE2EEMessageDisplayText(cachedPlaintext), ...(getE2EEMessageStickerId(cachedPlaintext) ? { stickerId: getE2EEMessageStickerId(cachedPlaintext)! } : {}), ...(cachedMediaPayload ? { kind: cachedMediaPayload.kind } : {}) }
       : mapped
     set((state) => {
       const current = state.messages[sallamMessage.conversationId] || []
@@ -1715,7 +1738,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         set((state) => {
           const current = state.messages[sallamMessage.conversationId] || []
           const next = current.map((item) => item.id === sallamMessage.id && item.isEncrypted
-            ? { ...item, text: getE2EEMessageDisplayText(plaintext), ...(mediaPayload ? { kind: mediaPayload.kind } : {}) }
+            ? { ...item, text: getE2EEMessageDisplayText(plaintext), ...(getE2EEMessageStickerId(plaintext) ? { stickerId: getE2EEMessageStickerId(plaintext)! } : {}), ...(mediaPayload ? { kind: mediaPayload.kind } : {}) }
             : item)
           const last = next[next.length - 1]
           return {
@@ -2049,9 +2072,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const { activeChatId, sallamConversationIds } = get()
     if (!activeChatId) return
 
+    // Graphic stickers are currently supported only in regular chats.
+    // Keep the existing E2EE message pipeline unchanged.
+    const stickerChat = get().chats.find((chat) => chat.id === activeChatId)
+    if (stickerId && stickerChat?.encryptionMode === 'E2EE') return
+
     const safeText = text.trim()
+    const stickerPayload = stickerId ? encodeSallamStickerPayload(stickerId) : ''
     if (sallamConversationIds.includes(activeChatId)) {
-      if (stickerId || (!safeText && !imageFile)) return
+      if (!stickerPayload && !safeText && !imageFile) return
       const clientMessageId = crypto.randomUUID()
       const optimisticId = `pending:${clientMessageId}`
       const optimisticTs = new Date()
@@ -2061,7 +2090,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         chatId: activeChatId,
         senderId: CURRENT_USER_ID,
         senderName: t('common.you'),
-        text: safeText || voiceLabel,
+        text: stickerPayload ? '' : (safeText || voiceLabel),
+        ...(stickerPayload ? { stickerId } : {}),
         ts: optimisticTs,
         read: false,
         ...(localAttachment ? {
@@ -2082,7 +2112,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         },
         chats: state.chats.map((chat) =>
           chat.id === activeChatId
-            ? { ...chat, lastMessage: toChatPreviewText(safeText) || voiceLabel, lastMessageTs: optimisticTs }
+            ? { ...chat, lastMessage: stickerPayload ? `🙂 ${t('msg.kind.sticker')}` : (toChatPreviewText(safeText) || voiceLabel), lastMessageTs: optimisticTs }
             : chat,
         ),
       }))
@@ -2091,7 +2121,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       try {
         const prefs = JSON.parse(localStorage.getItem('sallam.translation.preferences.v1') || '{}') as Record<string, { enabled?: boolean; sourceLanguage?: TranslationLanguage; targetLanguage?: TranslationLanguage }>
         const preference = prefs[activeChatId]
-        if (preference?.enabled && preference.sourceLanguage && preference.targetLanguage && preference.sourceLanguage !== preference.targetLanguage) {
+        if (!stickerPayload && preference?.enabled && preference.sourceLanguage && preference.targetLanguage && preference.sourceLanguage !== preference.targetLanguage) {
           translation = { translateFrom: preference.sourceLanguage, translateTo: preference.targetLanguage }
         }
       } catch { /* Translation preferences are optional; send normally if unavailable. */ }
@@ -2106,9 +2136,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         let attachment: SallamMessage['attachments'] = undefined
         const activeSallamChat = get().chats.find((chat) => chat.id === activeChatId)
         if (activeSallamChat?.encryptionMode === 'E2EE') {
-          if (stickerId) throw new Error('Stickers are not supported in E2EE chats.')
           const client = await getSallamE2EEClient()
-          let encryptedPlaintext = safeText
+          let encryptedPlaintext = stickerPayload || safeText
           let mediaOptions: { uploadId?: string; kind?: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'VOICE' | 'FILE' } = {}
           let optimisticMedia: Message['attachments'] | undefined
           if (imageFile) {
@@ -2187,7 +2216,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
             ...optimisticMessage,
             ...(existingEcho || {}),
             id: encrypted.messageId,
-            text: safeText,
+            text: stickerPayload ? '' : safeText,
+            ...(stickerPayload ? { stickerId } : {}),
             ...(mediaOptions.kind ? { kind: mediaOptions.kind } : {}),
             ...(optimisticMedia ? { attachments: optimisticMedia } : {}),
             isEncrypted: true,
@@ -2226,7 +2256,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           try {
             sent = await sendSallamMessageRealtime({
               conversationId: activeChatId,
-              text: safeText,
+              text: stickerPayload || safeText,
               clientMessageId,
               ...translation,
             })
@@ -2234,7 +2264,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             // HTTP uses the same idempotency key if the socket ack was lost.
             sent = await sendSallamMessage({
               conversationId: activeChatId,
-              text: safeText,
+              text: stickerPayload || safeText,
               kind: 'TEXT',
               clientMessageId,
               ...translation,
@@ -2252,7 +2282,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
           ...(existingEcho || {}),
           id: sent.id,
           // Keep the author's source text locally; the translated copy remains metadata/text.
-          text: sent.text ?? (attachment?.length ? '' : safeText),
+          text: stickerPayload ? '' : (sent.text ?? (attachment?.length ? '' : safeText)),
+          ...(stickerPayload ? { stickerId } : {}),
           originalText: sentTranslation.originalText ?? (sent.text !== safeText ? safeText : null),
           translatedFrom: sentTranslation.translatedFrom ?? null,
           translatedTo: sentTranslation.translatedTo ?? null,

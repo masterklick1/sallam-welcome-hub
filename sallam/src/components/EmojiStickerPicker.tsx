@@ -1,6 +1,7 @@
 import { useChatStore } from '@/store/chatStore'
 import { useT } from '@/lib/i18n'
 import { X } from 'lucide-react'
+import { isSallamStickerImage } from '@/lib/sallam-sticker'
 
 const COMMON_EMOJIS: string[][] = [
   ['🥹', '😊', '😁', '🤩', '😎', '🥳'],
@@ -15,6 +16,8 @@ const COMMON_EMOJIS: string[][] = [
 
 export default function EmojiStickerPicker({ onSelectEmoji }: { onSelectEmoji?: (emoji: string) => void }) {
   const {
+    activeChatId,
+    chats,
     showEmojiPicker,
     showStickerPicker,
     stickerPacks,
@@ -26,8 +29,10 @@ export default function EmojiStickerPicker({ onSelectEmoji }: { onSelectEmoji?: 
     emojiStyle,
   } = useChatStore()
   const t = useT()
+  const activeChat = chats.find((chat) => chat.id === activeChatId)
+  const stickersAllowed = activeChat?.encryptionMode !== 'E2EE'
 
-  if (!showEmojiPicker && !showStickerPicker) return null
+  if (!showEmojiPicker && (!showStickerPicker || !stickersAllowed)) return null
 
   const handleEmojiSelect = (emoji: string) => {
     if (onSelectEmoji) onSelectEmoji(emoji)
@@ -59,7 +64,9 @@ export default function EmojiStickerPicker({ onSelectEmoji }: { onSelectEmoji?: 
           </button>
           <button
             onClick={() => setShowStickerPicker(true)}
-            className={`px-3 py-1.5 rounded-full text-[13px] font-semibold transition-all ${
+            disabled={!stickersAllowed}
+            title={!stickersAllowed ? 'Стикеры доступны только в обычных чатах' : undefined}
+            className={`px-3 py-1.5 rounded-full text-[13px] font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-40 ${
               showStickerPicker
                 ? 'bg-brand text-white'
                 : 'bg-white/60 dark:bg-surface-variant-dark/60 text-gray-600 dark:text-gray-300'
@@ -99,7 +106,7 @@ export default function EmojiStickerPicker({ onSelectEmoji }: { onSelectEmoji?: 
           </div>
         )}
 
-        {showStickerPicker && (
+        {showStickerPicker && stickersAllowed && (
           <div>
             {/* Pack tabs */}
             <div className="flex gap-2 mb-3 overflow-x-auto pb-1">
@@ -113,7 +120,7 @@ export default function EmojiStickerPicker({ onSelectEmoji }: { onSelectEmoji?: 
                       : 'bg-white/60 dark:bg-surface-variant-dark/60 text-gray-600 dark:text-gray-300'
                   }`}
                 >
-                  <span>{pack.coverUrl}</span>
+                  {isSallamStickerImage(pack.coverUrl) ? <img src={pack.coverUrl} alt="" className="h-6 w-6 object-contain" loading="lazy" /> : <span>{pack.coverUrl}</span>}
                   <span>{pack.name}</span>
                 </button>
               ))}
@@ -127,7 +134,11 @@ export default function EmojiStickerPicker({ onSelectEmoji }: { onSelectEmoji?: 
                   onClick={() => handleStickerSelect(sticker.url)}
                   className="w-16 h-16 flex items-center justify-center text-[34px] hover:bg-black/5 dark:hover:bg-white/5 rounded-xl transition-all duration-200 hover:scale-105 active:scale-95"
                 >
-                  {sticker.emoji}
+                  {isSallamStickerImage(sticker.url) ? (
+                    <img src={sticker.url} alt={sticker.emoji} loading="lazy" className="h-14 w-14 object-contain" draggable={false} />
+                  ) : (
+                    sticker.emoji
+                  )}
                 </button>
               ))}
             </div>
