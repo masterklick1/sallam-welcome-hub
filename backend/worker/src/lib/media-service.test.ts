@@ -146,6 +146,21 @@ describe("SALLAM private media", () => {
     expect(Array.from(objects.get(`attachments/${uploaded.uploadId}`)?.bytes || [])).toEqual(Array.from(png));
   });
 
+  it("rejects executable file extensions before staging", async () => {
+    const blockedExtensions = [".exe", ".bat", ".cmd", ".sh", ".vbs", ".msi", ".apk", ".jar"];
+    for (const extension of blockedExtensions) {
+      const { bucket } = fakeBucket();
+      const service = new MediaService({} as never, bucket, "user-1");
+      const request = new Request("https://sallam.test/api/v1/media/upload", {
+        method: "POST",
+        headers: { "content-type": "image/png", "x-file-name": `payload${extension}` },
+        body: png,
+      });
+      await expect(service.upload(request)).rejects.toMatchObject({ status: 415 });
+      expect(bucket.put).not.toHaveBeenCalled();
+    }
+  });
+
   it("does not return an attachment to a user outside its conversation", async () => {
     const { bucket } = fakeBucket();
     const db = {
