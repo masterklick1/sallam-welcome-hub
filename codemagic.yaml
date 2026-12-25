@@ -71,7 +71,7 @@ workflows:
               marker = "    <application"
               if marker not in source:
                   raise SystemExit("Cannot locate application element in AndroidManifest.xml")
-              source = source.replace(marker, "\\n".join(missing) + "\\n" + marker, 1)
+              source = source.replace(marker, "\n".join(missing) + "\n" + marker, 1)
               manifest.write_text(source)
           PY
       - name: Configure release signing
