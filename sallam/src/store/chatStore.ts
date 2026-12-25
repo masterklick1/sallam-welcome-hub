@@ -851,7 +851,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const requestId = ++chatOpenRequestSequence
     if (!id) return
 
-    const cachedChatExists = get().sallamConversationIds.includes(id) || get().chats.some((chat) => chat.id === id)
+    const cachedChatExists = get().sallamConversationIds.includes(id) || (get().chats ?? []).some((chat) => chat.id === id)
     if (cachedChatExists) {
       // Open from the persisted inbox immediately; network refresh is non-blocking.
       set({ activeChatId: id, view: 'chat', showEmojiPicker: false, showStickerPicker: false })
