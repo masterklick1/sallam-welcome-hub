@@ -2573,13 +2573,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
 
     const nowTs = new Date()
-    const tn = getTinode()
     const activeChat = get().chats.find((chat) => chat.id === activeChatId)
 
     if (activeChat?.botId) {
       if (!safeText) return
       const botId = activeChat.botId
-      const ownerUserId = tn.getCurrentUserID()
+      const ownerUserId = readSallamSession()?.userId
       if (!botId || !ownerUserId) return
 
       const optimisticMsg: Message = {
@@ -2615,6 +2614,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       return
     }
 
+    const tn = getTinode()
     const topic = tn.getTopic(activeChatId)
 
     if (!topic) return
