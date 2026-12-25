@@ -14,7 +14,6 @@ workflows:
       node: 22
       java: 21
       vars:
-        APP_ID: "com.masterklick.sallam"
         SALLAM_WEB_URL: "https://sallam-go.lovable.app"
         NODE_OPTIONS: "--max-old-space-size=4096"
     scripts:
@@ -36,7 +35,20 @@ workflows:
             https://*) ;;
             *) echo "SALLAM_WEB_URL must use HTTPS"; exit 1 ;;
           esac
-          node -e "const u=new URL(process.env.SALLAM_WEB_URL); if(u.hostname !== 'sallam-go.lovable.app') process.exit(2)"
+          node - <<'NODE'
+          const fs = require("node:fs");
+          const config = JSON.parse(fs.readFileSync("capacitor.config.json", "utf8"));
+          const expected = new URL(process.env.SALLAM_WEB_URL);
+          if (expected.hostname !== "sallam-go.lovable.app") {
+            throw new Error("Unexpected SALLAM production hostname");
+          }
+          if (config.server?.url !== expected.href.replace(/\\/$/, "")) {
+            throw new Error("Capacitor server.url does not match SALLAM_WEB_URL");
+          }
+          if (config.appId !== "com.masterklick.sallam") {
+            throw new Error("Unexpected Android application ID");
+          }
+          NODE
       - name: Prepare Capacitor Android project
         script: |
           set -euo pipefail
@@ -94,6 +106,12 @@ workflows:
           cd android
           chmod +x gradlew
           ./gradlew clean assembleRelease bundleRelease
+          APK="app/build/outputs/apk/release/app-release.apk"
+          AAB="app/build/outputs/bundle/release/app-release.aab"
+          test -s "$APK"
+          test -s "$AAB"
+          apksigner verify --verbose "$APK"
+          jarsigner -verify "$AAB"
     artifacts:
       - android/app/build/outputs/apk/release/*.apk
       - android/app/build/outputs/bundle/release/*.aab
