@@ -1,7 +1,7 @@
 ﻿import { format } from 'date-fns'
 import { useT } from '@/lib/i18n'
 import clsx from 'clsx'
-import { Check, CheckCheck, Copy, Download, FileText, Reply, LoaderCircle, Image as ImageIcon, RefreshCw, Users, ArrowRight, Link2, Lock } from 'lucide-react'
+import { Check, CheckCheck, Copy, Download, FileText, Archive, Table, Presentation, Code, Reply, LoaderCircle, Image as ImageIcon, RefreshCw, Users, ArrowRight, Link2, Lock } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Message, Reaction, ReactionType } from '@/types'
 import { useChatStore } from '@/store/chatStore'
@@ -14,6 +14,20 @@ import { useUserSettingsStore } from '@/store/userSettingsStore'
 import { isSallamStickerImage } from '@/lib/sallam-sticker'
 
 // в”Ђв”Ђв”Ђ Markdown renderer в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+
+type AttachmentFileKind = 'PDF' | 'WORD' | 'SHEET' | 'SLIDES' | 'ARCHIVE' | 'CODE' | 'FILE'
+
+function getAttachmentFileKind(fileName: string, mimeType: string): AttachmentFileKind {
+  const normalizedName = fileName.toLowerCase()
+  const extension = normalizedName.includes('.') ? normalizedName.slice(normalizedName.lastIndexOf('.') + 1) : ''
+  if (mimeType === 'application/pdf' || extension === 'pdf') return 'PDF'
+  if (['doc', 'docx', 'odt', 'rtf'].includes(extension) || mimeType.includes('word') || mimeType.includes('rtf')) return 'WORD'
+  if (['xls', 'xlsx', 'csv', 'ods'].includes(extension) || mimeType.includes('spreadsheet') || mimeType.includes('excel') || mimeType === 'text/csv') return 'SHEET'
+  if (['ppt', 'pptx', 'odp'].includes(extension) || mimeType.includes('presentation') || mimeType.includes('powerpoint')) return 'SLIDES'
+  if (['zip', 'rar', '7z', 'tar', 'gz', 'bz2'].includes(extension) || mimeType.includes('zip') || mimeType.includes('rar') || mimeType.includes('compressed')) return 'ARCHIVE'
+  if (['js', 'ts', 'jsx', 'tsx', 'json', 'xml', 'html', 'css', 'md', 'py', 'java', 'c', 'cpp'].includes(extension) || mimeType.startsWith('text/')) return 'CODE'
+  return 'FILE'
+}
 
 function formatAttachmentSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return ''
@@ -618,12 +632,18 @@ export default function MessageBubble({
               </button>
             )
           }
+          const fileKind = getAttachmentFileKind(attachment.fileName, mimeType)
+          const FileKindIcon = fileKind === 'ARCHIVE' ? Archive
+            : fileKind === 'SHEET' ? Table
+              : fileKind === 'SLIDES' ? Presentation
+                : fileKind === 'CODE' ? Code : FileText
+          const fileKindLabel = ({ PDF: 'PDF', WORD: 'ДОКУМЕНТ', SHEET: 'ТАБЛИЦА', SLIDES: 'ПРЕЗЕНТАЦИЯ', ARCHIVE: 'АРХИВ', CODE: 'ТЕКСТ / КОД', FILE: 'ФАЙЛ' } as const)[fileKind]
           return (
             <div key={attachment.id} className="sgo-media-file mb-2 flex items-center gap-3 rounded-xl border border-black/10 dark:border-white/10 bg-black/5 dark:bg-white/5 px-3 py-2.5 text-left">
-              <FileText size={22} className="shrink-0 text-brand" />
-              <button type="button" onClick={(event) => { event.stopPropagation(); if (mimeType === 'application/pdf') void handleOpenPdf(attachment); else void handleDownload(attachment) }} className="min-w-0 flex-1 text-left">
+              <FileKindIcon size={22} className="shrink-0 text-brand" />
+              <button type="button" onClick={(event) => { event.stopPropagation(); if (mimeType === 'application/pdf' || fileKind === 'PDF') void handleOpenPdf(attachment); else void handleDownload(attachment) }} className="min-w-0 flex-1 text-left">
                 <span className="block truncate text-[13px]">{attachment.fileName}</span>
-                <span className="block text-[10px] text-gray-500">{mimeType.split('/').pop()?.toUpperCase() || 'ФАЙЛ'} · {formatAttachmentSize(attachment.sizeBytes)}</span>
+                <span className="block text-[10px] text-gray-500">{fileKindLabel} · {formatAttachmentSize(attachment.sizeBytes)}</span>
               </button>
               {mimeType === 'application/pdf' && <button type="button" title="Открыть PDF" onClick={(event) => { event.stopPropagation(); void handleOpenPdf(attachment) }} className="shrink-0 text-[11px] font-medium text-brand">Открыть</button>}
               <button type="button" title="Скачать файл" onClick={(event) => { event.stopPropagation(); void handleDownload(attachment) }} disabled={!!downloadingIds[attachment.id] || message.deliveryStatus === 'SENDING'} className="shrink-0 disabled:opacity-50">
