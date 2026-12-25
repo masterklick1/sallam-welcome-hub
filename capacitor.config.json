@@ -3,10 +3,10 @@
   "appName": "SALLAM",
   "webDir": "www",
   "server": {
-    "url": "https://sallam-welcome-hub.lovable.app",
+    "url": "https://sallam-go.lovable.app",
     "cleartext": false,
     "allowNavigation": [
-      "sallam-welcome-hub.lovable.app"
+      "sallam-go.lovable.app"
     ]
   },
   "android": {
