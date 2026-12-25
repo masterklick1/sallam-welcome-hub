@@ -98,6 +98,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
   const [chatMenuOpen, setChatMenuOpen] = useState(false)
   const [disappearBusy, setDisappearBusy] = useState(false)
   const [disappearFeedback, setDisappearFeedback] = useState('')
+  const [disappearFeedbackIsError, setDisappearFeedbackIsError] = useState(false)
   const [e2eeBusy, setE2eeBusy] = useState(false)
   const [e2eeFeedback, setE2eeFeedback] = useState('')
   // The first participant initially sees "waiting for the other person".
@@ -532,6 +533,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
                   onClick={() => {
                     setDisappearBusy(true)
                     setDisappearFeedback('')
+                    setDisappearFeedbackIsError(false)
                     void setSallamDisappearing(chat.id, option.value)
                       .then((updated) => {
                         useChatStore.setState((state) => ({
@@ -543,6 +545,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
                       })
                       .catch((error) => {
                         console.warn('Could not update disappearing timer:', error)
+                        setDisappearFeedbackIsError(true)
                         setDisappearFeedback(error instanceof Error ? error.message : 'Could not save disappearing-message setting.')
                       })
                       .finally(() => setDisappearBusy(false))
@@ -557,7 +560,7 @@ export default function ChatScreen({ isDesktop = false }: ChatScreenProps) {
               )
             })}
             {disappearFeedback && (
-              <p role="status" aria-live="polite" className="px-3 py-2 text-xs text-gray-600 dark:text-gray-300">
+              <p role={disappearFeedbackIsError ? "alert" : "status"} aria-live={disappearFeedbackIsError ? "assertive" : "polite"} className={`px-3 py-2 text-xs ${disappearFeedbackIsError ? "text-red-600 dark:text-red-400" : "text-gray-600 dark:text-gray-300"}`}>
                 {disappearFeedback}
               </p>
             )}
