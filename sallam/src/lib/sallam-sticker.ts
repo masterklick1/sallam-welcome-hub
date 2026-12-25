@@ -28,7 +28,7 @@ export function isSallamStickerImage(value: string): boolean {
   if (value.startsWith('/stickers/')) {
     return !value.startsWith('//') && !value.includes('\\') &&
       !value.split('/').some((segment) => segment === '.' || segment === '..') &&
-      /^\/stickers\/[a-z0-9_-]+\.(?:svg|png|webp|gif)$/i.test(value)
+      /^\/stickers\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.(?:svg|png|webp|gif)$/i.test(value)
   }
 
   // Remote artwork is allowed only over HTTPS and without URL credentials.

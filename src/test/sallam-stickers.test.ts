@@ -37,6 +37,8 @@ describe("SALLAM sticker message contract", () => {
 
   it("accepts safe local and HTTPS sticker artwork paths only", () => {
     expect(isSallamStickerImage("/stickers/laugh-tears.svg")).toBe(true);
+    expect(isSallamStickerImage("/stickers/fox/02_laugh.png")).toBe(true);
+    expect(isSallamStickerImage("/stickers/fox/subfolder/02_laugh.png")).toBe(true);
     expect(isSallamStickerImage("https://cdn.example.com/sticker.webp")).toBe(true);
     expect(isSallamStickerImage("//evil.example/sticker.svg")).toBe(false);
     expect(isSallamStickerImage("javascript:alert(1)")).toBe(false);
