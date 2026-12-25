@@ -132,18 +132,29 @@ export async function getSallamE2EEClient(): Promise<SallamE2EEClient> {
     await previous.promise.then((client) => client.stop()).catch(() => undefined)
   }
 
+  const previous = active
   const api = new SallamE2EERelayHttpApi({
     baseUrl: API_BASE,
     getAccessToken: () => readSallamSession()?.accessToken ?? '',
     fetcher: authenticatedFetch,
   })
-  await acquireProtocolTabLock(session.userId)
-  const promise = createAccountStorage(session.userId)
-    .then((storage) => SallamE2EEClient.create({ userId: session.userId, api, storage }))
-    .catch(async (error) => {
+
+  // Publish the in-flight promise before the first await. Realtime inbox
+  // delivery and chat history restoration can request the client together
+  // after F5; they must share one lock acquisition and one protocol client.
+  const promise = (async () => {
+    if (previous) {
+      await previous.promise.then((client) => client.stop()).catch(() => undefined)
+    }
+    await acquireProtocolTabLock(session.userId)
+    try {
+      const storage = await createAccountStorage(session.userId)
+      return await SallamE2EEClient.create({ userId: session.userId, api, storage })
+    } catch (error) {
       await releaseProtocolTabLock()
       throw error
-    })
+    }
+  })()
   active = { userId: session.userId, promise }
 
   try {
