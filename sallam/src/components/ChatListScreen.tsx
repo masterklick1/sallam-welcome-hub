@@ -6,7 +6,7 @@ import CreateGroupModal from './CreateGroupModal'
 import { useT } from '@/lib/i18n'
 import { hiddenChats, useHiddenChatsState } from '@/lib/hidden-chats'
 import { Lock } from 'lucide-react'
-import { discoverSallamPublicGroups, joinSallamPublicGroup, type SallamPublicGroup } from '@/lib/sallam-api'
+import { discoverSallamPublicGroups, joinSallamPublicGroup, readSallamSession, type SallamPublicGroup } from '@/lib/sallam-api'
 
 interface ChatListScreenProps {
   isDesktop?: boolean
@@ -36,7 +36,29 @@ export default function ChatListScreen({ isDesktop = false }: ChatListScreenProp
   const [publicGroupsError, setPublicGroupsError] = useState<string | null>(null)
   const hiddenState = useHiddenChatsState()
   const pinAttempt = useRef('')
+  const chatListScrollRef = useRef<HTMLDivElement>(null)
+  const scrollStorageKey = `sallam-chat-list-scroll:${readSallamSession()?.userId || 'anonymous'}`
   const query = searchQuery.trim()
+
+  const openChatFromList = (chatId: string) => {
+    const element = chatListScrollRef.current
+    if (element) {
+      try { sessionStorage.setItem(scrollStorageKey, String(element.scrollTop)) } catch { /* Storage is optional. */ }
+    }
+    setActiveChat(chatId)
+  }
+
+  useEffect(() => {
+    const element = chatListScrollRef.current
+    if (!element) return
+    try {
+      const saved = Number(sessionStorage.getItem(scrollStorageKey))
+      if (Number.isFinite(saved) && saved >= 0) element.scrollTop = saved
+    } catch { /* Storage is optional. */ }
+    return () => {
+      try { sessionStorage.setItem(scrollStorageKey, String(element.scrollTop)) } catch { /* Storage is optional. */ }
+    }
+  }, [scrollStorageKey])
 
   useEffect(() => {
     if (!/^\d{4}$/.test(query) || !hiddenState.hasPin || hiddenState.unlocked || pinAttempt.current === query) return
@@ -197,14 +219,14 @@ export default function ChatListScreen({ isDesktop = false }: ChatListScreenProp
         </div>
       )}
 
-      <div className="sgo-chat-list-scroll flex-1 overflow-y-auto overscroll-contain pb-24 px-3">
+      <div ref={chatListScrollRef} className="sgo-chat-list-scroll flex-1 overflow-y-auto overscroll-contain pb-24 px-3">
         {pinned.length > 0 && (
           <div className="mb-2">
             <p className="px-4 py-2 text-[12px] font-semibold text-muted uppercase tracking-wider">
               {t('list.pinned')}
             </p>
             {pinned.map((chat) => (
-              <ChatItem key={chat.id} chat={chat} isHidden={hiddenState.unlocked && hiddenState.ids.includes(chat.id)} onClick={() => setActiveChat(chat.id)} />
+              <ChatItem key={chat.id} chat={chat} isHidden={hiddenState.unlocked && hiddenState.ids.includes(chat.id)} onClick={() => openChatFromList(chat.id)} />
             ))}
           </div>
         )}
@@ -238,7 +260,7 @@ export default function ChatListScreen({ isDesktop = false }: ChatListScreenProp
                   if (chat.id.startsWith('sallam-user:')) {
                     void openSallamUserChat(chat.id.slice('sallam-user:'.length))
                   } else {
-                    setActiveChat(chat.id)
+                    openChatFromList(chat.id)
                     setSearchQuery('')
                   }
                 }}
