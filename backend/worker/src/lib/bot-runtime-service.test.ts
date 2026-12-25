@@ -13,6 +13,10 @@ const bot = {
   apiTokenPrefix: token.slice(0, 16),
   apiTokenRevokedAt: null,
   webhookUrl: null as string | null,
+  webhookLastStatus: null as number | null,
+  webhookLastError: null as string | null,
+  webhookLastDeliveryAt: null as Date | null,
+  nextUpdateId: 1,
 };
 
 describe("SALLAM bot runtime polling", () => {
