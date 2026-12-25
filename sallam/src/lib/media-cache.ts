@@ -35,7 +35,6 @@ function openDatabase(): Promise<IDBDatabase> {
     };
     request.onsuccess = () => {
       const db = request.result;
-      db.onversionchange = () => db.close();
       resolve(db);
     };
     request.onerror = () => reject(request.error ?? new Error('Could not open media cache.'));
@@ -67,8 +66,6 @@ export async function getCachedMediaBlob(userId: string, attachmentId: string): 
     return record.blob;
   } catch {
     return null;
-  } finally {
-    db?.close();
   }
 }
 
