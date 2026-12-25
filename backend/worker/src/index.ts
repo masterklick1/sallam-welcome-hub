@@ -20,6 +20,7 @@ import { newDeviceNotice } from "./lib/security-notice";
 import { isTranslationLanguage, translateText, type TranslationAI } from "./lib/translation";
 import { buildSallamIceServers } from "./lib/ice-servers";
 import { BotService } from "./lib/bot-service";
+import { BotRuntimeService } from "./lib/bot-runtime-service";
 
 export interface Env {
   APP_ENV: string;
@@ -743,6 +744,24 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
   } finally { if (!deferred) await prisma.$disconnect(); }
 }
 
+
+async function handleBotRuntime(request: Request, env: Env): Promise<Response> {
+  if (!env.DATABASE_URL) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Bot runtime is not configured.");
+  if (request.method !== "GET") throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
+  const prisma = createDatabase(env);
+  try {
+    const runtime = await BotRuntimeService.authenticate(prisma, request.headers.get("authorization"));
+    const url = new URL(request.url);
+    if (url.pathname === "/api/v1/bot-api/getMe") {
+      return json({ success: true, data: runtime.getMe(), error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/getUpdates") {
+      return json({ success: true, data: await runtime.getUpdates(url.searchParams.get("offset"), url.searchParams.get("limit")), error: null });
+    }
+    throw new ApiError(404, "NOT_FOUND", "Bot API method not found.");
+  } finally { await prisma.$disconnect(); }
+}
+
 async function handleRegistration(request: Request, env: Env): Promise<Response> {
   if (request.method !== "POST") {
     throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
@@ -1100,6 +1119,15 @@ export default {
         cors.forEach((value, key) => responseHeaders.set(key, value));
         responseHeaders.set("x-request-id", id);
         responseHeaders.set("Cache-Control", "no-store");
+        return new Response(response.body, { status: response.status, headers: responseHeaders });
+      }
+
+
+      if (url.pathname === "/api/v1/bot-api/getMe" || url.pathname === "/api/v1/bot-api/getUpdates") {
+        const response = await handleBotRuntime(request, env);
+        const responseHeaders = new Headers(response.headers);
+        cors.forEach((value, key) => responseHeaders.set(key, value));
+        responseHeaders.set("x-request-id", id);
         return new Response(response.body, { status: response.status, headers: responseHeaders });
       }
 
