@@ -113,7 +113,7 @@ export class BotRuntimeService {
       has_custom_certificate: false,
       pending_update_count: pendingUpdateCount,
       ...(this.bot.webhookLastError ? { last_error_message: this.bot.webhookLastError } : {}),
-      ...(this.bot.webhookLastDeliveryAt ? { last_error_date: Math.floor(this.bot.webhookLastDeliveryAt.getTime() / 1000) } : {}),
+      ...(this.bot.webhookLastError && this.bot.webhookLastDeliveryAt ? { last_error_date: Math.floor(this.bot.webhookLastDeliveryAt.getTime() / 1000) } : {}),
       ...(this.bot.webhookLastStatus !== null ? { last_http_status: this.bot.webhookLastStatus } : {}),
     };
   }
