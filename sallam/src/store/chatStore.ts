@@ -2058,7 +2058,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               rawKey.fill(0)
             }
           }
-          if (blob.size !== mediaPayload.sizeBytes) throw new Error('Размер расшифрованного вложения не совпадает с исходными данными.')
+          if (mediaPayload && blob.size !== mediaPayload.sizeBytes) throw new Error('Размер расшифрованного вложения не совпадает с исходными данными.')
         } else if (!blob) {
           blob = await downloadSallamAttachment(sourceAttachment.id)
         }
