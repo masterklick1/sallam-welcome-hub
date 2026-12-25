@@ -23,6 +23,40 @@ describe("ChatService receipt synchronization", () => {
 });
 
 describe("ChatService block enforcement", () => {
+  it("explicitly excludes bot principals from human search", async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const service = new ChatService({ user: { findMany } } as never, "human-user");
+    await service.searchUsers("helper");
+    expect(findMany.mock.calls[0]![0].where).toMatchObject({
+      id: { not: "human-user" },
+      isActive: true,
+      isBot: false,
+    });
+  });
+
+  it("does not allow a bot principal to be added as a human contact", async () => {
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const service = new ChatService({
+      user: { findFirst },
+    } as never, "human-user");
+    await expect(service.addContact({ userId: "bot-principal" })).rejects.toThrow();
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { id: "bot-principal", isActive: true, isBot: false },
+      select: { id: true },
+    });
+  });
+
+  it("does not allow a human direct chat to target a bot principal", async () => {
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const service = new ChatService({
+      user: { findFirst },
+    } as never, "human-user");
+    await expect(service.createDirectConversation({ userId: "bot-principal" })).rejects.toThrow();
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "bot-principal", isActive: true, isBot: false },
+    }));
+  });
+
   it("returns the complete original message for an idempotent retry", async () => {
     const original = {
       id: "message-1",
