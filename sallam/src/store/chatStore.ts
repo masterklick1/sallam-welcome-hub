@@ -838,26 +838,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       id: 'travel', name: 'Путешествия', coverUrl: '/stickers/happy-earth.svg',
       stickers: ['✈️','🚗','🚀','🚲','🚂','🚢','🏝️','🏖️','⛰️','🌍','🌎','🌙','🌴','🏕️','🗺️','🧳','📸','🌅','🌄','🏙️'].map((emoji, i) => ({ id: `travel-${i + 1}`, pack: 'travel', url: i === 0 ? '/stickers/happy-earth.svg' : i === 1 ? '/stickers/rainbow-cloud.svg' : emoji, emoji })),
     },
-    {
-      id: 'fox', name: 'Лисёнок', coverUrl: '/stickers/fox/02_laugh.png',
-      stickers: [
-        { id: 'fox-laugh', pack: 'fox', url: '/stickers/fox/02_laugh.png', emoji: '😂' },
-        { id: 'fox-love', pack: 'fox', url: '/stickers/fox/03_love.png', emoji: '🥰' },
-        { id: 'fox-wink', pack: 'fox', url: '/stickers/fox/04_wink.png', emoji: '😉' },
-        { id: 'fox-heart-eyes', pack: 'fox', url: '/stickers/fox/05_heart_eyes.png', emoji: '😍' },
-        { id: 'fox-cool', pack: 'fox', url: '/stickers/fox/06_cool.png', emoji: '😎' },
-        { id: 'fox-thinking', pack: 'fox', url: '/stickers/fox/07_thinking.png', emoji: '🤔' },
-        { id: 'fox-surprised', pack: 'fox', url: '/stickers/fox/08_surprised.png', emoji: '😲' },
-        { id: 'fox-joy', pack: 'fox', url: '/stickers/fox/09_joy.png', emoji: '😆' },
-        { id: 'fox-sleepy', pack: 'fox', url: '/stickers/fox/10_sleepy.png', emoji: '😴' },
-        { id: 'fox-sad', pack: 'fox', url: '/stickers/fox/11_sad.png', emoji: '😢' },
-        { id: 'fox-angry', pack: 'fox', url: '/stickers/fox/12_angry.png', emoji: '😠' },
-        { id: 'fox-kiss', pack: 'fox', url: '/stickers/fox/13_kiss.png', emoji: '😘' },
-        { id: 'fox-party', pack: 'fox', url: '/stickers/fox/14_party.png', emoji: '🥳' },
-        { id: 'fox-coffee', pack: 'fox', url: '/stickers/fox/15_coffee.png', emoji: '☕' },
-        { id: 'fox-working', pack: 'fox', url: '/stickers/fox/16_working.png', emoji: '💻' },
-      ],
-    },
+
   ],
 
   setActiveChat: (id) => {

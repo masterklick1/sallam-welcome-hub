@@ -94,10 +94,10 @@ export default function EmojiStickerPicker({ onSelectEmoji }: { onSelectEmoji?: 
               <button
                 key={emoji}
                 onClick={() => handleEmojiSelect(emoji)}
-                className={`w-10 h-10 flex items-center justify-center rounded-xl transition-all duration-200 active:scale-95 ${
+                className={`w-full h-12 flex items-center justify-center rounded-xl transition-all duration-200 active:scale-95 ${
                   emojiStyle === 'classic'
-                    ? 'text-[26px] bg-white/65 dark:bg-surface-variant-dark/55 hover:bg-white dark:hover:bg-surface-dark hover:scale-110'
-                    : 'text-[22px] bg-transparent hover:bg-black/5 dark:hover:bg-white/8 hover:scale-105'
+                    ? 'text-[34px] bg-white/65 dark:bg-surface-variant-dark/55 hover:bg-white dark:hover:bg-surface-dark hover:scale-110'
+                    : 'text-[30px] bg-transparent hover:bg-black/5 dark:hover:bg-white/8 hover:scale-105'
                 }`}
               >
                 {emoji}
