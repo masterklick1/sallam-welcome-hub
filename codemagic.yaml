@@ -106,9 +106,9 @@ workflows:
           if version_code < 1:
               raise SystemExit("BUILD_NUMBER must be a positive Android versionCode")
 
-          if not re.search(r"versionCode\\s+\\d+", text):
+          if not re.search(r"versionCode\s+\\d+", text):
               raise SystemExit("Could not find generated Android defaultConfig versionCode")
-          text, count = re.subn(r"versionCode\\s+\\d+", f"versionCode {version_code}", text, count=1)
+          text, count = re.subn(r"versionCode\s+\\d+", f"versionCode {version_code}", text, count=1)
           if count != 1:
               raise SystemExit("Could not set Android versionCode")
 
@@ -123,13 +123,13 @@ workflows:
               }
           """
           if "signingConfigs" not in text:
-              match = re.search(r"(?m)^\\s*buildTypes\\s*\\{", text)
+              match = re.search(r"(?m)^\s*buildTypes\s*\\{", text)
               if not match:
                   raise SystemExit("Could not find Android buildTypes block")
-              text = text[:match.start()] + signing + "\\n" + text[match.start():]
+              text = text[:match.start()] + signing + "\n" + text[match.start():]
 
-          pattern = r"(buildTypes\\s*\\{\\s*release\\s*\\{)"
-          text, count = re.subn(pattern, r"\\1\\n            signingConfig signingConfigs.release", text, count=1)
+          pattern = r"(buildTypes\s*\\{\s*release\s*\\{)"
+          text, count = re.subn(pattern, r"\1\n            signingConfig signingConfigs.release", text, count=1)
           if count != 1:
               raise SystemExit("Could not attach release signingConfig")
           gradle.write_text(text)
