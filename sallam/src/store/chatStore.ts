@@ -2020,9 +2020,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
         let mediaPayload: ReturnType<typeof parseSallamE2EEMediaPayload> = null
         let blob: Blob | null = null
         if (sourceAttachment.localUrl) {
-          const response = await fetch(sourceAttachment.localUrl)
-          if (!response.ok) throw new Error('Не удалось прочитать локальное вложение для пересылки.')
-          blob = await response.blob()
+          try {
+            const response = await fetch(sourceAttachment.localUrl)
+            if (response.ok) blob = await response.blob()
+          } catch {
+            // A stale object URL after reload is expected; continue with the secure media cache/download path.
+          }
         }
         if (!blob) blob = await getCachedDecryptedMediaBlob(sourceAttachment.id)
         if (source.isEncrypted) {
@@ -2045,8 +2048,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
             }
           }
           mediaPayload = plaintext ? parseSallamE2EEMediaPayload(plaintext) : null
-          if (!mediaPayload) throw new Error('Не удалось получить исходный E2EE-ключ вложения. Откройте исходное сообщение и повторите пересылку.')
           if (!blob) {
+            if (!mediaPayload) throw new Error('Не удалось получить исходный E2EE-ключ вложения. Откройте исходное сообщение и повторите пересылку.')
             const encryptedBlob = await downloadSallamAttachment(sourceAttachment.id)
             const rawKey = mediaBase64ToBytes(mediaPayload.mediaKey)
             try {
