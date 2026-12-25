@@ -38,6 +38,8 @@ const decryptedE2EEPlaintextCache = new Map<string, string>()
 const e2eeMediaHydrationInFlight = new Map<string, Promise<void>>()
 const e2eeMediaMetadataRecoveryInFlight = new Map<string, Promise<void>>()
 const e2eeMessageCacheKey = (conversationId: string, messageId: string) => `${conversationId}:${messageId}`
+const CONTACTS_CACHE_KEY = 'sallam.contacts.v1'
+
 const initialCachedChats = readContactsCache()
 
 function getE2EEMessageStickerId(plaintext: string): string | null {
@@ -198,7 +200,6 @@ async function hydrateSallamE2EEMedia(
   try { await task } finally { e2eeMediaHydrationInFlight.delete(key) }
 }
 
-const CONTACTS_CACHE_KEY = 'sallam.contacts.v1'
 
 // Share one inbox request across auth bootstrap, app initialization and fallback polling.
 let sallamInboxLoadInFlight: Promise<void> | null = null
