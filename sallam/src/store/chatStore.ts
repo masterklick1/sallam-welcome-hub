@@ -500,7 +500,7 @@ function contactToChat(cont: TinodeContact): Chat {
 }
 
 function botToSearchChat(bot: BotRecord, existingChatId?: string): Chat {
-  const topicId = existingChatId || bot.tinode_user_id?.trim() || bot.tinode_topic?.trim() || `bot:${bot.id}`
+  const topicId = existingChatId || `bot:${bot.id}`
   const status = bot.provision_status || 'pending'
   const description = bot.about || (status === 'ready' ? t('bots.chatbot') : t('bots.notReady'))
   return {
@@ -1151,11 +1151,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       try {
         const bots = await listBots(session.userId)
         for (const bot of bots) {
-          const existingChat = get().chats.find((chat) => {
-            if (bot.tinode_user_id?.trim() && chat.id === bot.tinode_user_id.trim()) return true
-            if (bot.tinode_topic?.trim() && chat.id === bot.tinode_topic.trim()) return true
-            return false
-          })
+          const existingChat = get().chats.find((chat) => chat.botId === bot.id || chat.id === `bot:${bot.id}`)
           const chat = botToSearchChat(bot, existingChat?.id)
           if (doesChatMatchQuery(chat, normalizedQuery)) botMatches.push(chat)
         }
