@@ -17,6 +17,15 @@ export function peekMediaObjectUrl(key: string): string | null {
   return entry.url;
 }
 
+export function retainMediaObjectUrl(key: string): string | null {
+  const existing = entries.get(key);
+  if (!existing) return null;
+  if (existing.revokeTimer) clearTimeout(existing.revokeTimer);
+  existing.revokeTimer = null;
+  existing.refs += 1;
+  return existing.url;
+}
+
 export function acquireMediaObjectUrl(key: string, blob: Blob): string {
   const existing = entries.get(key);
   if (existing) {
