@@ -847,7 +847,6 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
         if (ctx) ctx.waitUntil(publishRealtime(env, result.memberIds, {
           event: "conversation_updated",
           conversationId: result.conversationId,
-          addedUserId: result.addedUserId,
         }));
       } else {
         const result = await chatService.removeGroupMember(chatId, userId);
