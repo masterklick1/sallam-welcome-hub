@@ -20,11 +20,13 @@ import { newDeviceNotice } from "./lib/security-notice";
 import { isTranslationLanguage, translateText, type TranslationAI } from "./lib/translation";
 import { buildSallamIceServers } from "./lib/ice-servers";
 import { BotService } from "./lib/bot-service";
+import { isBotRuntimeEnabled } from "./lib/bot-feature";
 
 export interface Env {
   APP_ENV: string;
   ALLOWED_ORIGINS: string;
   DATABASE_URL?: string;
+  BOT_RUNTIME_ENABLED?: string;
   SALLAM_VERIFICATION_SECRET?: string;
   SALLAM_ACCESS_TOKEN_SECRET?: string;
   RESEND_API_KEY?: string;
@@ -700,6 +702,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
 }
 
 async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+  if (!isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) throw new ApiError(404, "NOT_FOUND", "Route not found.");
   if (!env.DATABASE_URL || !env.SALLAM_ACCESS_TOKEN_SECRET || env.SALLAM_ACCESS_TOKEN_SECRET.length < 32) {
     throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Bot management is not configured.");
   }
