@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Search, Users, Loader2, MessageCircle, UserRound } from 'lucide-react'
+import { ArrowLeft, Search, Users, Loader2, MessageCircle, UserRound, Bot } from 'lucide-react'
 import { listSallamContacts, type SallamContact } from '@/lib/sallam-api'
 import { useChatStore } from '@/store/chatStore'
 
@@ -9,6 +9,7 @@ export default function ContactsScreen() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const openSallamUserChat = useChatStore((state) => state.openSallamUserChat)
+  const openBotDirectory = useChatStore((state) => state.openBotDirectory)
   const close = () => useChatStore.setState({ view: 'chatList' })
 
   useEffect(() => {
@@ -39,7 +40,7 @@ export default function ContactsScreen() {
       <header className="sgo-tab-header flex items-center gap-3 px-5">
         <button type="button" onClick={close} className="sgo-tab-back" aria-label="Назад"><ArrowLeft size={20}/></button>
         <div className="min-w-0 flex-1"><p className="sgo-chat-eyebrow">SALAM-GO</p><h1 className="sgo-chat-heading">Контакты</h1></div>
-        <span className="sgo-tab-count">{contacts.length}</span>
+        <button type="button" onClick={openBotDirectory} className="inline-flex items-center gap-1.5 rounded-xl bg-brand px-3 py-2 text-xs font-semibold text-white"><Bot size={15}/>Боты</button><span className="sgo-tab-count">{contacts.length}</span>
       </header>
       <div className="px-5 pb-4">
         <label className="sgo-glass sgo-tab-search flex h-12 items-center gap-2.5 rounded-2xl px-4">
