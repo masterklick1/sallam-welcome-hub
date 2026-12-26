@@ -706,16 +706,19 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       const messageRecord = createdMessage.message as Record<string, unknown>;
       const messageText = typeof messageRecord.text === "string" ? messageRecord.text : "";
       if (messageText.trim() && messageText.length <= 4000) {
-        const direct = await prisma.conversation.findFirst({
+        const conversation = await prisma.conversation.findFirst({
           where: {
             id: createdMessage.conversationId,
-            type: "DIRECT",
+            type: { in: ["DIRECT", "GROUP"] },
             members: { some: { userId: session.userId, leftAt: null } },
           },
-          select: { members: { where: { leftAt: null }, select: { userId: true } } },
+          select: {
+            type: true,
+            members: { where: { leftAt: null }, select: { userId: true } },
+          },
         });
-        const memberIds = direct?.members.map((member) => member.userId) ?? [];
-        if (memberIds.length === 2) {
+        const memberIds = conversation?.members.map((member) => member.userId) ?? [];
+        if (conversation && memberIds.length >= 2) {
           const bot = await prisma.bot.findFirst({
             where: { runtimeUserId: { in: memberIds }, isActive: true },
             select: { id: true, ownerUserId: true, runtimeUserId: true, webhookUrl: true, webhookSecretHash: true },
