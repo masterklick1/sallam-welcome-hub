@@ -2598,8 +2598,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
 
     const nowTs = new Date()
-    const activeChat = get().chats.find((chat) => chat.id === activeChatId)
-
 
     const tn = getTinode()
     const topic = tn.getTopic(activeChatId)
