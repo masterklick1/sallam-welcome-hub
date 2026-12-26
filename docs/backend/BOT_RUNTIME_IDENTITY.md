@@ -71,7 +71,7 @@ Backend CI must run for stacked pull requests targeting another feature branch a
 
 ## Rollout
 
-Both bot management routes (`/api/v1/bots`) and bot-token runtime routes (`/api/v1/bot-api/*`) are disabled unless the Worker environment variable `BOT_RUNTIME_ENABLED` is exactly `true`. The committed Wrangler default is `false`. Enabling this flag is a separate operator action after the isolation and deployment checks pass. Do not enable it by default, apply production migrations, deploy, or merge without explicit approval.
+Bot management routes (`/api/v1/bots`), bot-token runtime routes (`/api/v1/bot-api/*`), message-to-bot update generation, and scheduled webhook dispatch are all disabled unless the Worker environment variable `BOT_RUNTIME_ENABLED` is exactly `true`. The committed Wrangler default is `false`; with the flag off, ordinary chat traffic does not query the new Bot tables. The production deploy workflow applies pending additive Prisma migrations before deploying Worker code. Enabling this flag is a separate operator action after the isolation and deployment checks pass. Do not enable it by default, apply production migrations, deploy, or merge without explicit approval.
 ## Webhook delivery contract
 
 The initial Bot API uses a custom, explicitly documented signature contract so the raw webhook secret never needs to be stored:
