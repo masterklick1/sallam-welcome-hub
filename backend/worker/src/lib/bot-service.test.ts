@@ -539,3 +539,28 @@ describe("BotService leased webhook delivery", () => {
   });
 
 });
+
+
+describe("BotService webhook batch draining", () => {
+  const botId = "9e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f4";
+
+  it("delivers queued updates sequentially until the oldest cannot be delivered", async () => {
+    const service = new BotService({} as never, "owner-id");
+    const deliver = vi.spyOn(service, "deliverPendingWebhook")
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false);
+    await service.deliverWebhook(botId);
+    expect(deliver).toHaveBeenCalledTimes(3);
+    expect(deliver).toHaveBeenNthCalledWith(1, botId);
+    expect(deliver).toHaveBeenNthCalledWith(2, botId);
+    expect(deliver).toHaveBeenNthCalledWith(3, botId);
+  });
+
+  it("caps a single immediate drain at ten updates", async () => {
+    const service = new BotService({} as never, "owner-id");
+    const deliver = vi.spyOn(service, "deliverPendingWebhook").mockResolvedValue(true);
+    await service.deliverWebhook(botId);
+    expect(deliver).toHaveBeenCalledTimes(10);
+  });
+});
