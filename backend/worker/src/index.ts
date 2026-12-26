@@ -820,7 +820,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
   if (!env.DATABASE_URL) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Bot runtime is not configured.");
   const url = new URL(request.url);
   const getMethods = ["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo", "/api/v1/bot-api/getChat", "/api/v1/bot-api/getChatMember", "/api/v1/bot-api/getChatAdministrators", "/api/v1/bot-api/getChatMemberCount"];
-  const postMethods = ["/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage"];
+  const postMethods = ["/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage", "/api/v1/bot-api/addChatMember", "/api/v1/bot-api/banChatMember"];
   if ((getMethods.includes(url.pathname) && request.method !== "GET") ||
       (postMethods.includes(url.pathname) && request.method !== "POST")) {
     throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
@@ -828,6 +828,30 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
   const prisma = createDatabase(env);
   try {
     const runtime = await BotRuntimeService.authenticate(prisma, request.headers.get("authorization"));
+    if (url.pathname === "/api/v1/bot-api/addChatMember" || url.pathname === "/api/v1/bot-api/banChatMember") {
+      const input = await readJsonBody(request);
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Chat member details are invalid.");
+      }
+      if (!runtime.botRuntimeUserId) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+      const botInput = input as Record<string, unknown>;
+      const chatId = typeof botInput.chat_id === "string" ? botInput.chat_id : "";
+      const userId = typeof botInput.user_id === "string" ? botInput.user_id : "";
+      if (!/^[0-9a-f-]{36}$/i.test(chatId) || !/^[0-9a-f-]{36}$/i.test(userId)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Valid chat_id and user_id are required.");
+      }
+      const chatService = new ChatService(prisma, runtime.botRuntimeUserId);
+      const isAdd = url.pathname.endsWith("/addChatMember");
+      const result = isAdd
+        ? await chatService.addGroupMember(chatId, userId)
+        : await chatService.removeGroupMember(chatId, userId);
+      if (ctx) ctx.waitUntil(publishRealtime(env, result.memberIds, {
+        event: "conversation_updated",
+        conversationId: result.conversationId,
+        ...(isAdd ? { addedUserId: result.addedUserId } : { removedUserId: result.removedUserId }),
+      }));
+      return json({ success: true, data: isAdd ? { ok: true } : { ok: true }, error: null });
+    }
     if (url.pathname === "/api/v1/bot-api/pinChatMessage" || url.pathname === "/api/v1/bot-api/unpinChatMessage") {
       const input = await readJsonBody(request);
       if (typeof input !== "object" || input === null || Array.isArray(input)) {
