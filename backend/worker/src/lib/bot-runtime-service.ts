@@ -33,7 +33,7 @@ export class BotRuntimeService {
 
   static async authenticate(db: Db, authorization: string | null): Promise<BotRuntimeService> {
     const match = authorization?.match(/^Bearer (sgo_bot_[A-Za-z0-9_-]{32,80})$/);
-    if (!match) throw new ApiError(401, "BOT_UNAUTHORIZED", "A valid bot API token is required.");
+    if (!match) throw new ApiError(401, "UNAUTHORIZED", "A valid bot API token is required.");
     const token = match[1]!;
     const prefix = token.slice(0, 16);
     const bot = await db.bot.findFirst({
@@ -45,7 +45,7 @@ export class BotRuntimeService {
       },
     }) as RuntimeBot | null;
     if (!bot?.apiTokenHash || !safeEqual(await hashOpaqueToken(token), bot.apiTokenHash)) {
-      throw new ApiError(401, "BOT_UNAUTHORIZED", "Bot API token is invalid or revoked.");
+      throw new ApiError(401, "UNAUTHORIZED", "Bot API token is invalid or revoked.");
     }
     return new BotRuntimeService(db, bot);
   }
@@ -120,7 +120,7 @@ export class BotRuntimeService {
 
   async getUpdates(offsetValue: string | null, limitValue: string | null) {
     if (this.bot.webhookUrl) {
-      throw new ApiError(409, "WEBHOOK_ACTIVE", "Disable the webhook before using long polling.");
+      throw new ApiError(409, "CONFLICT", "Disable the webhook before using long polling.");
     }
     const offset = offsetValue === null || offsetValue === "" ? null : Number(offsetValue);
     const limit = limitValue === null || limitValue === "" ? 100 : Number(limitValue);
