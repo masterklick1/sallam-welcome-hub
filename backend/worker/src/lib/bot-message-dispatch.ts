@@ -27,7 +27,7 @@ export function createBotMessageDispatcher(
       where: { id: input.senderId, isActive: true, isBot: false },
       select: { id: true },
     });
-    if (!sender) return [];
+    if (!sender) return;
 
     const conversation = await db.conversation.findFirst({
       where: {
@@ -38,7 +38,7 @@ export function createBotMessageDispatcher(
       select: { members: { where: { leftAt: null }, select: { userId: true } } },
     });
     const memberIds = conversation?.members.map((member) => member.userId) ?? [];
-    if (!conversation || memberIds.length < 2) return [];
+    if (!conversation || memberIds.length < 2) return;
 
     const bots = await db.bot.findMany({
       where: { runtimeUserId: { in: memberIds }, isActive: true },
