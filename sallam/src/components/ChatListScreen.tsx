@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useChatStore } from '@/store/chatStore'
-import { Search, MessageCircle, Settings, Users, Plus, X, Globe, Loader2, UserPlus } from 'lucide-react'
+import { Search, MessageCircle, Settings, Users, Plus, X, Globe, Loader2, UserPlus, ContactRound } from 'lucide-react'
 import ChatItem from './ChatItem'
 import CreateGroupModal from './CreateGroupModal'
 import { useT } from '@/lib/i18n'
@@ -171,6 +171,17 @@ export default function ChatListScreen({ isDesktop = false }: ChatListScreenProp
           <button onClick={() => setPublicGroupsOpen(true)} className={`${iconButton} sgo-chat-icon-button`} title="Открытые группы" aria-label="Открытые группы">
             <Globe size={19} className="text-gray-600 dark:text-gray-300" />
           </button>
+          {isDesktop && (
+            <button
+              type="button"
+              onClick={() => useChatStore.setState({ view: 'contacts' })}
+              className={`${iconButton} sgo-chat-icon-button`}
+              title="Контакты"
+              aria-label="Контакты"
+            >
+              <ContactRound size={19} className="text-gray-600 dark:text-gray-300" />
+            </button>
+          )}
           <button onClick={openCreateGroupModal} className={`${iconButton} sgo-chat-icon-button`} title={t('list.newGroup')} aria-label={t('list.newGroup')}>
             <span className="relative inline-flex items-center justify-center">
               <Users size={18} className="text-gray-600 dark:text-gray-300" />
