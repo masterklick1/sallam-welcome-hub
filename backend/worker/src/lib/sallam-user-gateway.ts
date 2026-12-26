@@ -4,6 +4,8 @@ import {
 } from "./realtime-store";
 import { isTranslationLanguage, translateText, type TranslationAI } from "./translation";
 import { createBotMessageDispatcher } from "./bot-message-dispatch";
+import { createBotAutoReplyHandler } from "./bot-auto-reply-handler";
+import { generateBotReply } from "./bot-ai-reply";
 import type { E2EECachedAccessSnapshot, E2EEEarlyDeliveryHooks, E2EEPreparedEnvelope } from "./e2ee-relay-service";
 
 type GatewayEnv = {
@@ -112,7 +114,38 @@ const defaultDatabaseFactory: GatewayDatabaseFactory = async (env) => {
         userId, sessionId, value, hooks, cachedAccess,
         env.SALLAM_MEDIA ? new MediaService(prisma, env.SALLAM_MEDIA, userId) : undefined,
       ),
-    dispatchBotMessage: createBotMessageDispatcher(prisma, env.BOT_RUNTIME_ENABLED === "true"),
+    dispatchBotMessage: createBotMessageDispatcher(
+      prisma,
+      env.BOT_RUNTIME_ENABLED === "true",
+      undefined,
+      createBotAutoReplyHandler({
+        generate: (bot, text) => generateBotReply(env.AI, {
+          instructions: bot.instructions,
+          welcomeMessage: bot.welcomeMessage,
+        }, text),
+        send: async (bot, message) => new ChatService(prisma, bot.runtimeUserId).sendMessage(message),
+        publish: async (bot, conversationId, message) => {
+          const receipts = (message as { receipts?: Array<{ userId?: string }> }).receipts ?? [];
+          const recipients = [...new Set([bot.runtimeUserId, ...receipts
+            .map((receipt) => receipt.userId)
+            .filter((userId): userId is string => typeof userId === "string")])];
+          await Promise.all(recipients.map(async (userId) => {
+            if (!env.SALLAM_REALTIME) return;
+            try {
+              const gateway = env.SALLAM_REALTIME.get(env.SALLAM_REALTIME.idFromName(userId));
+              const response = await gateway.fetch("https://sallam-realtime/broadcast", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ event: "message_created", conversationId, message }),
+              });
+              if (!response.ok) throw new Error("Realtime bot reply broadcast failed: " + response.status);
+            } catch (error) {
+              console.warn("[SALLAM_BOT] reply relay failed", String(error));
+            }
+          }));
+        },
+      }),
+    ),
   };
 };
 
