@@ -709,6 +709,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       ctx?.waitUntil(publishCreatedMessage(env, session.userId, createdMessage.conversationId, createdMessage.message)
         .catch((error) => console.warn("[SALLAM_RT] message relay failed", String(error))));
 
+      if (isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) {
       // Deliver updates to every active bot in this DIRECT or GROUP conversation.
       // Ordinary human conversations keep their existing path.
       const messageRecord = createdMessage.message as Record<string, unknown>;
@@ -760,6 +761,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
             ctx.waitUntil(Promise.all(webhookTasks).finally(() => prisma.$disconnect()));
           }
         }
+      }
       }
     }
     if (realtimePayload && realtimeRecipients.length) {
@@ -1328,7 +1330,7 @@ async function handlePasswordReset(request: Request, env: Env): Promise<Response
   } finally { await prisma.$disconnect(); }
 }
 async function dispatchPendingBotWebhooks(env: Env): Promise<void> {
-  if (!env.DATABASE_URL) return;
+  if (!isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED) || !env.DATABASE_URL) return;
   const prisma = createDatabase(env);
   try {
     // Select only bots whose oldest update is due and whose lease has expired.
