@@ -428,6 +428,38 @@ export class ChatService {
     return { ...group, memberIds };
   }
 
+  async addGroupBot(conversationId: string, botIdValue: unknown) {
+    await this.requireGroupAdmin(conversationId);
+    const botId = cleanString(botIdValue, 64);
+    if (!/^[0-9a-f-]{36}$/i.test(botId)) throw new ApiError(422, "VALIDATION_FAILED", "Select a valid bot.");
+    const bot = await this.db.bot.findFirst({
+      where: { id: botId, isActive: true, runtimeUserId: { not: null } },
+      select: { id: true, username: true, displayName: true, runtimeUserId: true },
+    });
+    if (!bot?.runtimeUserId) throw new ApiError(404, "NOT_FOUND", "Bot not found.");
+    const runtimeUser = await this.db.user.findFirst({
+      where: { id: bot.runtimeUserId, isActive: true, isBot: true },
+      select: { id: true, displayName: true },
+    });
+    if (!runtimeUser) throw new ApiError(409, "CONFLICT", "Bot identity is unavailable.");
+    const existing = await this.db.conversationMember.findUnique({
+      where: { conversationId_userId: { conversationId, userId: runtimeUser.id } },
+      select: { leftAt: true },
+    });
+    if (existing && existing.leftAt === null) throw new ApiError(409, "CONFLICT", "Bot is already in this group.");
+    await this.db.conversationMember.upsert({
+      where: { conversationId_userId: { conversationId, userId: runtimeUser.id } },
+      create: { conversationId, userId: runtimeUser.id, role: "MEMBER" },
+      update: { leftAt: null, joinedAt: new Date(), role: "MEMBER" },
+    });
+    const actor = await this.db.user.findUnique({ where: { id: this.userId }, select: { displayName: true } });
+    await this.createGroupSystemMessage(conversationId, `${actor?.displayName || "Администратор"} добавил(а) бота @${bot.username}`);
+    const memberIds = (await this.db.conversationMember.findMany({
+      where: { conversationId, leftAt: null }, select: { userId: true },
+    })).map((item) => item.userId);
+    return { conversationId, memberIds, addedBotId: bot.id, runtimeUserId: runtimeUser.id };
+  }
+
   async addGroupMember(conversationId: string, targetUserIdValue: unknown) {
     await this.requireGroupAdmin(conversationId);
     const targetUserId = cleanString(targetUserIdValue, 64);
