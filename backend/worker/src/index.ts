@@ -772,7 +772,7 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
       else if (action === "tokens/revoke" && request.method === "POST") data = await service.revokeToken(botId);
       else if (action === "webhook" && request.method === "POST") data = await service.setWebhook(botId, body);
       else if (action === "webhook" && request.method === "DELETE") data = await service.deleteWebhook(botId);
-      else if (action === "chat" && request.method === "POST") data = await service.openChat(botId);
+      else if (action === "chat" && request.method === "POST") data = await service.openChat(botId, session.userId);
       else if ((action === "updates/test" || action === "updates/incoming") && request.method === "POST") {
         const result = await service.createUpdate(botId, body, action === "updates/test" ? "test" : "message");
         const { webhook, ...publicUpdate } = result;
