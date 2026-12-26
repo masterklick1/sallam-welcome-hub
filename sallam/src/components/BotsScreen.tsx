@@ -366,7 +366,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
             </div>
             {settingsSaved ? <p role="status" className="text-xs text-emerald-600 dark:text-emerald-400">Настройки сохранены.</p> : null}
             <div className="flex flex-wrap gap-2">
-              <button onClick={() => void handleSave() disabled={isSavingSettings} className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-brand text-white text-sm disabled:opacity-60"><Save size={14} />{isSavingSettings ? 'Сохранение…' : t('common.save')}</button>
+              <button onClick={() => void handleSave()} disabled={isSavingSettings} className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-brand text-white text-sm disabled:opacity-60"><Save size={14} />{isSavingSettings ? 'Сохранение…' : t('common.save')}</button>
               <button onClick={() => void handleDeleteBot()} className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-rose-700 text-white text-sm"><Trash2 size={14} />{t('bots.delete')}</button>
             </div>
             <div className="rounded-xl border border-white/40 dark:border-white/10 p-3 space-y-2 text-xs text-gray-600 dark:text-gray-300">
