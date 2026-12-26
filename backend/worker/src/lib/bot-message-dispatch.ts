@@ -15,19 +15,21 @@ type BotServiceFactory = (db: PrismaClient, ownerUserId: string) => Pick<BotServ
  * Routes a newly persisted plaintext chat message to active bot members.
  * The caller schedules this work in the Durable Object background context.
  */
+export type BotWebhookTarget = { botId: string; ownerUserId: string };
+
 export function createBotMessageDispatcher(
   db: PrismaClient,
   enabled: boolean,
   createService: BotServiceFactory = (client, ownerUserId) => new BotService(client, ownerUserId),
 ) {
-  return async (input: BotMessageDispatchInput): Promise<void> => {
-    if (!enabled || !input.text.trim() || input.text.length > 4000) return;
+  return async (input: BotMessageDispatchInput): Promise<BotWebhookTarget[]> => {
+    if (!enabled || !input.text.trim() || input.text.length > 4000) return [];
 
     const sender = await db.user.findFirst({
       where: { id: input.senderId, isActive: true, isBot: false },
       select: { id: true },
     });
-    if (!sender) return;
+    if (!sender) return [];
 
     const conversation = await db.conversation.findFirst({
       where: {
@@ -38,13 +40,14 @@ export function createBotMessageDispatcher(
       select: { members: { where: { leftAt: null }, select: { userId: true } } },
     });
     const memberIds = conversation?.members.map((member) => member.userId) ?? [];
-    if (!conversation || memberIds.length < 2) return;
+    if (!conversation || memberIds.length < 2) return [];
 
     const bots = await db.bot.findMany({
       where: { runtimeUserId: { in: memberIds }, isActive: true },
       select: { id: true, ownerUserId: true, runtimeUserId: true },
     });
 
+    const webhookTargets: BotWebhookTarget[] = [];
     for (const bot of bots) {
       if (!bot.runtimeUserId || bot.runtimeUserId === input.senderId) continue;
       const service = createService(db, bot.ownerUserId);
@@ -55,7 +58,8 @@ export function createBotMessageDispatcher(
         from_user_id: input.senderId,
         created_at: input.createdAt,
       }, "message");
-      if (update.webhook) await service.deliverWebhook(bot.id);
+      if (update.webhook) webhookTargets.push({ botId: bot.id, ownerUserId: bot.ownerUserId });
     }
+    return webhookTargets;
   };
 }
