@@ -5,7 +5,7 @@ describe("generateBotReply", () => {
   it("returns a bounded model response", async () => {
     const ai: BotReplyAI = { run: vi.fn().mockResolvedValue({ response: "  Hello!  " }) };
     await expect(generateBotReply(ai, { instructions: "Be helpful" }, "Hi")).resolves.toBe("Hello!");
-    expect(ai.run).toHaveBeenCalledWith("@cf/meta/llama-3.1-8b-instruct", expect.objectContaining({
+    expect(ai.run).toHaveBeenCalledWith("@cf/qwen/qwen3.8-27b", expect.objectContaining({
       max_tokens: 512,
       messages: expect.arrayContaining([
         expect.objectContaining({ role: "system" }),
