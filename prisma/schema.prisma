@@ -511,14 +511,20 @@ model Bot {
 }
 
 model BotUpdate {
-  id        String   @id @default(uuid()) @db.Uuid
-  botId     String   @db.Uuid
-  updateId  Int
-  type      String   @db.VarChar(32)
-  payload   Json
-  createdAt DateTime @default(now())
-  bot       Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+  id                     String   @id @default(uuid()) @db.Uuid
+  botId                  String   @db.Uuid
+  updateId               Int
+  type                   String   @db.VarChar(32)
+  payload                Json
+  createdAt              DateTime @default(now())
+  deliveryAttempts       Int      @default(0)
+  nextAttemptAt          DateTime?
+  deliveryLeaseToken     String?  @db.VarChar(64)
+  deliveryLeaseExpiresAt DateTime?
+  lastDeliveryError      String?  @db.VarChar(500)
+  bot                    Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
 
   @@unique([botId, updateId])
   @@index([botId, createdAt])
+  @@index([botId, updateId, nextAttemptAt, deliveryLeaseExpiresAt])
 }
