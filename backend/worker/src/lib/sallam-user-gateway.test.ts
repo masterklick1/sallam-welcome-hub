@@ -356,3 +356,101 @@ describe("SallamUserGateway E2EE fast path", () => {
     });
   });
 });
+
+
+describe("SallamUserGateway bot update dispatch", () => {
+  it("dispatches a newly stored human message to bot runtime without blocking the chat ACK", async () => {
+    const userId = "00000000-0000-4000-8000-0000000000a1";
+    const sessionId = "00000000-0000-4000-8000-0000000000a2";
+    const conversationId = "00000000-0000-4000-8000-0000000000a3";
+    const send = vi.fn();
+    const tasks: Promise<unknown>[] = [];
+    const socket = {
+      send,
+      close: vi.fn(),
+      deserializeAttachment: () => ({ userId, sessionId }),
+    } as unknown as WebSocket;
+    const storage = {
+      get: vi.fn(async () => undefined),
+      put: vi.fn(async () => undefined),
+      delete: vi.fn(async () => undefined),
+    };
+    const state = {
+      getWebSockets: () => [socket],
+      storage,
+      waitUntil: vi.fn((task: Promise<unknown>) => { tasks.push(task); }),
+    } as unknown as DurableObjectState;
+    const query = vi.fn(async (sql: string) => {
+      if (sql.includes('SELECT c."encryptionMode"')) return [{ encryptionMode: "PLAINTEXT" }];
+      return [{
+        sender: { id: userId, username: "alice", displayName: "Alice", sallamGoNumber: null, avatarKey: null },
+        member: true,
+        blocked: false,
+        replyOk: true,
+        existingId: null,
+        existingConversationId: null,
+        inserted: true,
+        recipients: [],
+        disappearAfterSeconds: null,
+      }];
+    });
+    const dispatchBotMessage = vi.fn().mockResolvedValue(undefined);
+    const gateway = new SallamUserGateway(
+      state,
+      { BOT_RUNTIME_ENABLED: "true" },
+      async () => ({ query, dispatchBotMessage }),
+    );
+
+    await gateway.webSocketMessage(socket, JSON.stringify({
+      type: "send_message",
+      requestId: "request-bot-0001",
+      conversationId,
+      clientMessageId: "client-bot-0001",
+      text: "Hello bot",
+    }));
+
+    expect(send.mock.calls.map(([frame]) => JSON.parse(frame as string).type)).toContain("command_ack");
+    expect(dispatchBotMessage).toHaveBeenCalledWith({
+      senderId: userId,
+      conversationId,
+      messageId: expect.any(String),
+      text: "Hello bot",
+      createdAt: expect.any(String),
+    });
+    expect(state.waitUntil).toHaveBeenCalledOnce();
+    await Promise.all(tasks);
+  });
+
+  it("does not dispatch bot updates when runtime is disabled", async () => {
+    const userId = "00000000-0000-4000-8000-0000000000a1";
+    const sessionId = "00000000-0000-4000-8000-0000000000a2";
+    const conversationId = "00000000-0000-4000-8000-0000000000a3";
+    const socket = {
+      send: vi.fn(),
+      close: vi.fn(),
+      deserializeAttachment: () => ({ userId, sessionId }),
+    } as unknown as WebSocket;
+    const state = {
+      getWebSockets: () => [socket],
+      storage: { get: vi.fn(async () => undefined), put: vi.fn(async () => undefined), delete: vi.fn(async () => undefined) },
+      waitUntil: vi.fn(),
+    } as unknown as DurableObjectState;
+    const query = vi.fn(async (sql: string) => sql.includes('SELECT c."encryptionMode"')
+      ? [{ encryptionMode: "PLAINTEXT" }]
+      : [{
+          sender: { id: userId, username: "alice", displayName: "Alice", sallamGoNumber: null, avatarKey: null },
+          member: true, blocked: false, replyOk: true, existingId: null,
+          existingConversationId: null, inserted: true, recipients: [], disappearAfterSeconds: null,
+        }]);
+    const dispatchBotMessage = vi.fn().mockResolvedValue(undefined);
+    const gateway = new SallamUserGateway(state, {}, async () => ({ query, dispatchBotMessage }));
+
+    await gateway.webSocketMessage(socket, JSON.stringify({
+      type: "send_message", requestId: "request-bot-0002", conversationId,
+      clientMessageId: "client-bot-0002", text: "Hello",
+    }));
+
+    expect(dispatchBotMessage).not.toHaveBeenCalled();
+    expect(state.waitUntil).not.toHaveBeenCalled();
+  });
+});

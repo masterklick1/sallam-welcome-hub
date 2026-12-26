@@ -3,6 +3,7 @@ import {
   type RawQuery, type RealtimeSender,
 } from "./realtime-store";
 import { isTranslationLanguage, translateText, type TranslationAI } from "./translation";
+import { createBotMessageDispatcher } from "./bot-message-dispatch";
 import type { E2EECachedAccessSnapshot, E2EEEarlyDeliveryHooks, E2EEPreparedEnvelope } from "./e2ee-relay-service";
 
 type GatewayEnv = {
@@ -10,6 +11,7 @@ type GatewayEnv = {
   SALLAM_REALTIME?: DurableObjectNamespace;
   SALLAM_MEDIA?: R2Bucket;
   AI?: TranslationAI;
+  BOT_RUNTIME_ENABLED?: string;
 };
 
 type SocketIdentity = { userId: string; sessionId: string; deviceId?: string };
@@ -71,6 +73,7 @@ export type GatewayDatabase = {
   query: RawQuery;
   loadMessage?: (userId: string, sessionId: string, messageId: string, conversationId: string) => Promise<Record<string, unknown> | null>;
   sendE2EEEnvelopes?: (userId: string, sessionId: string, value: unknown, hooks: E2EEEarlyDeliveryHooks, cachedAccess?: E2EECachedAccessSnapshot | null) => ReturnType<import("./e2ee-relay-service").E2EERelayService["sendEnvelopesRelayFirst"]>;
+  dispatchBotMessage?: (input: { senderId: string; conversationId: string; messageId: string; text: string; createdAt: string }) => Promise<void>;
 };
 export type GatewayDatabaseFactory = (env: GatewayEnv) => Promise<GatewayDatabase>;
 
@@ -109,6 +112,7 @@ const defaultDatabaseFactory: GatewayDatabaseFactory = async (env) => {
         userId, sessionId, value, hooks, cachedAccess,
         env.SALLAM_MEDIA ? new MediaService(prisma, env.SALLAM_MEDIA, userId) : undefined,
       ),
+    dispatchBotMessage: createBotMessageDispatcher(prisma, env.BOT_RUNTIME_ENABLED === "true"),
   };
 };
 
@@ -914,6 +918,13 @@ export class SallamUserGateway {
       sender: stored.sender, recipientIds: stored.recipientIds, at: Date.now(), disappearAfterSeconds: stored.disappearAfterSeconds,
       ...(cachedSnapshot?.e2ee ? { e2ee: cachedSnapshot.e2ee } : {}),
     });
+    if (stored.inserted && this.env.BOT_RUNTIME_ENABLED === "true" && database.dispatchBotMessage) {
+      const dispatch = database.dispatchBotMessage({
+        senderId: identity.userId, conversationId, messageId, text,
+        createdAt,
+      }).catch((error) => console.warn("[SALLAM_BOT] realtime incoming message dispatch failed", String(error)));
+      this.state.waitUntil?.(dispatch);
+    }
     const relayedLifetime = lifetime;
     lifetime = stored.disappearAfterSeconds;
     if (relayed) {
