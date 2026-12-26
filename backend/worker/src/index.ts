@@ -734,6 +734,11 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
             const update = await botService.createUpdate(bot.id, {
               chat_id: createdMessage.conversationId,
               text: messageText,
+              ...(typeof messageRecord.id === "string" ? { message_id: messageRecord.id } : {}),
+              from_user_id: session.userId,
+              created_at: typeof messageRecord.createdAt === "string"
+                ? messageRecord.createdAt
+                : new Date().toISOString(),
             }, "message");
             if (ctx && update.webhook) {
               webhookTasks.push(botService.deliverWebhook(
