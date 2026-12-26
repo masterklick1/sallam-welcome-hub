@@ -19,6 +19,7 @@ import { AccountSecurityService } from "./lib/account-security-service";
 import { newDeviceNotice } from "./lib/security-notice";
 import { isTranslationLanguage, translateText, type TranslationAI } from "./lib/translation";
 import { buildSallamIceServers } from "./lib/ice-servers";
+import { isHumanCallPair } from "./lib/call-identity";
 import { BotService } from "./lib/bot-service";
 import { BotRuntimeService } from "./lib/bot-runtime-service";
 
@@ -289,12 +290,16 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
           members: { some: { userId: session.userId, leftAt: null } },
         },
         select: {
-          members: { where: { leftAt: null }, select: { userId: true } },
+          members: {
+            where: { leftAt: null },
+            select: { userId: true, user: { select: { isBot: true } } },
+          },
         },
       });
-      const participants = conversation?.members.map((member) => member.userId) ?? [];
-      const peerId = participants.find((userId) => userId !== session.userId);
-      if (!conversation || participants.length !== 2 || !peerId) {
+      const participants = conversation?.members ?? [];
+      const peer = participants.find((member) => member.userId !== session.userId);
+      const peerId = peer?.userId;
+      if (!conversation || !peerId || !isHumanCallPair(participants, session.userId, peerId)) {
         throw new ApiError(403, "FORBIDDEN", "Calls are available only in an active one-to-one conversation.");
       }
       if (!env.SALLAM_REALTIME) {
@@ -342,9 +347,11 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       if (!conversation) throw new ApiError(404, "NOT_FOUND", "Direct conversation was not found.");
       const members = await prisma.conversationMember.findMany({
         where: { conversationId, leftAt: null, userId: { in: [callerId, calleeId] } },
-        select: { userId: true },
+        select: { userId: true, user: { select: { isBot: true } } },
       });
-      if (members.length !== 2) throw new ApiError(403, "FORBIDDEN", "Both call participants must belong to this conversation.");
+      if (!isHumanCallPair(members, callerId, calleeId)) {
+        throw new ApiError(403, "FORBIDDEN", "Both call participants must be human members of this conversation.");
+      }
       const existing = await prisma.call.findUnique({ where: { id: callId } });
       if (existing && (existing.conversationId !== conversationId || existing.callerId !== callerId || existing.calleeId !== calleeId)) {
         throw new ApiError(409, "CONFLICT", "This call ID is already associated with another call.");
