@@ -34,4 +34,11 @@ describe("SALLAM legacy isolation", () => {
     const check = new Function("fetch", `return async function() {${body} } catch (error) { throw error; } }`)(fetch);
     return expect(check()).rejects.toThrow("ещё не подключён").then(() => expect(fetch).not.toHaveBeenCalled());
   });
+  it("never deletes a message after the server has acknowledged it", () => {
+    const source = readFileSync("sallam/src/store/chatStore.ts", "utf8");
+    expect(source).toContain("serverAcceptedMessage = true");
+    expect(source).toContain("if (sentMessageId && !serverAcceptedMessage)");
+    expect(source).toContain("serverAcceptedMessage && sentMessageId");
+  });
+
 });
