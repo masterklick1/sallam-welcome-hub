@@ -382,3 +382,52 @@ describe("SALLAM bot runtime update filters", () => {
     expect(findMany).not.toHaveBeenCalled();
   });
 });
+
+
+describe("SALLAM bot command menu", () => {
+  it("stores and returns validated command definitions", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const update = vi.fn().mockResolvedValue({});
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot, commands: [] }), update },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    const commands = [
+      { command: "start", description: "Start the bot" },
+      { command: "help", description: "Show help" },
+    ];
+    await expect(runtime.setMyCommands(commands)).resolves.toBe(true);
+    expect(update).toHaveBeenCalledWith({ where: { id: bot.id }, data: { commands } });
+    expect(runtime.getMyCommands()).toEqual([]);
+  });
+
+  it("rejects duplicate, malformed, and oversized command definitions", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const update = vi.fn();
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot, commands: [] }), update },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.setMyCommands([
+      { command: "help", description: "Help" },
+      { command: "help", description: "Duplicate" },
+    ])).rejects.toMatchObject({ status: 422 });
+    await expect(runtime.setMyCommands([{ command: "Invalid Name", description: "Bad command" }]))
+      .rejects.toMatchObject({ status: 422 });
+    await expect(runtime.setMyCommands(Array.from({ length: 101 }, (_, index) => ({
+      command: `cmd${index}`, description: "Command",
+    })))).rejects.toMatchObject({ status: 422 });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("clears all registered commands", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const update = vi.fn().mockResolvedValue({});
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot, commands: [] }), update },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.deleteMyCommands()).resolves.toBe(true);
+    expect(update).toHaveBeenCalledWith({ where: { id: bot.id }, data: { commands: [] } });
+  });
+});
