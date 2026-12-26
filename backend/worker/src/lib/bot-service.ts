@@ -5,6 +5,7 @@ import { generateOpaqueToken, hashOpaqueToken } from "./auth-crypto";
 type Db = PrismaClient;
 type BotView = {
   id: string; owner_user_id: string; username: string; display_name: string; about: string;
+  welcome_message: string; instructions: string; auto_reply_enabled: boolean;
   is_active: boolean; created_at: string; updated_at: string; webhook_url?: string;
   webhook_last_status?: number; webhook_last_error?: string; webhook_last_delivery_at?: string;
   provision_status: "ready";
@@ -18,7 +19,8 @@ const sha256 = async (value: string) => {
 };
 const toView = (bot: any): BotView => ({
   id: bot.id, owner_user_id: bot.ownerUserId, username: bot.username, display_name: bot.displayName,
-  about: bot.about, is_active: bot.isActive, created_at: bot.createdAt.toISOString(),
+  about: bot.about, welcome_message: bot.welcomeMessage ?? "",
+  instructions: bot.instructions ?? "", auto_reply_enabled: bot.autoReplyEnabled ?? false, is_active: bot.isActive, created_at: bot.createdAt.toISOString(),
   updated_at: bot.updatedAt.toISOString(), ...(bot.webhookUrl ? { webhook_url: bot.webhookUrl } : {}),
   ...(bot.webhookLastStatus !== null ? { webhook_last_status: bot.webhookLastStatus } : {}),
   ...(bot.webhookLastError ? { webhook_last_error: bot.webhookLastError } : {}),
@@ -147,7 +149,7 @@ export class BotService {
   async update(botId: string, value: unknown) {
     if (!record(value)) throw new ApiError(422, "VALIDATION_FAILED", "Bot details are invalid.");
     const current = await this.ownedBot(botId);
-    const data: { displayName?: string; username?: string; about?: string } = {};
+    const data: { displayName?: string; username?: string; about?: string; welcomeMessage?: string; instructions?: string; autoReplyEnabled?: boolean } = {};
     if ("display_name" in value) {
       const displayName = text(value.display_name, 80);
       if (!displayName) throw new ApiError(422, "VALIDATION_FAILED", "Bot name is required.");
@@ -161,6 +163,24 @@ export class BotService {
       data.username = username;
     }
     if ("about" in value) data.about = text(value.about, 500);
+    if ("welcome_message" in value) {
+      if (typeof value.welcome_message !== "string" || value.welcome_message.length > 1000) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Welcome message must be a string of at most 1000 characters.");
+      }
+      data.welcomeMessage = value.welcome_message.trim();
+    }
+    if ("instructions" in value) {
+      if (typeof value.instructions !== "string" || value.instructions.length > 4000) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Instructions must be a string of at most 4000 characters.");
+      }
+      data.instructions = value.instructions.trim();
+    }
+    if ("auto_reply_enabled" in value) {
+      if (typeof value.auto_reply_enabled !== "boolean") {
+        throw new ApiError(422, "VALIDATION_FAILED", "auto_reply_enabled must be a boolean.");
+      }
+      data.autoReplyEnabled = value.auto_reply_enabled;
+    }
     if (!Object.keys(data).length) throw new ApiError(422, "VALIDATION_FAILED", "No supported bot fields were supplied.");
     const updated = await this.db.$transaction(async (tx) => {
       const bot = await tx.bot.update({ where: { id: current.id }, data });
