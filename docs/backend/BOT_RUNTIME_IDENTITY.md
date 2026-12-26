@@ -72,3 +72,18 @@ Backend CI must run for stacked pull requests targeting another feature branch a
 ## Rollout
 
 Keep the feature behind a server-side bot-runtime capability flag until all isolation tests pass. Do not enable it by default, apply the migration, deploy, or merge without explicit approval.
+## Webhook delivery contract
+
+The initial Bot API uses a custom, explicitly documented signature contract so the raw webhook secret never needs to be stored:
+
+- `secret_token` is accepted only over HTTPS and is 16–256 characters.
+- SALLAM stores the lowercase hexadecimal SHA-256 digest of `secret_token`.
+- `X-Sallam-Signature` is `sha256=` followed by the lowercase hexadecimal HMAC-SHA256 of the exact UTF-8 JSON request body. The HMAC key is the 64-byte UTF-8 encoding of the stored lowercase hexadecimal SHA-256 digest (not the raw secret and not the 32 digest bytes).
+- `X-Sallam-Bot-Id` identifies the bot; `X-Sallam-Update-Id` is the stable per-bot update ID. Consumers should deduplicate using the pair `(bot_id, update_id)`.
+- A 2xx response acknowledges and removes the update. Non-2xx responses and network failures retain it and schedule exponential retry, starting at one minute and capped at one hour.
+- Delivery is at-least-once, not exactly-once. A receiver may see a duplicate if it processed the request but the Worker failed before acknowledging it. Receivers must be idempotent.
+- Per-bot delivery is ordered by ascending `update_id`. A delayed or leased oldest update blocks later updates for that bot; other bots continue independently.
+- The Worker claims an update with a short database lease transaction, performs HTTP outside the transaction, then acknowledges or schedules retry in a second short transaction. An expired lease allows recovery after Worker termination.
+- Webhook delivery and long polling are mutually exclusive. Disable the webhook before calling `getUpdates`.
+
+This signature scheme is SALLAM-specific and is not compatible with Telegram's `X-Telegram-Bot-Api-Secret-Token` header. Clients must follow the contract above.
