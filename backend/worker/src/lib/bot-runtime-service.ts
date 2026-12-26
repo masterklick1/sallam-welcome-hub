@@ -87,6 +87,38 @@ export class BotRuntimeService {
     };
   }
 
+  async getChatMemberCount(chatIdValue: string | null) {
+    const chatId = chatIdValue?.trim() ?? "";
+    if (!/^[0-9a-f-]{36}$/i.test(chatId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "A valid chat_id is required.");
+    }
+    const count = await this.db.conversationMember.count({
+      where: {
+        conversationId: chatId,
+        leftAt: null,
+        user: { isActive: true },
+        conversation: {
+          members: {
+            some: { userId: this.bot.runtimeUserId, leftAt: null },
+          },
+        },
+      },
+    });
+    // A zero count can mean the bot is not a member; distinguish it from an empty chat.
+    if (count === 0) {
+      const botMembership = await this.db.conversationMember.findFirst({
+        where: {
+          conversationId: chatId,
+          userId: this.bot.runtimeUserId,
+          leftAt: null,
+        },
+        select: { id: true },
+      });
+      if (!botMembership) throw new ApiError(404, "NOT_FOUND", "Chat not found.");
+    }
+    return count;
+  }
+
   async getChatAdministrators(chatIdValue: string | null) {
     const chatId = chatIdValue?.trim() ?? "";
     if (!/^[0-9a-f-]{36}$/i.test(chatId)) {
