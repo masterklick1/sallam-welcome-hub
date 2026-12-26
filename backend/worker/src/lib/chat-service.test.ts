@@ -603,3 +603,23 @@ describe("ChatService bot group isolation", () => {
     expect(memberUpsert).not.toHaveBeenCalled();
   });
 });
+
+
+describe("ChatService bot ownership isolation", () => {
+  it("does not allow transferring group ownership to a bot principal", async () => {
+    const findFirst = vi.fn()
+      .mockResolvedValueOnce({ id: "owner-membership", role: "OWNER" })
+      .mockResolvedValueOnce({ id: "bot-membership", user: { isBot: true } });
+    const transaction = vi.fn();
+    const db = {
+      conversationMember: { findFirst },
+      conversation: { findFirst: vi.fn().mockResolvedValue({ id: "group-id" }) },
+      $transaction: transaction,
+    };
+    await expect(new ChatService(db as never, "human-owner").transferGroupOwnership(
+      "group-id",
+      "00000000-0000-4000-8000-000000000003",
+    )).rejects.toMatchObject({ status: 403 });
+    expect(transaction).not.toHaveBeenCalled();
+  });
+});

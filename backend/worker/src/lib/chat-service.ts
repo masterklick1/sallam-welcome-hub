@@ -524,9 +524,12 @@ export class ChatService {
     }
     const target = await this.db.conversationMember.findFirst({
       where: { conversationId, userId: targetUserId, leftAt: null },
-      select: { id: true },
+      select: { id: true, user: { select: { isBot: true } } },
     });
     if (!target) throw new ApiError(404, "NOT_FOUND", "Group member not found.");
+    if (target.user.isBot) {
+      throw new ApiError(403, "FORBIDDEN", "Bot accounts cannot own groups.");
+    }
     await this.db.$transaction(async (tx) => {
       await tx.conversationMember.updateMany({ where: { conversationId, userId: this.userId, leftAt: null, role: "OWNER" }, data: { role: "ADMIN" } });
       await tx.conversationMember.update({ where: { id: target.id }, data: { role: "OWNER" } });
