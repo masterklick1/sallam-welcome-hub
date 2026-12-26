@@ -711,32 +711,41 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       ctx?.waitUntil(publishCreatedMessage(env, session.userId, createdMessage.conversationId, createdMessage.message)
         .catch((error) => console.warn("[SALLAM_RT] message relay failed", String(error))));
 
-      await isolateBotUpdateFailure(async () => {
-        const messageRecord = createdMessage.message as Record<string, unknown>;
-        const messageText = typeof messageRecord.text === "string" ? messageRecord.text : "";
-        const messageId = typeof messageRecord.id === "string" ? messageRecord.id : "";
-        const createdAt = messageRecord.createdAt instanceof Date
-          ? messageRecord.createdAt.toISOString()
-          : typeof messageRecord.createdAt === "string"
-            ? messageRecord.createdAt
-            : new Date().toISOString();
-
-        await createBotMessageDispatcher(
-          prisma,
-          isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED),
-        )({
-          senderId: session.userId,
-          conversationId: createdMessage.conversationId,
-          messageId,
-          text: messageText,
-          createdAt,
-        });
-      }, {
+      const dispatchInput = {
+        senderId: session.userId,
         conversationId: createdMessage.conversationId,
-        ...(typeof (createdMessage.message as Record<string, unknown>).id === "string"
-          ? { messageId: (createdMessage.message as Record<string, unknown>).id as string }
-          : {}),
-      });
+        messageId: typeof (createdMessage.message as Record<string, unknown>).id === "string"
+          ? (createdMessage.message as Record<string, unknown>).id as string
+          : "",
+        text: typeof (createdMessage.message as Record<string, unknown>).text === "string"
+          ? (createdMessage.message as Record<string, unknown>).text as string
+          : "",
+        createdAt: (createdMessage.message as Record<string, unknown>).createdAt instanceof Date
+          ? ((createdMessage.message as Record<string, unknown>).createdAt as Date).toISOString()
+          : typeof (createdMessage.message as Record<string, unknown>).createdAt === "string"
+            ? (createdMessage.message as Record<string, unknown>).createdAt as string
+            : new Date().toISOString(),
+      };
+      if (ctx) {
+        // Bot update creation and webhook network delivery must never hold the
+        // user's message request open. Use a separate DB client for background work.
+        ctx.waitUntil((async () => {
+          const botDb = createDatabase(env);
+          try {
+            await isolateBotUpdateFailure(
+              () => createBotMessageDispatcher(botDb, isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED))(dispatchInput),
+              { conversationId: dispatchInput.conversationId, ...(dispatchInput.messageId ? { messageId: dispatchInput.messageId } : {}) },
+            );
+          } finally {
+            await botDb.$disconnect().catch(() => undefined);
+          }
+        })());
+      } else {
+        await isolateBotUpdateFailure(
+          () => createBotMessageDispatcher(prisma, isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED))(dispatchInput),
+          { conversationId: dispatchInput.conversationId, ...(dispatchInput.messageId ? { messageId: dispatchInput.messageId } : {}) },
+        );
+      }
     }
     if (realtimePayload && realtimeRecipients.length) {
       ctx?.waitUntil(publishRealtime(env, realtimeRecipients, realtimePayload));
