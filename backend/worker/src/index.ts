@@ -942,7 +942,11 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       const message = isEdit
         ? await service.editMessage(messageId, { text: botInput.text })
         : await service.deleteMessage(messageId);
-      if (ctx) ctx.waitUntil(publishRealtime(env, [runtime.botRuntimeUserId], {
+      const memberIds = (await prisma.conversationMember.findMany({
+        where: { conversationId: message.conversationId, leftAt: null },
+        select: { userId: true },
+      })).map((member) => member.userId);
+      if (ctx) ctx.waitUntil(publishRealtime(env, memberIds, {
         event: "message_updated",
         conversationId: message.conversationId,
         message,
