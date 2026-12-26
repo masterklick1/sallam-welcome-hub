@@ -1,4 +1,10 @@
 -- Additive bot principal foundation. No existing human rows are changed.
+-- The commands column is introduced here (not by editing the preceding
+-- native-bots migration) so stacked PRs remain safe when that migration has
+-- already been applied.
+ALTER TABLE "Bot"
+  ADD COLUMN IF NOT EXISTS "commands" JSONB NOT NULL DEFAULT '[]'::jsonb;
+
 ALTER TABLE "User"
   ADD COLUMN IF NOT EXISTS "isBot" BOOLEAN NOT NULL DEFAULT FALSE;
 
