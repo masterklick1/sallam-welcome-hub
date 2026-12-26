@@ -495,4 +495,47 @@ describe("BotService leased webhook delivery", () => {
       vi.stubGlobal("fetch", originalFetch);
     }
   });
+  it("does not acknowledge an update if the webhook endpoint changed during delivery", async () => {
+    const state = database();
+    state.findBot.mockReset()
+      .mockResolvedValueOnce({
+        id: botId, webhookUrl: "https://hooks.example.test/sallam", webhookSecretHash: secretHash,
+      })
+      .mockResolvedValueOnce({
+        id: botId, webhookUrl: "https://new.example.test/sallam", webhookSecretHash: "b".repeat(64),
+      });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const delivered = await new BotService(state.db, ownerId).deliverPendingWebhook(botId);
+      expect(delivered).toBe(false);
+      expect(state.deletePending).not.toHaveBeenCalled();
+      expect(state.updatePending).toHaveBeenCalledTimes(2);
+      expect(state.updatePending.mock.calls[1][0].data).toMatchObject({
+        deliveryLeaseToken: null,
+        deliveryLeaseExpiresAt: null,
+        lastDeliveryError: "Webhook configuration changed during delivery.",
+      });
+    } finally {
+      vi.stubGlobal("fetch", originalFetch);
+    }
+  });
+
+  it("increases retry delay exponentially after repeated failures", async () => {
+    const state = database({ pending: { deliveryAttempts: 1 } });
+    const fetchMock = vi.fn().mockResolvedValue(new Response("still unavailable", { status: 503 }));
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const before = Date.now();
+      await new BotService(state.db, ownerId).deliverPendingWebhook(botId);
+      const retryAt = state.updatePending.mock.calls[1][0].data.nextAttemptAt.getTime();
+      expect(retryAt).toBeGreaterThanOrEqual(before + 119_000);
+      expect(retryAt).toBeLessThanOrEqual(before + 122_000);
+    } finally {
+      vi.stubGlobal("fetch", originalFetch);
+    }
+  });
+
 });
