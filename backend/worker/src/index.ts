@@ -718,7 +718,7 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
     if (isRead) data = await service.list();
     else if (path === "/api/v1/bots" && request.method === "POST") { data = await service.create(body); status = 201; }
     else {
-      const match = path.match(/^\/api\/v1\/bots\/([0-9a-f-]{36})(?:\/(tokens\/(?:regenerate|revoke)|webhook|updates\/(?:test|incoming)))?$/i);
+      const match = path.match(/^\/api\/v1\/bots\/([0-9a-f-]{36})(?:\/(tokens\/(?:regenerate|revoke)|webhook|chat|updates\/(?:test|incoming)))?$/i);
       if (!match) throw new ApiError(404, "NOT_FOUND", "Route not found.");
       const botId = match[1]!;
       const action = match[2] || "";
@@ -728,6 +728,7 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
       else if (action === "tokens/revoke" && request.method === "POST") data = await service.revokeToken(botId);
       else if (action === "webhook" && request.method === "POST") data = await service.setWebhook(botId, body);
       else if (action === "webhook" && request.method === "DELETE") data = await service.deleteWebhook(botId);
+      else if (action === "chat" && request.method === "POST") data = await service.openChat(botId);
       else if ((action === "updates/test" || action === "updates/incoming") && request.method === "POST") {
         const result = await service.createUpdate(botId, body, action === "updates/test" ? "test" : "message");
         const { webhook, ...publicUpdate } = result;
@@ -1148,7 +1149,7 @@ export default {
         return new Response(response.body, { status: response.status, headers: responseHeaders });
       }
 
-      if (url.pathname === "/api/v1/bots" || /^\/api\/v1\/bots\/[0-9a-f-]{36}(?:\/(?:tokens\/(?:regenerate|revoke)|webhook|updates\/(?:test|incoming)))?$/i.test(url.pathname)) {
+      if (url.pathname === "/api/v1/bots" || /^\/api\/v1\/bots\/[0-9a-f-]{36}(?:\/(?:tokens\/(?:regenerate|revoke)|webhook|chat|updates\/(?:test|incoming)))?$/i.test(url.pathname)) {
         const response = await handleBots(request, env, ctx);
         const responseHeaders = new Headers(response.headers);
         cors.forEach((value, key) => responseHeaders.set(key, value));
