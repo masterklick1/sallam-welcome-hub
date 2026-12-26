@@ -86,27 +86,38 @@ describe("BotService runtime identity provisioning", () => {
 describe("BotService.openChat", () => {
   const botId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f4";
   const ownerId = "human-owner-id";
+  const requesterId = "another-human-id";
   const runtimeUserId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f5";
 
-  it("creates a private DIRECT conversation only for the bot owner", async () => {
-    const conversationCreate = vi.fn().mockResolvedValue({ id: "9e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f4" });
+  function database(existing: { id: string } | null = null, blocked: { id: string } | null = null) {
+    const conversationCreate = vi.fn().mockResolvedValue({ id: "new-conversation-id" });
     const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
       $queryRaw: vi.fn().mockResolvedValue([{ locked: "" }]),
       conversation: {
-        findFirst: vi.fn().mockResolvedValue(null),
+        findFirst: vi.fn().mockResolvedValue(existing),
         create: conversationCreate,
       },
     }));
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ id: botId, ownerUserId: ownerId, isActive: true, runtimeUserId }) },
-      user: { findFirst: vi.fn().mockResolvedValue({ id: runtimeUserId }) },
+      bot: { findFirst: vi.fn().mockResolvedValue({
+        id: botId, ownerUserId: ownerId, isActive: true, runtimeUserId,
+      }) },
+      user: { findFirst: vi.fn()
+        .mockResolvedValueOnce({ id: requesterId })
+        .mockResolvedValueOnce({ id: runtimeUserId }) },
+      userBlock: { findFirst: vi.fn().mockResolvedValue(blocked) },
       $transaction: transaction,
     } as never;
-    const result = await new BotService(db, ownerId).openChat(botId);
-    expect(result).toEqual({ conversationId: "9e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f4", created: true });
+    return { db, transaction, conversationCreate };
+  }
+
+  it("creates a DIRECT conversation for a non-owner human requester", async () => {
+    const { db, transaction, conversationCreate } = database();
+    const result = await new BotService(db, ownerId).openChat(botId, requesterId);
+    expect(result).toEqual({ conversationId: "new-conversation-id", created: true });
     expect(conversationCreate).toHaveBeenCalledWith({
       data: { type: "DIRECT", members: { create: [
-        { userId: ownerId, role: "OWNER" },
+        { userId: requesterId, role: "OWNER" },
         { userId: runtimeUserId, role: "MEMBER" },
       ] } },
       select: { id: true },
@@ -114,33 +125,25 @@ describe("BotService.openChat", () => {
     expect(transaction).toHaveBeenCalledOnce();
   });
 
-  it("returns an existing owner/bot conversation without creating a duplicate", async () => {
-    const conversationCreate = vi.fn();
-    const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
-      $queryRaw: vi.fn().mockResolvedValue([{ locked: "" }]),
-      conversation: {
-        findFirst: vi.fn().mockResolvedValue({ id: "existing-conversation-id" }),
-        create: conversationCreate,
-      },
-    }));
-    const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ id: botId, ownerUserId: ownerId, isActive: true, runtimeUserId }) },
-      user: { findFirst: vi.fn().mockResolvedValue({ id: runtimeUserId }) },
-      $transaction: transaction,
-    } as never;
-    const result = await new BotService(db, ownerId).openChat(botId);
+  it("returns an existing human/bot conversation without creating a duplicate", async () => {
+    const { db, conversationCreate } = database({ id: "existing-conversation-id" });
+    const result = await new BotService(db, ownerId).openChat(botId, requesterId);
     expect(result).toEqual({ conversationId: "existing-conversation-id", created: false });
     expect(conversationCreate).not.toHaveBeenCalled();
   });
 
-  it("does not create a conversation for a bot owned by another user", async () => {
-    const transaction = vi.fn();
-    const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue(null) },
-      user: { findFirst: vi.fn() },
-      $transaction: transaction,
-    } as never;
-    await expect(new BotService(db, ownerId).openChat(botId)).rejects.toMatchObject({ status: 404 });
+  it("rejects a conversation when either participant has blocked the other", async () => {
+    const { db, transaction } = database(null, { id: "block-record" });
+    await expect(new BotService(db, ownerId).openChat(botId, requesterId))
+      .rejects.toMatchObject({ status: 403 });
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it("rejects inactive or missing bot identities", async () => {
+    const { db, transaction } = database();
+    (db as any).bot.findFirst.mockResolvedValue(null);
+    await expect(new BotService(db, ownerId).openChat(botId, requesterId))
+      .rejects.toMatchObject({ status: 404 });
     expect(transaction).not.toHaveBeenCalled();
   });
 });
