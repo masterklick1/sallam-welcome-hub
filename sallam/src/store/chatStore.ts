@@ -644,7 +644,7 @@ interface ChatState {
   emojiStyle: 'classic' | 'minimal'
 
   // Navigation
-  view: 'chatList' | 'chat' | 'search' | 'settings' | 'profile' | 'bots' | 'calls' | 'contacts'
+  view: 'chatList' | 'chat' | 'search' | 'settings' | 'profile' | 'bots' | 'botDirectory' | 'calls' | 'contacts'
   showMembersPanel: boolean
 
   // UI state
@@ -671,6 +671,7 @@ interface ChatState {
   openSettings: () => void
   openProfile: () => void
   openBots: () => void
+  openBotDirectory: () => void
   openCreateGroupModal: () => void
   closeCreateGroupModal: () => void
   createGroup: (name: string, memberIds: string[], groupType?: GroupType) => Promise<void>
@@ -930,6 +931,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   openProfile: () => set({ view: 'profile' }),
 
   openBots: () => set({ view: 'bots' }),
+
+  openBotDirectory: () => set({ view: 'botDirectory' }),
 
   openCreateGroupModal: () => set({ showCreateGroupModal: true }),
 

@@ -34,6 +34,24 @@ export class BotService {
     return bots.map(toView);
   }
 
+  async discover(query = "") {
+    const normalized = query.trim().slice(0, 80);
+    const bots = await this.db.bot.findMany({
+      where: {
+        isActive: true,
+        runtimeUser: { is: { isActive: true, isBot: true } },
+        ...(normalized ? { OR: [
+          { displayName: { contains: normalized, mode: "insensitive" } },
+          { username: { contains: normalized, mode: "insensitive" } },
+          { about: { contains: normalized, mode: "insensitive" } },
+        ] } : {}),
+      },
+      select: { id: true, username: true, displayName: true, about: true },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    });
+    return bots.map((bot) => ({ id: bot.id, username: bot.username, display_name: bot.displayName, about: bot.about }));
+  }
   async create(value: unknown) {
     if (!record(value)) throw new ApiError(422, "VALIDATION_FAILED", "Bot details are invalid.");
     const displayName = text(value.display_name, 80);
