@@ -10,6 +10,7 @@ type GatewayEnv = {
   SALLAM_REALTIME?: DurableObjectNamespace;
   SALLAM_MEDIA?: R2Bucket;
   AI?: TranslationAI;
+  BOT_RUNTIME_ENABLED?: string;
 };
 
 type SocketIdentity = { userId: string; sessionId: string; deviceId?: string };
@@ -71,6 +72,7 @@ export type GatewayDatabase = {
   query: RawQuery;
   loadMessage?: (userId: string, sessionId: string, messageId: string, conversationId: string) => Promise<Record<string, unknown> | null>;
   sendE2EEEnvelopes?: (userId: string, sessionId: string, value: unknown, hooks: E2EEEarlyDeliveryHooks, cachedAccess?: E2EECachedAccessSnapshot | null) => ReturnType<import("./e2ee-relay-service").E2EERelayService["sendEnvelopesRelayFirst"]>;
+  dispatchBotMessage?: (input: { senderId: string; conversationId: string; messageId: string; text: string; createdAt: string }) => Promise<void>;
 };
 export type GatewayDatabaseFactory = (env: GatewayEnv) => Promise<GatewayDatabase>;
 
@@ -93,8 +95,8 @@ const WATCHER_PREFIX = "watcher:";
 const LAST_SEEN_KEY = "last-seen";
 
 const defaultDatabaseFactory: GatewayDatabaseFactory = async (env) => {
-  const [{ createDatabase }, { ChatService }, { E2EERelayService }, { MediaService }] = await Promise.all([
-    import("./database"), import("./chat-service"), import("./e2ee-relay-service"), import("./media-service"),
+  const [{ createDatabase }, { ChatService }, { E2EERelayService }, { MediaService }, { BotService }] = await Promise.all([
+    import("./database"), import("./chat-service"), import("./e2ee-relay-service"), import("./media-service"), import("./bot-service"),
   ]);
   const prisma = createDatabase(env);
   const e2ee = new E2EERelayService(prisma);
@@ -109,6 +111,37 @@ const defaultDatabaseFactory: GatewayDatabaseFactory = async (env) => {
         userId, sessionId, value, hooks, cachedAccess,
         env.SALLAM_MEDIA ? new MediaService(prisma, env.SALLAM_MEDIA, userId) : undefined,
       ),
+    dispatchBotMessage: async ({ senderId, conversationId, messageId, text, createdAt }) => {
+      if (env.BOT_RUNTIME_ENABLED !== "true" || !text.trim() || text.length > 4000) return;
+      const sender = await prisma.user.findFirst({
+        where: { id: senderId, isActive: true, isBot: false },
+        select: { id: true },
+      });
+      if (!sender) return;
+      const conversation = await prisma.conversation.findFirst({
+        where: {
+          id: conversationId,
+          type: { in: ["DIRECT", "GROUP"] },
+          members: { some: { userId: senderId, leftAt: null } },
+        },
+        select: { members: { where: { leftAt: null }, select: { userId: true } } },
+      });
+      const memberIds = conversation?.members.map((member) => member.userId) ?? [];
+      if (!conversation || memberIds.length < 2) return;
+      const bots = await prisma.bot.findMany({
+        where: { runtimeUserId: { in: memberIds }, isActive: true },
+        select: { id: true, ownerUserId: true, runtimeUserId: true },
+      });
+      for (const bot of bots) {
+        if (!bot.runtimeUserId || bot.runtimeUserId === senderId) continue;
+        const service = new BotService(prisma, bot.ownerUserId);
+        const update = await service.createUpdate(bot.id, {
+          chat_id: conversationId, text, message_id: messageId,
+          from_user_id: senderId, created_at: createdAt,
+        }, "message");
+        if (update.webhook) await service.deliverWebhook(bot.id);
+      }
+    },
   };
 };
 
@@ -914,6 +947,13 @@ export class SallamUserGateway {
       sender: stored.sender, recipientIds: stored.recipientIds, at: Date.now(), disappearAfterSeconds: stored.disappearAfterSeconds,
       ...(cachedSnapshot?.e2ee ? { e2ee: cachedSnapshot.e2ee } : {}),
     });
+    if (stored.inserted && this.env.BOT_RUNTIME_ENABLED === "true" && database.dispatchBotMessage) {
+      const dispatch = database.dispatchBotMessage({
+        senderId: identity.userId, conversationId, messageId, text,
+        createdAt,
+      }).catch((error) => console.warn("[SALLAM_BOT] realtime incoming message dispatch failed", String(error)));
+      this.state.waitUntil?.(dispatch);
+    }
     const relayedLifetime = lifetime;
     lifetime = stored.disappearAfterSeconds;
     if (relayed) {
