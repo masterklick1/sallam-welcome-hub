@@ -596,3 +596,45 @@ describe("BotService webhook batch draining", () => {
     expect(deliver).toHaveBeenCalledTimes(10);
   });
 });
+
+
+describe("BotService behavior settings", () => {
+  const botId = "9e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f4";
+  const current = {
+    id: botId, ownerUserId: "owner-id", username: "helper_bot", displayName: "Helper",
+    about: "", welcomeMessage: "", instructions: "", autoReplyEnabled: false,
+    isActive: true, runtimeUserId: null, webhookUrl: null, webhookLastStatus: null,
+    webhookLastError: null, webhookLastDeliveryAt: null,
+    createdAt: new Date("2026-12-26T00:00:00.000Z"), updatedAt: new Date("2026-12-26T00:00:00.000Z"),
+  };
+
+  function makeDb(updated: Record<string, unknown> = {}) {
+    const botUpdate = vi.fn().mockImplementation(async ({ data }) => ({ ...current, ...data, ...updated }));
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue(current), update: botUpdate },
+      user: { updateMany: vi.fn() },
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        bot: { update: botUpdate }, user: { updateMany: vi.fn() },
+      })),
+    } as never;
+    return { db, botUpdate };
+  }
+
+  it("saves welcome message, instructions and explicit auto-reply toggle", async () => {
+    const { db } = makeDb();
+    const result = await new BotService(db, "owner-id").update(botId, {
+      welcome_message: "  Hello!  ", instructions: "  Be concise.  ", auto_reply_enabled: true,
+    });
+    expect(result).toMatchObject({
+      welcome_message: "Hello!", instructions: "Be concise.", auto_reply_enabled: true,
+    });
+  });
+
+  it("rejects oversized instructions and non-boolean auto-reply settings", async () => {
+    const { db } = makeDb();
+    await expect(new BotService(db, "owner-id").update(botId, { instructions: "x".repeat(4001) }))
+      .rejects.toMatchObject({ status: 422 });
+    await expect(new BotService(db, "owner-id").update(botId, { auto_reply_enabled: "yes" }))
+      .rejects.toMatchObject({ status: 422 });
+  });
+});
