@@ -49,6 +49,8 @@ export function createBotMessageDispatcher(
       select: { id: true, ownerUserId: true, runtimeUserId: true, autoReplyEnabled: true, instructions: true, welcomeMessage: true },
     });
 
+    if (bots.length === 0) console.info("[SALLAM_BOT] dispatch found no active bot members");
+
     for (const bot of bots) {
       if (!bot.runtimeUserId || bot.runtimeUserId === input.senderId) continue;
       const service = createService(db, bot.ownerUserId);
@@ -67,7 +69,11 @@ export function createBotMessageDispatcher(
           console.warn("[SALLAM_BOT] webhook delivery failed", String(error));
         }
       }
-      if (autoReply && conversation.type === "DIRECT" && conversation.encryptionMode === "PLAINTEXT"
+      if (!autoReply) console.error("[SALLAM_BOT] AI handler is not configured");
+      else if (conversation.type !== "DIRECT") console.info("[SALLAM_BOT] AI reply skipped: conversation is not DIRECT");
+      else if (conversation.encryptionMode !== "PLAINTEXT") console.info("[SALLAM_BOT] AI reply skipped: conversation is encrypted");
+      else if (!bot.autoReplyEnabled) console.info("[SALLAM_BOT] AI reply skipped: owner has disabled auto-reply");
+      else if (autoReply && conversation.type === "DIRECT" && conversation.encryptionMode === "PLAINTEXT"
         && bot.autoReplyEnabled && bot.runtimeUserId && bot.runtimeUserId !== input.senderId) {
         try {
           await autoReply({
