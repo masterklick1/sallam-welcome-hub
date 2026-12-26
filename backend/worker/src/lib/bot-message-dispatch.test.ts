@@ -30,7 +30,7 @@ function setup(options: { sender?: boolean; conversation?: boolean; bots?: Array
 }
 
 describe("createBotMessageDispatcher", () => {
-  it("creates an ordered bot update and starts webhook delivery when configured", async () => {
+  it("creates an ordered bot update and returns a webhook delivery target", async () => {
     const state = setup();
     const dispatch = createBotMessageDispatcher(state.db, true, state.createService);
 
