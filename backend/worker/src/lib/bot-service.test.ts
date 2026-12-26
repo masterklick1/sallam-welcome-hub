@@ -147,3 +147,78 @@ describe("BotService.openChat", () => {
     expect(transaction).not.toHaveBeenCalled();
   });
 });
+
+
+describe("BotService.createUpdate message context", () => {
+  it("persists sender and message metadata for polling and webhook consumers", async () => {
+    const createdAt = "2026-12-26T08:30:00.000Z";
+    const botUpdateCreate = vi.fn().mockImplementation(async ({ data }) => ({
+      updateId: data.updateId,
+      type: data.type,
+      payload: data.payload,
+      createdAt: new Date(createdAt),
+    }));
+    const db = {
+      bot: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "bot-id",
+          ownerUserId: "owner-id",
+          webhookUrl: null,
+          webhookSecretHash: null,
+        }),
+        update: vi.fn().mockResolvedValue({ nextUpdateId: 42 }),
+      },
+      botUpdate: { create: botUpdateCreate },
+    } as never;
+
+    const result = await new BotService(db, "owner-id").createUpdate("bot-id", {
+      chat_id: "conversation-id",
+      text: "Hello bot",
+      message_id: "message-id",
+      from_user_id: "sender-id",
+      created_at: createdAt,
+    }, "message");
+
+    expect(botUpdateCreate).toHaveBeenCalledWith({
+      data: {
+        botId: "bot-id",
+        updateId: 41,
+        type: "message",
+        payload: expect.objectContaining({
+          update_id: 41,
+          type: "message",
+          chat_id: "conversation-id",
+          text: "Hello bot",
+          message_id: "message-id",
+          from_user_id: "sender-id",
+          created_at: createdAt,
+        }),
+      },
+    });
+    expect(result.payload).toMatchObject({
+      message_id: "message-id",
+      from_user_id: "sender-id",
+      created_at: createdAt,
+    });
+  });
+
+  it("ignores malformed optional message metadata", async () => {
+    const botUpdateCreate = vi.fn().mockImplementation(async ({ data }) => ({
+      updateId: data.updateId, type: data.type, payload: data.payload, createdAt: new Date(),
+    }));
+    const db = {
+      bot: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "bot-id", ownerUserId: "owner-id", webhookUrl: null, webhookSecretHash: null,
+        }),
+        update: vi.fn().mockResolvedValue({ nextUpdateId: 2 }),
+      },
+      botUpdate: { create: botUpdateCreate },
+    } as never;
+    const result = await new BotService(db, "owner-id").createUpdate("bot-id", {
+      chat_id: "conversation-id", text: "Hello", message_id: 99, from_user_id: {},
+    }, "message");
+    expect(result.payload).not.toHaveProperty("message_id");
+    expect(result.payload).not.toHaveProperty("from_user_id");
+  });
+});
