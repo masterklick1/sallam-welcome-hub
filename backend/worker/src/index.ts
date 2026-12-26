@@ -21,6 +21,7 @@ import { isTranslationLanguage, translateText, type TranslationAI } from "./lib/
 import { buildSallamIceServers } from "./lib/ice-servers";
 import { isHumanCallPair } from "./lib/call-identity";
 import { BotService } from "./lib/bot-service";
+import { createBotMessageDispatcher } from "./lib/bot-message-dispatch";
 import { BotRuntimeService, isolateBotUpdateFailure, requireBotClientMessageId } from "./lib/bot-runtime-service";
 import { isBotRuntimeEnabled } from "./lib/bot-feature";
 
@@ -711,15 +712,42 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
         .catch((error) => console.warn("[SALLAM_RT] message relay failed", String(error))));
 
       await isolateBotUpdateFailure(async () => {
-      if (isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) {
-      // Deliver updates to every active bot in this DIRECT or GROUP conversation.
-      // Ordinary human conversations keep their existing path.
-      const messageRecord = createdMessage.message as Record<string, unknown>;
-      const messageText = typeof messageRecord.text === "string" ? messageRecord.text : "";
-      const sender = await prisma.user.findFirst({
-        where: { id: session.userId, isActive: true, isBot: false },
-        select: { id: true },
-      });
+        const messageRecord = createdMessage.message as Record<string, unknown>;
+        const messageText = typeof messageRecord.text === "string" ? messageRecord.text : "";
+        const messageId = typeof messageRecord.id === "string" ? messageRecord.id : "";
+        const createdAt = messageRecord.createdAt instanceof Date
+          ? messageRecord.createdAt.toISOString()
+          : typeof messageRecord.createdAt === "string"
+            ? messageRecord.createdAt
+            : new Date().toISOString();
+
+        const webhookTargets = await createBotMessageDispatcher(
+          prisma,
+          isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED),
+        )({
+          senderId: session.userId,
+          conversationId: createdMessage.conversationId,
+          messageId,
+          text: messageText,
+          createdAt,
+        });
+
+        if (ctx && webhookTargets.length) {
+          deferredDisconnect = true;
+          ctx.waitUntil(Promise.all(webhookTargets.map(async ({ botId, ownerUserId }) => {
+            try {
+              await new BotService(prisma, ownerUserId).deliverWebhook(botId);
+            } catch (error) {
+              console.warn("[SALLAM_BOT] incoming message webhook failed", String(error));
+            }
+          })).finally(() => prisma.$disconnect()));
+        }
+      }, {
+        conversationId: createdMessage.conversationId,
+        ...(typeof (createdMessage.message as Record<string, unknown>).id === "string"
+          ? { messageId: (createdMessage.message as Record<string, unknown>).id as string }
+          : {}),
+      });;
       // Do not relay bot-authored messages to other bots by default: this prevents
       // bot-to-bot reply loops in group conversations.
       if (sender && messageText.trim() && messageText.length <= 4000) {
