@@ -299,7 +299,7 @@ export class BotRuntimeService {
     };
   }
 
-  async getUpdates(offsetValue: string | null, limitValue: string | null) {
+  async getUpdates(offsetValue: string | null, limitValue: string | null, allowedUpdatesValue: string | null = null) {
     if (this.bot.webhookUrl) {
       throw new ApiError(409, "CONFLICT", "Disable the webhook before using long polling.");
     }
@@ -309,11 +309,28 @@ export class BotRuntimeService {
         !Number.isInteger(limit) || limit < 1 || limit > 100) {
       throw new ApiError(422, "VALIDATION_FAILED", "Update offset or limit is invalid.");
     }
+    let allowedUpdates: string[] | null = null;
+    if (allowedUpdatesValue !== null && allowedUpdatesValue !== "") {
+      try {
+        const parsed: unknown = JSON.parse(allowedUpdatesValue);
+        if (!Array.isArray(parsed) || parsed.length > 32 ||
+            parsed.some((item) => typeof item !== "string" || !/^[a-z][a-z0-9_]{0,31}$/.test(item))) {
+          throw new Error("invalid");
+        }
+        allowedUpdates = parsed.length ? [...new Set(parsed)] : null;
+      } catch {
+        throw new ApiError(422, "VALIDATION_FAILED", "allowed_updates must be a JSON array of update types.");
+      }
+    }
     if (offset !== null && offset > 0) {
       await this.db.botUpdate.deleteMany({ where: { botId: this.bot.id, updateId: { lt: offset } } });
     }
     const updates = await this.db.botUpdate.findMany({
-      where: { botId: this.bot.id, ...(offset === null ? {} : { updateId: { gte: offset } }) },
+      where: {
+        botId: this.bot.id,
+        ...(offset === null ? {} : { updateId: { gte: offset } }),
+        ...(allowedUpdates ? { type: { in: allowedUpdates } } : {}),
+      },
       orderBy: { updateId: "asc" },
       take: limit,
       select: { updateId: true, type: true, payload: true, createdAt: true },
