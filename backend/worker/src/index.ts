@@ -700,9 +700,8 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       ctx?.waitUntil(publishCreatedMessage(env, session.userId, createdMessage.conversationId, createdMessage.message)
         .catch((error) => console.warn("[SALLAM_RT] message relay failed", String(error))));
 
-      // Deliver a bot update when the sender shares an active DIRECT or GROUP
-      // conversation with a provisioned bot identity. Ordinary human chats
-      // remain on their existing path.
+      // Deliver updates to every active bot in this DIRECT or GROUP conversation.
+      // Ordinary human conversations keep their existing path.
       const messageRecord = createdMessage.message as Record<string, unknown>;
       const messageText = typeof messageRecord.text === "string" ? messageRecord.text : "";
       if (messageText.trim() && messageText.length <= 4000) {
@@ -713,35 +712,42 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
             members: { some: { userId: session.userId, leftAt: null } },
           },
           select: {
-            type: true,
             members: { where: { leftAt: null }, select: { userId: true } },
           },
         });
         const memberIds = conversation?.members.map((member) => member.userId) ?? [];
         if (conversation && memberIds.length >= 2) {
-          const bot = await prisma.bot.findFirst({
+          const bots = await prisma.bot.findMany({
             where: { runtimeUserId: { in: memberIds }, isActive: true },
-            select: { id: true, ownerUserId: true, runtimeUserId: true, webhookUrl: true, webhookSecretHash: true },
+            select: { id: true, ownerUserId: true, runtimeUserId: true },
           });
-          if (bot && bot.runtimeUserId !== session.userId) {
+          const webhookTasks: Promise<void>[] = [];
+          for (const bot of bots) {
+            if (!bot.runtimeUserId || bot.runtimeUserId === session.userId) continue;
             const botService = new BotService(prisma, bot.ownerUserId);
             const update = await botService.createUpdate(bot.id, {
               chat_id: createdMessage.conversationId,
               text: messageText,
             }, "message");
             if (ctx && update.webhook) {
-              deferredDisconnect = true;
-              ctx.waitUntil(botService.deliverWebhook(bot.id, update.webhook.url, update.webhook.secretHash, {
-                update_id: update.update_id,
-                type: update.type,
-                chat_id: createdMessage.conversationId,
-                message_id: typeof messageRecord.id === "string" ? messageRecord.id : undefined,
-                from_user_id: session.userId,
-                text: messageText,
-                created_at: update.created_at,
-              }).catch((error) => console.warn("[SALLAM_BOT] incoming message webhook failed", String(error)))
-                .finally(() => prisma.$disconnect()));
+              webhookTasks.push(botService.deliverWebhook(
+                bot.id, update.webhook.url, update.webhook.secretHash, {
+                  update_id: update.update_id,
+                  type: update.type,
+                  chat_id: createdMessage.conversationId,
+                  message_id: typeof messageRecord.id === "string" ? messageRecord.id : undefined,
+                  from_user_id: session.userId,
+                  text: messageText,
+                  created_at: update.created_at,
+                },
+              ).catch((error) => {
+                console.warn("[SALLAM_BOT] incoming message webhook failed", String(error));
+              }));
             }
+          }
+          if (ctx && webhookTasks.length) {
+            deferredDisconnect = true;
+            ctx.waitUntil(Promise.all(webhookTasks).finally(() => prisma.$disconnect()));
           }
         }
       }
