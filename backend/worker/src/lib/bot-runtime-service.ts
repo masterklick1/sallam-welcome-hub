@@ -293,7 +293,7 @@ export class BotRuntimeService {
     const secret = typeof input.secret_token === "string" ? input.secret_token : "";
     let parsed: URL;
     try { parsed = new URL(rawUrl); } catch { throw new ApiError(422, "VALIDATION_FAILED", "Webhook URL is invalid."); }
-    if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password ||
+    if (rawUrl.length > 2048 || parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password ||
         parsed.hostname === "localhost" || parsed.hostname.endsWith(".localhost") || parsed.hostname.endsWith(".local") ||
         parsed.hostname.endsWith(".internal") || parsed.hostname === "metadata.google.internal" ||
         /^\d{1,3}(?:\.\d{1,3}){3}$/.test(parsed.hostname) || parsed.hostname.includes(":") ||
