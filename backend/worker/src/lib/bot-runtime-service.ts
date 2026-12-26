@@ -231,6 +231,37 @@ export class BotRuntimeService {
     };
   }
 
+  async setMyCommands(value: unknown) {
+    if (!Array.isArray(value) || value.length > 100) {
+      throw new ApiError(422, "VALIDATION_FAILED", "commands must be an array with at most 100 entries.");
+    }
+    const seen = new Set<string>();
+    const commands = value.map((entry) => {
+      if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Each command must be an object.");
+      }
+      const item = entry as Record<string, unknown>;
+      const command = typeof item.command === "string" ? item.command : "";
+      const description = typeof item.description === "string" ? item.description : "";
+      if (!/^[a-z0-9_]{1,32}$/.test(command) || !description.trim() || description.length > 256 || seen.has(command)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Command names must be unique and descriptions must contain 1–256 characters.");
+      }
+      seen.add(command);
+      return { command, description };
+    });
+    await this.db.bot.update({ where: { id: this.bot.id }, data: { commands } });
+    return true;
+  }
+
+  getMyCommands() {
+    return Array.isArray(this.bot.commands) ? this.bot.commands : [];
+  }
+
+  async deleteMyCommands() {
+    await this.db.bot.update({ where: { id: this.bot.id }, data: { commands: [] } });
+    return true;
+  }
+
   getMe() {
     return {
       id: this.bot.id,
