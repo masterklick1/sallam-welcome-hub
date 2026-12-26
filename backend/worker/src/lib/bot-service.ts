@@ -232,9 +232,12 @@ export class BotService {
       text: message,
       ...(typeof value.message_id === "string" && value.message_id.length <= 64 ? { message_id: value.message_id } : {}),
       ...(typeof value.from_user_id === "string" && value.from_user_id.length <= 64 ? { from_user_id: value.from_user_id } : {}),
-      created_at: typeof value.created_at === "string" && value.created_at.length <= 40
-        ? value.created_at
-        : new Date().toISOString(),
+      created_at: (() => {
+        const supplied = typeof value.created_at === "string" && value.created_at.length <= 40
+          ? new Date(value.created_at)
+          : null;
+        return supplied && Number.isFinite(supplied.getTime()) ? supplied.toISOString() : new Date().toISOString();
+      })(),
     };
 
     // Allocate the monotonic update ID and persist its payload in the same
