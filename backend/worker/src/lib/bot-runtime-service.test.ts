@@ -46,7 +46,7 @@ describe("SALLAM bot runtime polling", () => {
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
     expect(runtime.getMe()).toMatchObject({ id: bot.id, username: bot.username });
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { apiTokenPrefix: token.slice(0, 16), isActive: true, apiTokenRevokedAt: null },
+      where: { apiTokenPrefix: token.slice(0, 16), isActive: true, apiTokenRevokedAt: null, apiTokenHash: { not: null } },
     }));
   });
 
