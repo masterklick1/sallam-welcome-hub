@@ -7,7 +7,7 @@ export type BotReplyConfig = {
   welcomeMessage?: string;
 };
 
-const MODEL = "@cf/meta/llama-3.1-8b-instruct";
+const MODEL = "@cf/qwen/qwen3.8-27b";
 const MAX_REPLY_LENGTH = 2000;
 const TIMEOUT_MS = 8000;
 
