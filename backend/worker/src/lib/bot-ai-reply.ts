@@ -53,11 +53,28 @@ export async function generateBotReply(
         "abort", () => reject(new Error("Bot reply generation timed out")), { once: true },
       )),
     ]);
-    const output = typeof result === "object" && result !== null
-      ? (result as { response?: unknown }).response
+    const payload = typeof result === "object" && result !== null
+      ? result as Record<string, unknown>
       : null;
+    const choices = Array.isArray(payload?.choices) ? payload.choices : [];
+    const firstChoice = choices[0] && typeof choices[0] === "object"
+      ? choices[0] as Record<string, unknown>
+      : null;
+    const choiceMessage = firstChoice?.message && typeof firstChoice.message === "object"
+      ? firstChoice.message as Record<string, unknown>
+      : null;
+    const output = [
+      payload?.response,
+      payload?.output_text,
+      choiceMessage?.content,
+      firstChoice?.text,
+    ].find((candidate): candidate is string => typeof candidate === "string");
     if (typeof output !== "string") {
-      console.error("[SALLAM_BOT_AI] invalid model response shape");
+      console.error("[SALLAM_BOT_AI] invalid model response shape", {
+        resultType: typeof result,
+        keys: payload ? Object.keys(payload).slice(0, 20) : [],
+        choiceKeys: firstChoice ? Object.keys(firstChoice).slice(0, 10) : [],
+      });
       return null;
     }
     const reply = output.trim().slice(0, MAX_REPLY_LENGTH);
