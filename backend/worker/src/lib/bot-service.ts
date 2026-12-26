@@ -144,7 +144,18 @@ export class BotService {
     }
     if ("about" in value) data.about = text(value.about, 500);
     if (!Object.keys(data).length) throw new ApiError(422, "VALIDATION_FAILED", "No supported bot fields were supplied.");
-    return toView(await this.db.bot.update({ where: { id: current.id }, data }));
+    const updated = await this.db.$transaction(async (tx) => {
+      const bot = await tx.bot.update({ where: { id: current.id }, data });
+      // Keep the SALLAM conversation sender profile in sync with the bot card.
+      if (data.displayName && current.runtimeUserId) {
+        await tx.user.updateMany({
+          where: { id: current.runtimeUserId, isBot: true },
+          data: { displayName: data.displayName },
+        });
+      }
+      return bot;
+    });
+    return toView(updated);
   }
 
   async delete(botId: string) {

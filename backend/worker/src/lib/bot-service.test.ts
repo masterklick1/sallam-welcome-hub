@@ -222,3 +222,66 @@ describe("BotService.createUpdate message context", () => {
     expect(result.payload).not.toHaveProperty("from_user_id");
   });
 });
+
+
+
+describe("BotService.update runtime profile synchronization", () => {
+  it("updates the bot record and runtime sender display name in one transaction", async () => {
+    const now = new Date("2026-12-26T00:00:00.000Z");
+    const runtimeUserId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f5";
+    const botUpdate = vi.fn().mockResolvedValue({
+      id: "bot-id",
+      ownerUserId: "owner-id",
+      runtimeUserId,
+      username: "helper_bot",
+      displayName: "New Helper",
+      about: "",
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+      webhookUrl: null,
+      webhookLastStatus: null,
+      webhookLastError: null,
+      webhookLastDeliveryAt: null,
+    });
+    const runtimeUpdate = vi.fn().mockResolvedValue({ count: 1 });
+    const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+      bot: { update: botUpdate },
+      user: { updateMany: runtimeUpdate },
+    }));
+    const ownedBot = {
+      id: "bot-id",
+      ownerUserId: "owner-id",
+      runtimeUserId,
+      username: "helper_bot",
+      displayName: "Old Helper",
+      about: "",
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+      webhookUrl: null,
+      webhookLastStatus: null,
+      webhookLastError: null,
+      webhookLastDeliveryAt: null,
+    };
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue(ownedBot) },
+      $transaction: transaction,
+    } as never;
+
+    const result = await new BotService(db, "owner-id").update("bot-id", {
+      display_name: "New Helper",
+    });
+
+    expect(result.display_name).toBe("New Helper");
+    expect(transaction).toHaveBeenCalledOnce();
+    expect(botUpdate).toHaveBeenCalledWith({
+      where: { id: "bot-id" },
+      data: { displayName: "New Helper" },
+    });
+    expect(runtimeUpdate).toHaveBeenCalledWith({
+      where: { id: runtimeUserId, isBot: true },
+      data: { displayName: "New Helper" },
+    });
+  });
+});
