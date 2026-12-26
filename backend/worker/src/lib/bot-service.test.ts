@@ -342,11 +342,12 @@ describe("BotService ordered webhook delivery", () => {
   const ownerId = "human-owner-id";
   const secretHash = "a".repeat(64);
 
-  function database() {
+  function database(botOverrides: Record<string, unknown> = {}) {
     const pending = { updateId: 7, payload: { update_id: 7, type: "message", text: "hello" } };
     const queryRaw = vi.fn().mockResolvedValue([]);
     const findBot = vi.fn().mockResolvedValue({
       id: botId, webhookUrl: "https://hooks.example.test/sallam", webhookSecretHash: secretHash,
+      webhookLastError: null, webhookLastDeliveryAt: null, ...botOverrides,
     });
     const findPending = vi.fn().mockResolvedValue(pending);
     const deletePending = vi.fn().mockResolvedValue({ count: 1 });
@@ -407,4 +408,23 @@ describe("BotService ordered webhook delivery", () => {
       vi.stubGlobal("fetch", originalFetch);
     }
   });
+  it("does not retry a failed webhook again before the one-minute retry window", async () => {
+    const state = database({
+      webhookLastError: "Webhook returned HTTP 503",
+      webhookLastDeliveryAt: new Date(Date.now() - 30_000),
+      webhookLastStatus: 503,
+    });
+    const fetchMock = vi.fn();
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const delivered = await new BotService(state.db, ownerId).deliverPendingWebhook(botId);
+      expect(delivered).toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(state.findPending).not.toHaveBeenCalled();
+    } finally {
+      vi.stubGlobal("fetch", originalFetch);
+    }
+  });
+
 });
