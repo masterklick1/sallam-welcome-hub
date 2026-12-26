@@ -339,51 +339,81 @@ describe("BotService.delete runtime identity cleanup", () => {
 });
 
 
-describe("BotService ordered webhook delivery", () => {
+describe("BotService leased webhook delivery", () => {
   const botId = "9e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f4";
   const ownerId = "human-owner-id";
   const secretHash = "a".repeat(64);
 
-  function database(botOverrides: Record<string, unknown> = {}) {
-    const pending = { updateId: 7, payload: { update_id: 7, type: "message", text: "hello" } };
-    const queryRaw = vi.fn().mockResolvedValue([]);
+  function database(options: {
+    pending?: Record<string, unknown>;
+    claimCount?: number;
+  } = {}) {
+    let inTransaction = false;
+    const pending = {
+      id: "update-row-id",
+      updateId: 7,
+      payload: { update_id: 7, type: "message", text: "hello" },
+      deliveryAttempts: 0,
+      nextAttemptAt: null,
+      deliveryLeaseExpiresAt: null,
+      ...options.pending,
+    };
     const findBot = vi.fn().mockResolvedValue({
       id: botId, webhookUrl: "https://hooks.example.test/sallam", webhookSecretHash: secretHash,
-      webhookLastError: null, webhookLastDeliveryAt: null, ...botOverrides,
     });
     const findPending = vi.fn().mockResolvedValue(pending);
+    const updatePending = vi.fn().mockResolvedValue({ count: options.claimCount ?? 1 });
     const deletePending = vi.fn().mockResolvedValue({ count: 1 });
-    const updateStatus = vi.fn().mockResolvedValue({ count: 1 });
-    const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
-      $queryRaw: queryRaw,
-      bot: { findFirst: findBot, updateMany: updateStatus },
-      botUpdate: { findFirst: findPending, deleteMany: deletePending },
-    }));
+    const updateBot = vi.fn().mockResolvedValue({ count: 1 });
+    const tx = {
+      bot: { findFirst: findBot, updateMany: updateBot },
+      botUpdate: { findFirst: findPending, updateMany: updatePending, deleteMany: deletePending },
+    };
+    const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
+      inTransaction = true;
+      try { return await callback(tx); }
+      finally { inTransaction = false; }
+    });
     const db = { $transaction: transaction } as never;
-    return { db, queryRaw, findBot, findPending, deletePending, updateStatus, transaction, pending };
+    return {
+      db, pending, findBot, findPending, updatePending, deletePending, updateBot, transaction,
+      isInTransaction: () => inTransaction,
+    };
   }
 
-  it("sends the oldest queued update under a per-bot lock and removes it only after 2xx", async () => {
+  it("claims in a short transaction and sends outside it; acknowledges only after 2xx", async () => {
     const state = database();
-    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    const fetchMock = vi.fn().mockImplementation(async (_url, init) => {
+      expect(state.isInTransaction()).toBe(false);
+      expect(new Headers(init.headers).get("x-sallam-update-id")).toBe("7");
+      return new Response(null, { status: 204 });
+    });
     const originalFetch = globalThis.fetch;
     vi.stubGlobal("fetch", fetchMock);
     try {
       const delivered = await new BotService(state.db, ownerId).deliverPendingWebhook(botId);
       expect(delivered).toBe(true);
-      expect(state.queryRaw).toHaveBeenCalledOnce();
-      expect(state.findPending).toHaveBeenCalledWith({
-        where: { botId },
-        orderBy: { updateId: "asc" },
-        select: { updateId: true, payload: true },
-      });
+      expect(state.transaction).toHaveBeenCalledTimes(2);
+      expect(state.findPending).toHaveBeenCalledWith(expect.objectContaining({
+        where: { botId }, orderBy: { updateId: "asc" },
+      }));
+      expect(state.updatePending).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ id: "update-row-id" }),
+        data: expect.objectContaining({
+          deliveryLeaseToken: expect.any(String),
+          deliveryLeaseExpiresAt: expect.any(Date),
+          deliveryAttempts: { increment: 1 },
+        }),
+      }));
       expect(fetchMock).toHaveBeenCalledWith(
         "https://hooks.example.test/sallam",
         expect.objectContaining({ method: "POST", redirect: "error" }),
       );
-      expect(state.deletePending).toHaveBeenCalledWith({ where: { botId, updateId: 7 } });
-      expect(state.updateStatus).toHaveBeenCalledWith(expect.objectContaining({
-        where: { id: botId, ownerUserId: ownerId },
+      const leaseToken = state.updatePending.mock.calls[0][0].data.deliveryLeaseToken;
+      expect(state.deletePending).toHaveBeenCalledWith({
+        where: { botId, updateId: 7, deliveryLeaseToken: leaseToken },
+      });
+      expect(state.updateBot).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({ webhookLastStatus: 204, webhookLastError: null }),
       }));
     } finally {
@@ -391,16 +421,27 @@ describe("BotService ordered webhook delivery", () => {
     }
   });
 
-  it("keeps a failed update queued for the scheduled retry", async () => {
+  it("keeps failed updates and schedules exponential retry without holding a DB transaction", async () => {
     const state = database();
-    const fetchMock = vi.fn().mockResolvedValue(new Response("temporarily unavailable", { status: 503 }));
+    const fetchMock = vi.fn().mockImplementation(async () => {
+      expect(state.isInTransaction()).toBe(false);
+      return new Response("temporarily unavailable", { status: 503 });
+    });
     const originalFetch = globalThis.fetch;
     vi.stubGlobal("fetch", fetchMock);
     try {
+      const before = Date.now();
       const delivered = await new BotService(state.db, ownerId).deliverPendingWebhook(botId);
       expect(delivered).toBe(false);
       expect(state.deletePending).not.toHaveBeenCalled();
-      expect(state.updateStatus).toHaveBeenCalledWith(expect.objectContaining({
+      const release = state.updatePending.mock.calls[1][0];
+      expect(release.where).toEqual({ botId, updateId: 7, deliveryLeaseToken: expect.any(String) });
+      expect(release.data.deliveryLeaseToken).toBeNull();
+      expect(release.data.deliveryLeaseExpiresAt).toBeNull();
+      expect(release.data.lastDeliveryError).toBe("Webhook returned HTTP 503");
+      expect(release.data.nextAttemptAt.getTime()).toBeGreaterThanOrEqual(before + 59_000);
+      expect(release.data.nextAttemptAt.getTime()).toBeLessThanOrEqual(before + 62_000);
+      expect(state.updateBot).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({
           webhookLastStatus: 503,
           webhookLastError: "Webhook returned HTTP 503",
@@ -410,12 +451,9 @@ describe("BotService ordered webhook delivery", () => {
       vi.stubGlobal("fetch", originalFetch);
     }
   });
-  it("does not retry a failed webhook again before the one-minute retry window", async () => {
-    const state = database({
-      webhookLastError: "Webhook returned HTTP 503",
-      webhookLastDeliveryAt: new Date(Date.now() - 30_000),
-      webhookLastStatus: 503,
-    });
+
+  it("does not send while the oldest update is in its retry backoff", async () => {
+    const state = database({ pending: { nextAttemptAt: new Date(Date.now() + 30_000) } });
     const fetchMock = vi.fn();
     const originalFetch = globalThis.fetch;
     vi.stubGlobal("fetch", fetchMock);
@@ -423,10 +461,38 @@ describe("BotService ordered webhook delivery", () => {
       const delivered = await new BotService(state.db, ownerId).deliverPendingWebhook(botId);
       expect(delivered).toBe(false);
       expect(fetchMock).not.toHaveBeenCalled();
-      expect(state.findPending).not.toHaveBeenCalled();
+      expect(state.updatePending).not.toHaveBeenCalled();
     } finally {
       vi.stubGlobal("fetch", originalFetch);
     }
   });
 
+  it("does not send while another dispatcher owns the oldest update lease", async () => {
+    const state = database({ pending: { deliveryLeaseExpiresAt: new Date(Date.now() + 30_000) } });
+    const fetchMock = vi.fn();
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const delivered = await new BotService(state.db, ownerId).deliverPendingWebhook(botId);
+      expect(delivered).toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(state.updatePending).not.toHaveBeenCalled();
+    } finally {
+      vi.stubGlobal("fetch", originalFetch);
+    }
+  });
+
+  it("does not send if a concurrent dispatcher wins the atomic lease claim", async () => {
+    const state = database({ claimCount: 0 });
+    const fetchMock = vi.fn();
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const delivered = await new BotService(state.db, ownerId).deliverPendingWebhook(botId);
+      expect(delivered).toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.stubGlobal("fetch", originalFetch);
+    }
+  });
 });
