@@ -747,9 +747,11 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
               text: messageText,
               ...(typeof messageRecord.id === "string" ? { message_id: messageRecord.id } : {}),
               from_user_id: session.userId,
-              created_at: typeof messageRecord.createdAt === "string"
-                ? messageRecord.createdAt
-                : new Date().toISOString(),
+              created_at: messageRecord.createdAt instanceof Date
+                ? messageRecord.createdAt.toISOString()
+                : typeof messageRecord.createdAt === "string"
+                  ? messageRecord.createdAt
+                  : new Date().toISOString(),
             }, "message");
             if (ctx && update.webhook) {
               webhookTasks.push(botService.deliverWebhook(bot.id).catch((error) => {
