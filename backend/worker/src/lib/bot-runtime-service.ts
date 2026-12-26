@@ -9,6 +9,7 @@ type RuntimeBot = {
   username: string;
   displayName: string;
   about: string;
+  commands: unknown;
   isActive: boolean;
   apiTokenHash: string | null;
   apiTokenPrefix: string | null;
@@ -40,7 +41,7 @@ export class BotRuntimeService {
     const bot = await db.bot.findFirst({
       where: { apiTokenPrefix: prefix, isActive: true, apiTokenRevokedAt: null },
       select: {
-        id: true, runtimeUserId: true, username: true, displayName: true, about: true, isActive: true,
+        id: true, runtimeUserId: true, username: true, displayName: true, about: true, commands: true, isActive: true,
         apiTokenHash: true, apiTokenPrefix: true, apiTokenRevokedAt: true, webhookUrl: true,
         webhookLastStatus: true, webhookLastError: true, webhookLastDeliveryAt: true, nextUpdateId: true,
       },
