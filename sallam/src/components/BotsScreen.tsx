@@ -54,6 +54,9 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
   const [editName, setEditName] = useState('')
   const [editUsername, setEditUsername] = useState('')
   const [editAbout, setEditAbout] = useState('')
+  const [welcomeMessage, setWelcomeMessage] = useState('')
+  const [botInstructions, setBotInstructions] = useState('')
+  const [autoReplyEnabled, setAutoReplyEnabled] = useState(false)
   const [webhookUrl, setWebhookUrl] = useState('')
   const [webhookSecret, setWebhookSecret] = useState('')
   const selectedBotReady = selectedBot?.provision_status === 'ready'
@@ -68,6 +71,9 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
     setEditName(selectedBot?.display_name ?? '')
     setEditUsername(selectedBot?.username ?? '')
     setEditAbout(selectedBot?.about ?? '')
+    setWelcomeMessage(selectedBot?.welcome_message ?? '')
+    setBotInstructions(selectedBot?.instructions ?? '')
+    setAutoReplyEnabled(selectedBot?.auto_reply_enabled ?? false)
     setWebhookUrl(selectedBot?.webhook_url ?? '')
     setWebhookSecret('')
   }, [selectedBot])
@@ -145,6 +151,9 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
         display_name: editName,
         username: editUsername,
         about: editAbout,
+        welcome_message: welcomeMessage,
+        instructions: botInstructions,
+        auto_reply_enabled: autoReplyEnabled,
       })
       setBots((prev) => prev.map((bot) => (bot.id === updated.id ? updated : bot)))
     } catch (err) {
@@ -319,6 +328,23 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
               <label className="grid gap-1 text-xs font-medium text-gray-700 dark:text-gray-300">{t('bots.fieldName')}<input value={editName} onChange={(e) => setEditName(e.target.value)} className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm font-normal w-full" /></label>
               <label className="grid gap-1 text-xs font-medium text-gray-700 dark:text-gray-300">{t('bots.fieldUsername')}<input value={editUsername} onChange={(e) => setEditUsername(e.target.value.toLowerCase())} autoCapitalize="none" autoCorrect="off" className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm font-normal w-full" /></label>
               <label className="grid gap-1 text-xs font-medium text-gray-700 dark:text-gray-300">{t('bots.fieldAbout')}<textarea value={editAbout} onChange={(e) => setEditAbout(e.target.value)} rows={2} className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm font-normal w-full resize-none" /></label>
+              <label className="grid gap-1 text-xs font-medium text-gray-700 dark:text-gray-300">
+                Приветственное сообщение
+                <textarea value={welcomeMessage} onChange={(e) => setWelcomeMessage(e.target.value)} maxLength={1000} rows={3} placeholder="Например: Здравствуйте! Чем могу помочь?" className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm font-normal w-full resize-y" />
+                <span className="font-normal text-gray-500">{welcomeMessage.length}/1000</span>
+              </label>
+              <label className="grid gap-1 text-xs font-medium text-gray-700 dark:text-gray-300">
+                Инструкции для бота
+                <textarea value={botInstructions} onChange={(e) => setBotInstructions(e.target.value)} maxLength={4000} rows={5} placeholder="Опиши роль бота, стиль общения и правила ответов." className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm font-normal w-full resize-y" />
+                <span className="font-normal text-gray-500">{botInstructions.length}/4000</span>
+              </label>
+              <label className="flex items-start gap-3 rounded-xl border border-white/40 dark:border-white/10 p-3 text-sm">
+                <input type="checkbox" checked={autoReplyEnabled} onChange={(e) => setAutoReplyEnabled(e.target.checked)} className="mt-0.5 h-4 w-4 accent-brand" />
+                <span className="grid gap-1">
+                  <span className="font-medium text-gray-800 dark:text-gray-100">Автоматические ответы</span>
+                  <span className="text-xs font-normal text-gray-500">Пока исполнитель автоматических ответов не подключён. Переключатель сохраняет настройку, но сам по себе не запускает ответы.</span>
+                </span>
+              </label>
             </div>
             <div className="flex flex-wrap gap-2">
               <button onClick={() => void handleSave()} className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-brand text-white text-sm"><Save size={14} />{t('common.save')}</button>
