@@ -408,3 +408,21 @@ export class BotRuntimeService {
     });
   }
 }
+
+/**
+ * Bot update creation is a secondary side effect of an already-persisted user
+ * message. It must never turn that successful message request into an HTTP error.
+ */
+export async function isolateBotUpdateFailure(
+  task: () => Promise<void>,
+  context: { conversationId: string; messageId?: string },
+): Promise<void> {
+  try {
+    await task();
+  } catch (error) {
+    console.error("[SALLAM_BOT] incoming update creation failed", {
+      ...context,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
