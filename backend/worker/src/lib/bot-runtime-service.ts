@@ -21,6 +21,18 @@ type RuntimeBot = {
   nextUpdateId: number;
 };
 
+/**
+ * Bot message retries must reuse a stable client request ID. Keep this
+ * validation aligned with ChatService.sendMessage's idempotency contract.
+ */
+export function requireBotClientMessageId(value: unknown): string {
+  const clientMessageId = typeof value === "string" ? value.trim() : "";
+  if (!/^[a-zA-Z0-9._:-]{8,128}$/.test(clientMessageId)) {
+    throw new ApiError(422, "VALIDATION_FAILED", "A valid client_message_id (8–128 characters) is required.");
+  }
+  return clientMessageId;
+}
+
 function safeEqual(left: string, right: string): boolean {
   let difference = left.length ^ right.length;
   const length = Math.max(left.length, right.length);
