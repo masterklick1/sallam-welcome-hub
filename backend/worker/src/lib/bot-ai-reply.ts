@@ -22,7 +22,8 @@ export async function generateBotReply(
   incomingText: string,
 ): Promise<string | null> {
   const message = incomingText.trim();
-  if (!ai || !message || message.length > 4000) return null;
+  if (!ai) { console.error("[SALLAM_BOT_AI] unavailable: Workers AI binding missing"); return null; }
+  if (!message || message.length > 4000) { console.warn("[SALLAM_BOT_AI] skipped: invalid input length"); return null; }
 
   const instructions = config.instructions.trim().slice(0, 4000);
   const welcome = (config.welcomeMessage ?? "").trim().slice(0, 1000);
@@ -55,9 +56,16 @@ export async function generateBotReply(
     const output = typeof result === "object" && result !== null
       ? (result as { response?: unknown }).response
       : null;
-    if (typeof output !== "string") return null;
+    if (typeof output !== "string") {
+      console.error("[SALLAM_BOT_AI] invalid model response shape");
+      return null;
+    }
     const reply = output.trim().slice(0, MAX_REPLY_LENGTH);
+    if (!reply) console.warn("[SALLAM_BOT_AI] model returned an empty response");
     return reply || null;
+  } catch (error) {
+    console.error("[SALLAM_BOT_AI] generation failed", error instanceof Error ? error.message : String(error));
+    throw error;
   } finally {
     clearTimeout(timeout);
   }
