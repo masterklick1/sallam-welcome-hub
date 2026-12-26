@@ -781,6 +781,7 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
   }
   const path = new URL(request.url).pathname;
   const isRead = request.method === "GET" && path === "/api/v1/bots";
+  const isDiscover = request.method === "GET" && path === "/api/v1/bots/discover";
   const body = request.method === "POST" || request.method === "PATCH" ? await readJsonBody(request) : null;
   const prisma = createDatabase(env);
   let deferred = false;
@@ -790,7 +791,8 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
     const service = new BotService(prisma, session.userId);
     let data: unknown;
     let status = 200;
-    if (isRead) data = await service.list();
+    if (isDiscover) data = await service.discover(new URL(request.url).searchParams.get("q") ?? "");
+    else if (isRead) data = await service.list();
     else if (path === "/api/v1/bots" && request.method === "POST") { data = await service.create(body); status = 201; }
     else {
       const match = path.match(/^\/api\/v1\/bots\/([0-9a-f-]{36})(?:\/(tokens\/(?:regenerate|revoke)|webhook|chat|updates\/(?:test|incoming)))?$/i);
