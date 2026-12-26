@@ -17,6 +17,13 @@ const cleanString = (value: unknown, max: number) =>
 /** Messages whose lifetime ended are never returned, even before they are erased. */
 const notExpired = (now: Date) => ({ OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] });
 
+export const CHAT_MESSAGE_TRANSACTION_OPTIONS = {
+  // Message writes can wait behind short-lived Prisma/Postgres contention.
+  maxWait: 10_000,
+  // Production telemetry observed the default 5s expiring at ~9s.
+  timeout: 15_000,
+} as const;
+
 export class ChatService {
   constructor(private readonly db: Db, private readonly userId: string, private readonly sessionId = '') {}
 
@@ -995,7 +1002,7 @@ export class ChatService {
           replyTo: fullMessage.replyTo?.conversationId === conversationId ? fullMessage.replyTo : null,
           attachments: (createdAttachments.length ? createdAttachments : (fullMessage.attachments ?? [])).map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
         };
-      });
+      }, CHAT_MESSAGE_TRANSACTION_OPTIONS);
       timing.transactionMs = Math.round((performance.now() - transactionStartedAt) * 10) / 10;
       recordTiming();
       return { ...created, duplicate: false };
