@@ -16,3 +16,17 @@ describe("AuthService bot-principal isolation", () => {
     }));
   });
 });
+describe("AuthService refresh transaction contention", () => {
+  it("allows a refresh transaction to wait for a temporarily busy database connection", async () => {
+    const transaction = vi.fn().mockResolvedValue(null);
+    const service = new AuthService({ $transaction: transaction } as never, "x".repeat(48));
+
+    await expect(service.refresh({ refreshToken: "r".repeat(48) }))
+      .rejects.toThrow("Refresh token is invalid or expired.");
+
+    expect(transaction).toHaveBeenCalledWith(expect.any(Function), {
+      maxWait: 10_000,
+      timeout: 15_000,
+    });
+  });
+});
