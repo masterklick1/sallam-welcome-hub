@@ -256,6 +256,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Chat service is not configured.");
   }
   const prisma = createDatabase(env);
+  let deferredDisconnect = false;
   try {
     const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
     const session = await auth.authenticate(request.headers.get("authorization"));
@@ -692,12 +693,55 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     if (createdMessage) {
       ctx?.waitUntil(publishCreatedMessage(env, session.userId, createdMessage.conversationId, createdMessage.message)
         .catch((error) => console.warn("[SALLAM_RT] message relay failed", String(error))));
+
+      // Deliver a bot update only when this is an actual active DIRECT chat
+      // containing the sender and a provisioned bot identity. Group chats and
+      // ordinary human conversations remain on their existing path.
+      const messageRecord = createdMessage.message as Record<string, unknown>;
+      const messageText = typeof messageRecord.text === "string" ? messageRecord.text : "";
+      if (messageText.trim() && messageText.length <= 4000) {
+        const direct = await prisma.conversation.findFirst({
+          where: {
+            id: createdMessage.conversationId,
+            type: "DIRECT",
+            members: { some: { userId: session.userId, leftAt: null } },
+          },
+          select: { members: { where: { leftAt: null }, select: { userId: true } } },
+        });
+        const memberIds = direct?.members.map((member) => member.userId) ?? [];
+        if (memberIds.length === 2) {
+          const bot = await prisma.bot.findFirst({
+            where: { runtimeUserId: { in: memberIds }, isActive: true },
+            select: { id: true, ownerUserId: true, runtimeUserId: true, webhookUrl: true, webhookSecretHash: true },
+          });
+          if (bot && bot.runtimeUserId !== session.userId && bot.ownerUserId === session.userId) {
+            const botService = new BotService(prisma, bot.ownerUserId);
+            const update = await botService.createUpdate(bot.id, {
+              chat_id: createdMessage.conversationId,
+              text: messageText,
+            }, "message");
+            if (ctx && update.webhook) {
+              deferredDisconnect = true;
+              ctx.waitUntil(botService.deliverWebhook(bot.id, update.webhook.url, update.webhook.secretHash, {
+                update_id: update.update_id,
+                type: update.type,
+                chat_id: createdMessage.conversationId,
+                message_id: typeof messageRecord.id === "string" ? messageRecord.id : undefined,
+                from_user_id: session.userId,
+                text: messageText,
+                created_at: update.created_at,
+              }).catch((error) => console.warn("[SALLAM_BOT] incoming message webhook failed", String(error)))
+                .finally(() => prisma.$disconnect()));
+            }
+          }
+        }
+      }
     }
     if (realtimePayload && realtimeRecipients.length) {
       ctx?.waitUntil(publishRealtime(env, realtimeRecipients, realtimePayload));
     }
     return json({ success: true, data, error: null });
-  } finally { await prisma.$disconnect(); }
+  } finally { if (!deferredDisconnect) await prisma.$disconnect(); }
 }
 
 async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
