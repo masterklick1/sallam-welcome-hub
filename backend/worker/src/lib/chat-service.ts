@@ -437,7 +437,7 @@ export class ChatService {
       select: { encryptionMode: true },
     });
     if (conversation?.encryptionMode === "E2EE") {
-      throw new ApiError(409, "E2EE_BOT_UNSUPPORTED", "Bots cannot be added to end-to-end encrypted groups.");
+      throw new ApiError(409, "CONFLICT", "Bots cannot be added to end-to-end encrypted groups.");
     }
     const botId = cleanString(botIdValue, 64);
     if (!/^[0-9a-f-]{36}$/i.test(botId)) throw new ApiError(422, "VALIDATION_FAILED", "Select a valid bot.");
