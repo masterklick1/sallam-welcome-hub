@@ -39,7 +39,7 @@ export class BotRuntimeService {
     const token = match[1]!;
     const prefix = token.slice(0, 16);
     const candidates = await db.bot.findMany({
-      where: { apiTokenPrefix: prefix, isActive: true, apiTokenRevokedAt: null },
+      where: { apiTokenPrefix: prefix, isActive: true, apiTokenRevokedAt: null, apiTokenHash: { not: null } },
       select: {
         id: true, runtimeUserId: true, username: true, displayName: true, about: true, commands: true, isActive: true,
         apiTokenHash: true, apiTokenPrefix: true, apiTokenRevokedAt: true, webhookUrl: true,
