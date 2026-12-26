@@ -518,6 +518,12 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       data = { conversationId: result.conversationId, joined: result.joined };
       realtimePayload = { event: "conversation_updated", conversationId: result.conversationId };
       realtimeRecipients = result.memberIds;
+    } else if (/^\\/api\\/v1\\/groups\\/[0-9a-f-]{36}\\/bots$/i.test(path) && request.method === "POST") {
+      const input = await readJsonBody(request);
+      const result = await service.addGroupBot(path.split("/")[4]!, typeof input === "object" && input !== null && !Array.isArray(input) ? (input as Record<string, unknown>).botId : null);
+      data = { conversationId: result.conversationId, addedBotId: result.addedBotId };
+      realtimePayload = { event: "conversation_updated", conversationId: result.conversationId };
+      realtimeRecipients = result.memberIds;
     } else if (path === "/api/v1/groups" && request.method === "POST") {
       const result = await service.createGroup(await readJsonBody(request));
       data = { conversationId: result.conversationId, inviteCode: result.inviteCode };
