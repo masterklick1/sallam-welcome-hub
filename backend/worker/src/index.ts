@@ -23,6 +23,7 @@ import { isHumanCallPair } from "./lib/call-identity";
 import { BotService } from "./lib/bot-service";
 import { createBotMessageDispatcher } from "./lib/bot-message-dispatch";
 import { generateBotReply } from "./lib/bot-ai-reply";
+import { createBotAutoReplyHandler } from "./lib/bot-auto-reply-handler";
 import { BotRuntimeService, isolateBotUpdateFailure, requireBotClientMessageId } from "./lib/bot-runtime-service";
 import { isBotRuntimeEnabled } from "./lib/bot-feature";
 
@@ -738,23 +739,16 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
                 botDb,
                 isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED),
                 undefined,
-                async (bot, incoming) => {
-                  const reply = await generateBotReply(env.AI, {
+                createBotAutoReplyHandler({
+                  generate: (bot, text) => generateBotReply(env.AI, {
                     instructions: bot.instructions,
                     welcomeMessage: bot.welcomeMessage,
-                  }, incoming.text);
-                  if (!reply) return;
-                  const clientMessageId = `bot-reply:${bot.id}:${incoming.messageId}`;
-                  const sent = await new ChatService(botDb, bot.runtimeUserId).sendMessage({
-                    conversationId: incoming.conversationId,
-                    clientMessageId,
-                    kind: "TEXT",
-                    text: reply,
-                  });
-                  if ((sent as { duplicate?: boolean }).duplicate !== true) {
-                    await publishCreatedMessage(env, bot.runtimeUserId, incoming.conversationId, sent);
-                  }
-                },
+                  }, text),
+                  send: async (bot, message) => new ChatService(botDb, bot.runtimeUserId).sendMessage(message),
+                  publish: async (bot, conversationId, message) => {
+                    await publishCreatedMessage(env, bot.runtimeUserId, conversationId, message);
+                  },
+                }),
               )(dispatchInput),
               { conversationId: dispatchInput.conversationId, ...(dispatchInput.messageId ? { messageId: dispatchInput.messageId } : {}) },
             );
