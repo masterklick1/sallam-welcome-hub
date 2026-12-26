@@ -47,7 +47,12 @@ describe("SALLAM bot runtime polling", () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const deleteMany = vi.fn().mockResolvedValue({ count: 2 });
     const findMany = vi.fn().mockResolvedValue([
-      { updateId: 8, type: "message", payload: { chat_id: "chat-1", text: "hello" }, createdAt: new Date("2026-01-01T00:00:00Z") },
+      {
+        updateId: 8,
+        type: "message",
+        payload: { chat_id: "chat-1", text: "hello", created_at: "2026-01-01T00:00:00.000Z" },
+        createdAt: new Date("2026-01-01T00:00:05.000Z"),
+      },
     ]);
     const db = {
       bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
@@ -60,7 +65,13 @@ describe("SALLAM bot runtime polling", () => {
       where: { botId: bot.id, updateId: { gte: 8 } },
       orderBy: { updateId: "asc" }, take: 10,
     }));
-    expect(updates).toMatchObject([{ update_id: 8, type: "message", chat_id: "chat-1", text: "hello" }]);
+    expect(updates).toMatchObject([{
+      update_id: 8,
+      type: "message",
+      chat_id: "chat-1",
+      text: "hello",
+      created_at: "2026-01-01T00:00:00.000Z",
+    }]);
   });
 
   it("does not allow polling while a webhook is configured", async () => {
