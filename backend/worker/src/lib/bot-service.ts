@@ -258,9 +258,7 @@ export class BotService {
       type: saved.type,
       payload: saved.payload,
       created_at: saved.createdAt.toISOString(),
-      webhook: bot.webhookUrl && bot.webhookSecretHash
-        ? { url: bot.webhookUrl, secretHash: bot.webhookSecretHash }
-        : null,
+      webhook: Boolean(bot.webhookUrl && bot.webhookSecretHash),
     };
   }
 
