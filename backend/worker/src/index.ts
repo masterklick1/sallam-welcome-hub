@@ -769,9 +769,9 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       }
       }, {
         conversationId: createdMessage.conversationId,
-        messageId: typeof (createdMessage.message as Record<string, unknown>).id === "string"
-          ? (createdMessage.message as Record<string, unknown>).id as string
-          : undefined,
+        ...(typeof (createdMessage.message as Record<string, unknown>).id === "string"
+          ? { messageId: (createdMessage.message as Record<string, unknown>).id as string }
+          : {}),
       });
     }
     if (realtimePayload && realtimeRecipients.length) {
