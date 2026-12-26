@@ -7,7 +7,7 @@
   "workers_dev": true,
   "observability": { "enabled": true },
   // Every 15 minutes: erase disappearing messages whose lifetime ended.
-  "triggers": { "crons": ["*/15 * * * *"] },
+  "triggers": { "crons": ["* * * * *", "*/15 * * * *"] },
   "durable_objects": {
     "bindings": [
       { "name": "SALLAM_REALTIME", "class_name": "SallamUserGateway" }

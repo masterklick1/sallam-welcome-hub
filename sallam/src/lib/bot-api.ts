@@ -70,3 +70,7 @@ export function createTestUpdate(_ownerUserId: string, botId: string, input: { c
 export function createIncomingUpdate(_ownerUserId: string, botId: string, input: { chat_id: string; text: string }): Promise<BotUpdate> {
   return call(`/api/v1/bots/${encodeURIComponent(botId)}/updates/incoming`, 'POST', input)
 }
+
+export function openBotChat(_ownerUserId: string, botId: string): Promise<{ conversationId: string; created: boolean }> {
+  return call(`/api/v1/bots/${encodeURIComponent(botId)}/chat`, 'POST', {})
+}

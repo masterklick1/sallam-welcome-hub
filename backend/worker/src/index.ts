@@ -19,7 +19,9 @@ import { AccountSecurityService } from "./lib/account-security-service";
 import { newDeviceNotice } from "./lib/security-notice";
 import { isTranslationLanguage, translateText, type TranslationAI } from "./lib/translation";
 import { buildSallamIceServers } from "./lib/ice-servers";
+import { isHumanCallPair } from "./lib/call-identity";
 import { BotService } from "./lib/bot-service";
+import { BotRuntimeService } from "./lib/bot-runtime-service";
 import { isBotRuntimeEnabled } from "./lib/bot-feature";
 
 export interface Env {
@@ -257,6 +259,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Chat service is not configured.");
   }
   const prisma = createDatabase(env);
+  let deferredDisconnect = false;
   try {
     const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
     const session = await auth.authenticate(request.headers.get("authorization"));
@@ -289,12 +292,16 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
           members: { some: { userId: session.userId, leftAt: null } },
         },
         select: {
-          members: { where: { leftAt: null }, select: { userId: true } },
+          members: {
+            where: { leftAt: null },
+            select: { userId: true, user: { select: { isBot: true } } },
+          },
         },
       });
-      const participants = conversation?.members.map((member) => member.userId) ?? [];
-      const peerId = participants.find((userId) => userId !== session.userId);
-      if (!conversation || participants.length !== 2 || !peerId) {
+      const participants = conversation?.members ?? [];
+      const peer = participants.find((member) => member.userId !== session.userId);
+      const peerId = peer?.userId;
+      if (!conversation || !peerId || !isHumanCallPair(participants, session.userId, peerId)) {
         throw new ApiError(403, "FORBIDDEN", "Calls are available only in an active one-to-one conversation.");
       }
       if (!env.SALLAM_REALTIME) {
@@ -342,9 +349,11 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       if (!conversation) throw new ApiError(404, "NOT_FOUND", "Direct conversation was not found.");
       const members = await prisma.conversationMember.findMany({
         where: { conversationId, leftAt: null, userId: { in: [callerId, calleeId] } },
-        select: { userId: true },
+        select: { userId: true, user: { select: { isBot: true } } },
       });
-      if (members.length !== 2) throw new ApiError(403, "FORBIDDEN", "Both call participants must belong to this conversation.");
+      if (!isHumanCallPair(members, callerId, calleeId)) {
+        throw new ApiError(403, "FORBIDDEN", "Both call participants must be human members of this conversation.");
+      }
       const existing = await prisma.call.findUnique({ where: { id: callId } });
       if (existing && (existing.conversationId !== conversationId || existing.callerId !== callerId || existing.calleeId !== calleeId)) {
         throw new ApiError(409, "CONFLICT", "This call ID is already associated with another call.");
@@ -516,6 +525,13 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}\/join$/i.test(path) && request.method === "POST") {
       const result = await service.joinPublicGroup(path.split("/")[4]!);
       data = { conversationId: result.conversationId, joined: result.joined };
+      realtimePayload = { event: "conversation_updated", conversationId: result.conversationId };
+      realtimeRecipients = result.memberIds;
+    } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}\/bots$/i.test(path) && request.method === "POST") {
+      if (!isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) throw new ApiError(404, "NOT_FOUND", "Route not found.");
+      const input = await readJsonBody(request);
+      const result = await service.addGroupBot(path.split("/")[4]!, typeof input === "object" && input !== null && !Array.isArray(input) ? (input as Record<string, unknown>).botId : null);
+      data = { conversationId: result.conversationId, addedBotId: result.addedBotId };
       realtimePayload = { event: "conversation_updated", conversationId: result.conversationId };
       realtimeRecipients = result.memberIds;
     } else if (path === "/api/v1/groups" && request.method === "POST") {
@@ -693,12 +709,69 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     if (createdMessage) {
       ctx?.waitUntil(publishCreatedMessage(env, session.userId, createdMessage.conversationId, createdMessage.message)
         .catch((error) => console.warn("[SALLAM_RT] message relay failed", String(error))));
+
+      if (isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) {
+      // Deliver updates to every active bot in this DIRECT or GROUP conversation.
+      // Ordinary human conversations keep their existing path.
+      const messageRecord = createdMessage.message as Record<string, unknown>;
+      const messageText = typeof messageRecord.text === "string" ? messageRecord.text : "";
+      const sender = await prisma.user.findFirst({
+        where: { id: session.userId, isActive: true, isBot: false },
+        select: { id: true },
+      });
+      // Do not relay bot-authored messages to other bots by default: this prevents
+      // bot-to-bot reply loops in group conversations.
+      if (sender && messageText.trim() && messageText.length <= 4000) {
+        const conversation = await prisma.conversation.findFirst({
+          where: {
+            id: createdMessage.conversationId,
+            type: { in: ["DIRECT", "GROUP"] },
+            members: { some: { userId: session.userId, leftAt: null } },
+          },
+          select: {
+            members: { where: { leftAt: null }, select: { userId: true } },
+          },
+        });
+        const memberIds = conversation?.members.map((member) => member.userId) ?? [];
+        if (conversation && memberIds.length >= 2) {
+          const bots = await prisma.bot.findMany({
+            where: { runtimeUserId: { in: memberIds }, isActive: true },
+            select: { id: true, ownerUserId: true, runtimeUserId: true },
+          });
+          const webhookTasks: Promise<void>[] = [];
+          for (const bot of bots) {
+            if (!bot.runtimeUserId || bot.runtimeUserId === session.userId) continue;
+            const botService = new BotService(prisma, bot.ownerUserId);
+            const update = await botService.createUpdate(bot.id, {
+              chat_id: createdMessage.conversationId,
+              text: messageText,
+              ...(typeof messageRecord.id === "string" ? { message_id: messageRecord.id } : {}),
+              from_user_id: session.userId,
+              created_at: messageRecord.createdAt instanceof Date
+                ? messageRecord.createdAt.toISOString()
+                : typeof messageRecord.createdAt === "string"
+                  ? messageRecord.createdAt
+                  : new Date().toISOString(),
+            }, "message");
+            if (ctx && update.webhook) {
+              webhookTasks.push(botService.deliverWebhook(bot.id).catch((error) => {
+                console.warn("[SALLAM_BOT] incoming message webhook failed", String(error));
+              }));
+            }
+          }
+          if (ctx && webhookTasks.length) {
+            deferredDisconnect = true;
+            ctx.waitUntil(Promise.all(webhookTasks).finally(() => prisma.$disconnect()));
+          }
+        }
+      }
+      }
     }
     if (realtimePayload && realtimeRecipients.length) {
       ctx?.waitUntil(publishRealtime(env, realtimeRecipients, realtimePayload));
     }
     return json({ success: true, data, error: null });
-  } finally { await prisma.$disconnect(); }
+  } finally { if (!deferredDisconnect) await prisma.$disconnect(); }
 }
 
 async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
@@ -720,7 +793,7 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
     if (isRead) data = await service.list();
     else if (path === "/api/v1/bots" && request.method === "POST") { data = await service.create(body); status = 201; }
     else {
-      const match = path.match(/^\/api\/v1\/bots\/([0-9a-f-]{36})(?:\/(tokens\/(?:regenerate|revoke)|webhook|updates\/(?:test|incoming)))?$/i);
+      const match = path.match(/^\/api\/v1\/bots\/([0-9a-f-]{36})(?:\/(tokens\/(?:regenerate|revoke)|webhook|chat|updates\/(?:test|incoming)))?$/i);
       if (!match) throw new ApiError(404, "NOT_FOUND", "Route not found.");
       const botId = match[1]!;
       const action = match[2] || "";
@@ -730,13 +803,14 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
       else if (action === "tokens/revoke" && request.method === "POST") data = await service.revokeToken(botId);
       else if (action === "webhook" && request.method === "POST") data = await service.setWebhook(botId, body);
       else if (action === "webhook" && request.method === "DELETE") data = await service.deleteWebhook(botId);
+      else if (action === "chat" && request.method === "POST") data = await service.openChat(botId, session.userId);
       else if ((action === "updates/test" || action === "updates/incoming") && request.method === "POST") {
         const result = await service.createUpdate(botId, body, action === "updates/test" ? "test" : "message");
         const { webhook, ...publicUpdate } = result;
         data = publicUpdate;
         if (ctx && webhook) {
           deferred = true;
-          ctx.waitUntil(service.deliverWebhook(botId, webhook.url, webhook.secretHash, publicUpdate)
+          ctx.waitUntil(service.deliverWebhook(botId)
             .catch((error) => console.error("[SALLAM_BOT] webhook task failed", String(error)))
             .finally(() => prisma.$disconnect()));
         }
@@ -744,6 +818,247 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
     }
     return json({ success: true, data, error: null }, status);
   } finally { if (!deferred) await prisma.$disconnect(); }
+}
+
+
+async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+  if (!isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) throw new ApiError(404, "NOT_FOUND", "Route not found.");
+  if (!env.DATABASE_URL) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Bot runtime is not configured.");
+  const url = new URL(request.url);
+  const getMethods = ["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo", "/api/v1/bot-api/getChat", "/api/v1/bot-api/getChatMember", "/api/v1/bot-api/getChatAdministrators", "/api/v1/bot-api/getChatMemberCount", "/api/v1/bot-api/getChatHistory", "/api/v1/bot-api/getMyCommands"];
+  const postMethods = ["/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage", "/api/v1/bot-api/addChatMember", "/api/v1/bot-api/kickChatMember", "/api/v1/bot-api/promoteChatMember", "/api/v1/bot-api/demoteChatMember", "/api/v1/bot-api/setChatTitle", "/api/v1/bot-api/setChatDescription", "/api/v1/bot-api/editMessageText", "/api/v1/bot-api/deleteMessage", "/api/v1/bot-api/setMyCommands", "/api/v1/bot-api/deleteMyCommands"];
+  if ((getMethods.includes(url.pathname) && request.method !== "GET") ||
+      (postMethods.includes(url.pathname) && request.method !== "POST")) {
+    throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
+  }
+  const prisma = createDatabase(env);
+  try {
+    const runtime = await BotRuntimeService.authenticate(prisma, request.headers.get("authorization"));
+    if (url.pathname === "/api/v1/bot-api/setChatTitle" || url.pathname === "/api/v1/bot-api/setChatDescription") {
+      const input = await readJsonBody(request);
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Chat details are invalid.");
+      }
+      if (!runtime.botRuntimeUserId) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+      const botInput = input as Record<string, unknown>;
+      const chatId = typeof botInput.chat_id === "string" ? botInput.chat_id : "";
+      if (!/^[0-9a-f-]{36}$/i.test(chatId)) throw new ApiError(422, "VALIDATION_FAILED", "A valid chat_id is required.");
+      const isTitle = url.pathname.endsWith("/setChatTitle");
+      const value = isTitle
+        ? { title: botInput.title }
+        : { description: botInput.description === undefined ? null : botInput.description };
+      const chatService = new ChatService(prisma, runtime.botRuntimeUserId);
+      const result = await chatService.updateGroup(chatId, value);
+      if (ctx) ctx.waitUntil(publishRealtime(env, result.memberIds, {
+        event: "conversation_updated",
+        conversationId: result.id,
+      }));
+      return json({ success: true, data: { ok: true, chat: {
+        id: result.id,
+        title: result.title,
+        description: result.description,
+        visibility: result.visibility,
+      } }, error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/promoteChatMember" || url.pathname === "/api/v1/bot-api/demoteChatMember") {
+      const input = await readJsonBody(request);
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Chat member details are invalid.");
+      }
+      if (!runtime.botRuntimeUserId) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+      const botInput = input as Record<string, unknown>;
+      const chatId = typeof botInput.chat_id === "string" ? botInput.chat_id : "";
+      const userId = typeof botInput.user_id === "string" ? botInput.user_id : "";
+      if (!/^[0-9a-f-]{36}$/i.test(chatId) || !/^[0-9a-f-]{36}$/i.test(userId)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Valid chat_id and user_id are required.");
+      }
+      const chatService = new ChatService(prisma, runtime.botRuntimeUserId);
+      const role = url.pathname.endsWith("/promoteChatMember") ? "ADMIN" : "MEMBER";
+      const result = await chatService.changeGroupMemberRole(chatId, userId, role);
+      if (ctx) ctx.waitUntil(publishRealtime(env, result.memberIds, {
+        event: "conversation_updated",
+        conversationId: result.conversationId,
+      }));
+      return json({ success: true, data: { ok: true, role: result.role }, error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/addChatMember" || url.pathname === "/api/v1/bot-api/kickChatMember") {
+      const input = await readJsonBody(request);
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Chat member details are invalid.");
+      }
+      if (!runtime.botRuntimeUserId) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+      const botInput = input as Record<string, unknown>;
+      const chatId = typeof botInput.chat_id === "string" ? botInput.chat_id : "";
+      const userId = typeof botInput.user_id === "string" ? botInput.user_id : "";
+      if (!/^[0-9a-f-]{36}$/i.test(chatId) || !/^[0-9a-f-]{36}$/i.test(userId)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Valid chat_id and user_id are required.");
+      }
+      const chatService = new ChatService(prisma, runtime.botRuntimeUserId);
+      const isAdd = url.pathname.endsWith("/addChatMember");
+      if (isAdd) {
+        const result = await chatService.addGroupMember(chatId, userId);
+        if (ctx) ctx.waitUntil(publishRealtime(env, result.memberIds, {
+          event: "conversation_updated",
+          conversationId: result.conversationId,
+        }));
+      } else {
+        const result = await chatService.removeGroupMember(chatId, userId);
+        if (ctx) ctx.waitUntil(publishRealtime(env, result.memberIds, {
+          event: "conversation_updated",
+          conversationId: result.conversationId,
+          removedUserId: result.removedUserId,
+        }));
+      }
+      return json({ success: true, data: { ok: true }, error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/pinChatMessage" || url.pathname === "/api/v1/bot-api/unpinChatMessage") {
+      const input = await readJsonBody(request);
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Chat details are invalid.");
+      }
+      if (!runtime.botRuntimeUserId) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+      const botInput = input as Record<string, unknown>;
+      const chatId = typeof botInput.chat_id === "string" ? botInput.chat_id : "";
+      await runtime.assertCanManageChat(chatId);
+      if (!/^[0-9a-f-]{36}$/i.test(chatId)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "A valid chat_id is required.");
+      }
+      const chatService = new ChatService(prisma, runtime.botRuntimeUserId);
+      const isPin = url.pathname.endsWith("/pinChatMessage");
+      const result = isPin
+        ? await chatService.pinMessage(chatId, botInput.message_id)
+        : await chatService.unpinMessage(chatId);
+      const { memberIds, ...pinData } = result;
+      if (ctx) ctx.waitUntil(publishRealtime(env, memberIds, {
+        event: "conversation_updated",
+        ...pinData,
+      }));
+      return json({ success: true, data: pinData, error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/editMessageText" || url.pathname === "/api/v1/bot-api/deleteMessage") {
+      const input = await readJsonBody(request);
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Message details are invalid.");
+      }
+      if (!runtime.botRuntimeUserId) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+      const botInput = input as Record<string, unknown>;
+      const messageId = typeof botInput.message_id === "string" ? botInput.message_id : "";
+      const service = new MessageMutationService(prisma, runtime.botRuntimeUserId);
+      const isEdit = url.pathname.endsWith("/editMessageText");
+      const message = isEdit
+        ? await service.editMessage(messageId, { text: botInput.text })
+        : await service.deleteMessage(messageId);
+      if (!message) throw new ApiError(404, "NOT_FOUND", "Message not found.");
+      const memberIds = (await prisma.conversationMember.findMany({
+        where: { conversationId: message.conversationId, leftAt: null },
+        select: { userId: true },
+      })).map((member) => member.userId);
+      if (ctx) ctx.waitUntil(publishRealtime(env, memberIds, {
+        event: "message_updated",
+        conversationId: message.conversationId,
+        message,
+      }));
+      return json({ success: true, data: message, error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/sendMessage") {
+      const input = await readJsonBody(request);
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Message details are invalid.");
+      }
+      if (!runtime.botRuntimeUserId) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+      const sender = await prisma.user.findFirst({
+        where: { id: runtime.botRuntimeUserId, isBot: true, isActive: true },
+        select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true },
+      });
+      if (!sender) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+      const botInput = input as Record<string, unknown>;
+      const conversationId = typeof botInput.chat_id === "string" ? botInput.chat_id : "";
+      const text = typeof botInput.text === "string" ? botInput.text : "";
+      if (!conversationId || !text.trim() || text.length > 4000) {
+        throw new ApiError(422, "VALIDATION_FAILED", "chat_id and text (1–4000 characters) are required.");
+      }
+      const clientMessageId = typeof botInput.client_message_id === "string"
+        ? botInput.client_message_id
+        : crypto.randomUUID();
+      const service = new ChatService(prisma, sender.id);
+      const message = await service.sendMessage({
+        conversationId, clientMessageId, text, kind: "TEXT",
+        ...(typeof botInput.reply_to_message_id === "string" ? { replyToId: botInput.reply_to_message_id } : {}),
+      }, { sender });
+      const duplicate = (message as { duplicate?: boolean }).duplicate === true;
+      if (!duplicate) {
+        ctx?.waitUntil(publishCreatedMessage(
+          env, sender.id, conversationId, message,
+        ).catch((error) => console.warn("[SALLAM_RT] bot message relay failed", String(error))));
+      }
+      return json({ success: true, data: message, error: null }, duplicate ? 200 : 201);
+    }
+    if (url.pathname === "/api/v1/bot-api/getChatHistory") {
+      if (!runtime.botRuntimeUserId) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+      const chatId = url.searchParams.get("chat_id") ?? "";
+      if (!/^[0-9a-f-]{36}$/i.test(chatId)) throw new ApiError(422, "VALIDATION_FAILED", "A valid chat_id is required.");
+      const cursor = url.searchParams.get("cursor");
+      if (cursor !== null && cursor.length > 200) {
+        throw new ApiError(422, "VALIDATION_FAILED", "cursor is invalid.");
+      }
+      const service = new ChatService(prisma, runtime.botRuntimeUserId);
+      const history = await service.syncMessages(chatId, cursor ?? undefined);
+      return json({ success: true, data: {
+        messages: history.messages,
+        has_more: history.hasMore,
+        next_cursor: history.nextCursor,
+        reaction_updates: history.reactionUpdates,
+        receipt_updates: history.receiptUpdates,
+        limit: 100,
+      }, error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/getChatMemberCount") {
+      return json({ success: true, data: { count: await runtime.getChatMemberCount(url.searchParams.get("chat_id")) }, error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/getChatAdministrators") {
+      return json({ success: true, data: await runtime.getChatAdministrators(url.searchParams.get("chat_id")), error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/getChatMember") {
+      return json({ success: true, data: await runtime.getChatMember(
+        url.searchParams.get("chat_id"), url.searchParams.get("user_id"),
+      ), error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/getChat") {
+      return json({ success: true, data: await runtime.getChat(url.searchParams.get("chat_id")), error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/getMyCommands") {
+      return json({ success: true, data: runtime.getMyCommands(), error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/setMyCommands") {
+      const input = await readJsonBody(request);
+      const commands = typeof input === "object" && input !== null && !Array.isArray(input)
+        ? (input as Record<string, unknown>).commands
+        : input;
+      return json({ success: true, data: await runtime.setMyCommands(commands), error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/deleteMyCommands") {
+      return json({ success: true, data: await runtime.deleteMyCommands(), error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/getMe") {
+      return json({ success: true, data: runtime.getMe(), error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/getUpdates") {
+      return json({ success: true, data: await runtime.getUpdates(url.searchParams.get("offset"), url.searchParams.get("limit"), url.searchParams.get("allowed_updates")), error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/getWebhookInfo") {
+      return json({ success: true, data: await runtime.getWebhookInfo(), error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/setWebhook") {
+      return json({ success: true, data: await runtime.setWebhook(await readJsonBody(request)), error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/deleteWebhook") {
+      const body = await readJsonBody(request);
+      const drop = typeof body === "object" && body !== null && !Array.isArray(body) &&
+        (body as Record<string, unknown>).drop_pending_updates === true;
+      return json({ success: true, data: await runtime.deleteWebhook(drop), error: null });
+    }
+    throw new ApiError(404, "NOT_FOUND", "Bot API method not found.");
+  } finally { await prisma.$disconnect(); }
 }
 
 async function handleRegistration(request: Request, env: Env): Promise<Response> {
@@ -1017,6 +1332,53 @@ async function handlePasswordReset(request: Request, env: Env): Promise<Response
     throw new ApiError(404, "NOT_FOUND", "Route not found.");
   } finally { await prisma.$disconnect(); }
 }
+async function dispatchPendingBotWebhooks(env: Env): Promise<void> {
+  if (!isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED) || !env.DATABASE_URL) return;
+  const prisma = createDatabase(env);
+  try {
+    // Select only bots whose oldest update is due and whose lease has expired.
+    // This prevents a backoff-delayed bot at the top of the scan from starving
+    // other bots when the bounded batch limit is reached.
+    const bots = await prisma.$queryRaw<Array<{ id: string; ownerUserId: string }>>`
+      SELECT b."id", b."ownerUserId"
+      FROM "Bot" b
+      WHERE b."isActive" = TRUE
+        AND b."webhookUrl" IS NOT NULL
+        AND b."webhookSecretHash" IS NOT NULL
+        AND EXISTS (
+          SELECT 1
+          FROM "BotUpdate" u
+          WHERE u."botId" = b."id"
+            AND u."updateId" = (
+              SELECT MIN(first_update."updateId")
+              FROM "BotUpdate" first_update
+              WHERE first_update."botId" = b."id"
+            )
+            AND (u."nextAttemptAt" IS NULL OR u."nextAttemptAt" <= NOW())
+            AND (u."deliveryLeaseExpiresAt" IS NULL OR u."deliveryLeaseExpiresAt" <= NOW())
+        )
+      ORDER BY COALESCE(b."webhookLastDeliveryAt", b."createdAt") ASC, b."createdAt" ASC
+      LIMIT 100
+    `;
+    // Bounded concurrency across bots; each bot claims only one update per tick.
+    for (let index = 0; index < bots.length; index += 10) {
+      const batch = bots.slice(index, index + 10);
+      await Promise.all(batch.map(async (bot) => {
+        try {
+          await new BotService(prisma, bot.ownerUserId).deliverPendingWebhook(bot.id);
+        } catch (error) {
+          console.error("[SALLAM_BOT] scheduled webhook retry failed", {
+            botId: bot.id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }));
+    }
+  } finally {
+    await prisma.$disconnect().catch(() => undefined);
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -1106,7 +1468,16 @@ export default {
         return new Response(response.body, { status: response.status, headers: responseHeaders });
       }
 
-      if (url.pathname === "/api/v1/bots" || /^\/api\/v1\/bots\/[0-9a-f-]{36}(?:\/(?:tokens\/(?:regenerate|revoke)|webhook|updates\/(?:test|incoming)))?$/i.test(url.pathname)) {
+
+      if (url.pathname.startsWith("/api/v1/bot-api/")) {
+        const response = await handleBotRuntime(request, env, ctx);
+        const responseHeaders = new Headers(response.headers);
+        cors.forEach((value, key) => responseHeaders.set(key, value));
+        responseHeaders.set("x-request-id", id);
+        return new Response(response.body, { status: response.status, headers: responseHeaders });
+      }
+
+      if (url.pathname === "/api/v1/bots" || /^\/api\/v1\/bots\/[0-9a-f-]{36}(?:\/(?:tokens\/(?:regenerate|revoke)|webhook|chat|updates\/(?:test|incoming)))?$/i.test(url.pathname)) {
         const response = await handleBots(request, env, ctx);
         const responseHeaders = new Headers(response.headers);
         cors.forEach((value, key) => responseHeaders.set(key, value));
@@ -1218,9 +1589,14 @@ export default {
     }
   },
 
-  /** Timer: erases disappearing messages whose lifetime ended, with their files. */
-  async scheduled(_controller: ScheduledController, env: Env, _ctx?: ExecutionContext): Promise<void> {
+  /** Scheduled webhook retries run every minute; existing retention purge stays on its 15-minute cron. */
+  async scheduled(controller: ScheduledController, env: Env, _ctx?: ExecutionContext): Promise<void> {
     if (!env.DATABASE_URL) return;
+    if (controller.cron === "* * * * *") {
+      await dispatchPendingBotWebhooks(env);
+      return;
+    }
+    if (controller.cron !== "*/15 * * * *") return;
     const prisma = createDatabase(env);
     try {
       const result = await purgeExpiredMessages(prisma, env.SALLAM_MEDIA);

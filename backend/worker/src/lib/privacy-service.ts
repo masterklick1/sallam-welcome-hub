@@ -73,7 +73,7 @@ export class PrivacyService {
     if (!UUID.test(targetUserId) || targetUserId === this.userId) {
       throw new ApiError(422, "VALIDATION_FAILED", "Select a valid user.");
     }
-    const target = await this.db.user.findFirst({ where: { id: targetUserId }, select: { id: true } });
+    const target = await this.db.user.findFirst({ where: { id: targetUserId, isBot: false }, select: { id: true } });
     if (!target) throw new ApiError(404, "NOT_FOUND", "User not found.");
     await this.db.userBlock.upsert({
       where: { actorId_targetUserId: { actorId: this.userId, targetUserId } },

@@ -115,6 +115,8 @@ export class ChatService {
         ownerId: this.userId,
         target: {
           isActive: true,
+          // Bot principals are not discoverable through human user search.
+          isBot: false,
           NOT: {
             OR: [
               { blocksReceived: { some: { actorId: this.userId } } },
@@ -161,7 +163,7 @@ export class ChatService {
 
     return this.db.user.findMany({
       where: {
-        id: { not: this.userId }, isActive: true,
+        id: { not: this.userId }, isActive: true, isBot: false,
         OR: [
           { username: { contains: usernameQuery, mode: "insensitive" } },
           { displayName: { contains: rawQuery, mode: "insensitive" } },
@@ -186,7 +188,7 @@ export class ChatService {
     const alias = cleanString(value.alias, 80);
     if (!targetUserId || targetUserId === this.userId) throw new ApiError(422, "VALIDATION_FAILED", "Select a valid user.");
     const target = await this.db.user.findFirst({
-      where: { id: targetUserId, isActive: true },
+      where: { id: targetUserId, isActive: true, isBot: false },
       select: { id: true },
     });
     if (!target) throw new ApiError(404, "NOT_FOUND", "User not found.");
@@ -337,7 +339,7 @@ export class ChatService {
     const memberIds = [...new Set(rawIds as string[])];
     if (title.length < 1 || title.length > 100) throw new ApiError(422, "VALIDATION_FAILED", "Group name must contain 1–100 characters.");
     if (!memberIds.length) throw new ApiError(422, "VALIDATION_FAILED", "Select at least one invited member.");
-    const users = await this.db.user.findMany({ where: { id: { in: memberIds }, isActive: true }, select: { id: true } });
+    const users = await this.db.user.findMany({ where: { id: { in: memberIds }, isActive: true, isBot: false }, select: { id: true } });
     if (users.length !== memberIds.length) throw new ApiError(422, "VALIDATION_FAILED", "One or more selected users are unavailable.");
     const blocked = await this.db.userBlock.findFirst({ where: { OR: memberIds.flatMap((targetUserId) => [
       { actorId: this.userId, targetUserId }, { actorId: targetUserId, targetUserId: this.userId },
@@ -426,11 +428,52 @@ export class ChatService {
     return { ...group, memberIds };
   }
 
+  async addGroupBot(conversationId: string, botIdValue: unknown) {
+    await this.requireGroupAdmin(conversationId);
+    // Bot principals cannot access E2EE plaintext or device keys. Reject before
+    // creating membership so this never weakens the existing E2EE boundary.
+    const conversation = await this.db.conversation.findFirst({
+      where: { id: conversationId, type: "GROUP" },
+      select: { encryptionMode: true },
+    });
+    if (conversation?.encryptionMode === "E2EE") {
+      throw new ApiError(409, "CONFLICT", "Bots cannot be added to end-to-end encrypted groups.");
+    }
+    const botId = cleanString(botIdValue, 64);
+    if (!/^[0-9a-f-]{36}$/i.test(botId)) throw new ApiError(422, "VALIDATION_FAILED", "Select a valid bot.");
+    const bot = await this.db.bot.findFirst({
+      where: { id: botId, isActive: true, runtimeUserId: { not: null } },
+      select: { id: true, username: true, displayName: true, runtimeUserId: true },
+    });
+    if (!bot?.runtimeUserId) throw new ApiError(404, "NOT_FOUND", "Bot not found.");
+    const runtimeUser = await this.db.user.findFirst({
+      where: { id: bot.runtimeUserId, isActive: true, isBot: true },
+      select: { id: true, displayName: true },
+    });
+    if (!runtimeUser) throw new ApiError(409, "CONFLICT", "Bot identity is unavailable.");
+    const existing = await this.db.conversationMember.findUnique({
+      where: { conversationId_userId: { conversationId, userId: runtimeUser.id } },
+      select: { leftAt: true },
+    });
+    if (existing && existing.leftAt === null) throw new ApiError(409, "CONFLICT", "Bot is already in this group.");
+    await this.db.conversationMember.upsert({
+      where: { conversationId_userId: { conversationId, userId: runtimeUser.id } },
+      create: { conversationId, userId: runtimeUser.id, role: "MEMBER" },
+      update: { leftAt: null, joinedAt: new Date(), role: "MEMBER" },
+    });
+    const actor = await this.db.user.findUnique({ where: { id: this.userId }, select: { displayName: true } });
+    await this.createGroupSystemMessage(conversationId, `${actor?.displayName || "Администратор"} добавил(а) бота @${bot.username}`);
+    const memberIds = (await this.db.conversationMember.findMany({
+      where: { conversationId, leftAt: null }, select: { userId: true },
+    })).map((item) => item.userId);
+    return { conversationId, memberIds, addedBotId: bot.id, runtimeUserId: runtimeUser.id };
+  }
+
   async addGroupMember(conversationId: string, targetUserIdValue: unknown) {
     await this.requireGroupAdmin(conversationId);
     const targetUserId = cleanString(targetUserIdValue, 64);
     if (!/^[0-9a-f-]{36}$/i.test(targetUserId) || targetUserId === this.userId) throw new ApiError(422, "VALIDATION_FAILED", "Select a valid user.");
-    const target = await this.db.user.findFirst({ where: { id: targetUserId, isActive: true }, select: { id: true, displayName: true } });
+    const target = await this.db.user.findFirst({ where: { id: targetUserId, isActive: true, isBot: false }, select: { id: true, displayName: true } });
     if (!target) throw new ApiError(404, "NOT_FOUND", "User not found.");
     const existing = await this.db.conversationMember.findUnique({ where: { conversationId_userId: { conversationId, userId: targetUserId } }, select: { leftAt: true } });
     if (existing && existing.leftAt === null) throw new ApiError(409, "CONFLICT", "User is already in this group.");
@@ -481,9 +524,12 @@ export class ChatService {
     }
     const target = await this.db.conversationMember.findFirst({
       where: { conversationId, userId: targetUserId, leftAt: null },
-      select: { id: true },
+      select: { id: true, user: { select: { isBot: true } } },
     });
     if (!target) throw new ApiError(404, "NOT_FOUND", "Group member not found.");
+    if (target.user.isBot) {
+      throw new ApiError(403, "FORBIDDEN", "Bot accounts cannot own groups.");
+    }
     await this.db.$transaction(async (tx) => {
       await tx.conversationMember.updateMany({ where: { conversationId, userId: this.userId, leftAt: null, role: "OWNER" }, data: { role: "ADMIN" } });
       await tx.conversationMember.update({ where: { id: target.id }, data: { role: "OWNER" } });
@@ -579,7 +625,7 @@ export class ChatService {
     const targetUserId = cleanString(value.userId, 64);
     if (!targetUserId || targetUserId === this.userId) throw new ApiError(422, "VALIDATION_FAILED", "Select a valid user.");
     const target = await this.db.user.findFirst({
-      where: { id: targetUserId, isActive: true },
+      where: { id: targetUserId, isActive: true, isBot: false },
       select: { id: true, messagesFrom: true, contacts: { where: { targetUserId: this.userId }, take: 1, select: { id: true } } },
     });
     if (!target) throw new ApiError(404, "NOT_FOUND", "User not found.");

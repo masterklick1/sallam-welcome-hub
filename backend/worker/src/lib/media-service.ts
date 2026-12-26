@@ -146,7 +146,7 @@ export class MediaService {
     }
     const target = await this.db.user.findFirst({
       where: {
-        id: targetUserId, isActive: true,
+        id: targetUserId, isActive: true, isBot: false,
         memberships: { some: { leftAt: null, conversation: { members: { some: { userId: this.userId, leftAt: null } } } } },
         blocksMade: { none: { targetUserId: this.userId } },
         blocksReceived: { none: { actorId: this.userId } },

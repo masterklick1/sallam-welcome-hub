@@ -17,6 +17,7 @@ export default function SearchScreen() {
     isSearching,
     setActiveChat,
     openSallamUserChat,
+    openSallamBotChat,
   } = useChatStore()
   const t = useT()
   const hiddenState = useHiddenChatsState()
@@ -100,7 +101,9 @@ export default function SearchScreen() {
             key={`result-${chat.id}`}
             chat={chat}
             onClick={() => {
-              if (chat.id.startsWith('sallam-user:')) {
+              if (chat.botId) {
+                void openSallamBotChat(chat.botId)
+              } else if (chat.id.startsWith('sallam-user:')) {
                 void openSallamUserChat(chat.id.slice('sallam-user:'.length))
               } else {
                 setActiveChat(chat.id)

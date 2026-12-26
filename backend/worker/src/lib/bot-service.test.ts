@@ -1,0 +1,598 @@
+import { describe, expect, it, vi } from "vitest";
+import { BotService } from "./bot-service";
+
+describe("BotService runtime identity provisioning", () => {
+  it("creates a non-login bot principal and Bot record atomically", async () => {
+    const runtimeUserId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f4";
+    const now = new Date("2026-12-26T00:00:00.000Z");
+    const userCreate = vi.fn().mockResolvedValue({ id: runtimeUserId });
+    const botCreate = vi.fn().mockImplementation(async ({ data }) => ({
+      id: "9e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f4",
+      ...data,
+      isActive: true,
+      webhookUrl: null,
+      webhookLastStatus: null,
+      webhookLastError: null,
+      webhookLastDeliveryAt: null,
+      createdAt: now,
+      updatedAt: now,
+    }));
+    const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+      $queryRaw: vi.fn().mockResolvedValue([{ value: "123456789" }]),
+      user: { create: userCreate },
+      bot: { create: botCreate },
+    }));
+    const db = {
+      bot: { findUnique: vi.fn().mockResolvedValue(null) },
+      $transaction: transaction,
+    } as never;
+    const service = new BotService(db, "human-owner-id");
+
+    const result = await service.create({
+      username: "helper_bot",
+      display_name: "Helper",
+      about: "SALLAM helper",
+    });
+
+    expect(transaction).toHaveBeenCalledOnce();
+    expect(userCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        username: expect.stringMatching(/^bot_[a-f0-9]{27}$/),
+        displayName: "Helper",
+        sallamGoNumber: "+999123456789",
+        isBot: true,
+        isActive: true,
+        passwordHash: expect.stringMatching(/^bot-principal\$/),
+      }),
+      select: { id: true },
+    });
+    expect(botCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        ownerUserId: "human-owner-id",
+        runtimeUserId,
+        username: "helper_bot",
+        displayName: "Helper",
+      }),
+    });
+    expect(result.bot.username).toBe("helper_bot");
+    expect(result.api_token).toMatch(/^sgo_bot_/);
+    expect(JSON.stringify(result.bot)).not.toContain(result.api_token);
+  });
+
+  it("aborts without creating either record if the SALLAM-Go sequence is unavailable", async () => {
+    const userCreate = vi.fn();
+    const botCreate = vi.fn();
+    const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      user: { create: userCreate },
+      bot: { create: botCreate },
+    }));
+    const db = {
+      bot: { findUnique: vi.fn().mockResolvedValue(null) },
+      $transaction: transaction,
+    } as never;
+    const service = new BotService(db, "human-owner-id");
+
+    await expect(service.create({
+      username: "helper_bot",
+      display_name: "Helper",
+    })).rejects.toThrow("SALLAM-Go number sequence is unavailable.");
+    expect(userCreate).not.toHaveBeenCalled();
+    expect(botCreate).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("BotService.openChat", () => {
+  const botId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f4";
+  const ownerId = "human-owner-id";
+  const requesterId = "another-human-id";
+  const runtimeUserId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f5";
+
+  function database(existing: { id: string } | null = null, blocked: { id: string } | null = null) {
+    const conversationCreate = vi.fn().mockResolvedValue({ id: "new-conversation-id" });
+    const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+      $queryRaw: vi.fn().mockResolvedValue([{ locked: "" }]),
+      conversation: {
+        findFirst: vi.fn().mockResolvedValue(existing),
+        create: conversationCreate,
+      },
+    }));
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({
+        id: botId, ownerUserId: ownerId, isActive: true, runtimeUserId,
+      }) },
+      user: { findFirst: vi.fn()
+        .mockResolvedValueOnce({ id: requesterId })
+        .mockResolvedValueOnce({ id: runtimeUserId }) },
+      userBlock: { findFirst: vi.fn().mockResolvedValue(blocked) },
+      $transaction: transaction,
+    } as never;
+    return { db, transaction, conversationCreate };
+  }
+
+  it("creates a DIRECT conversation for a non-owner human requester", async () => {
+    const { db, transaction, conversationCreate } = database();
+    const result = await new BotService(db, ownerId).openChat(botId, requesterId);
+    expect(result).toEqual({ conversationId: "new-conversation-id", created: true });
+    expect(conversationCreate).toHaveBeenCalledWith({
+      data: { type: "DIRECT", members: { create: [
+        { userId: requesterId, role: "OWNER" },
+        { userId: runtimeUserId, role: "MEMBER" },
+      ] } },
+      select: { id: true },
+    });
+    expect(transaction).toHaveBeenCalledOnce();
+  });
+
+  it("returns an existing human/bot conversation without creating a duplicate", async () => {
+    const { db, conversationCreate } = database({ id: "existing-conversation-id" });
+    const result = await new BotService(db, ownerId).openChat(botId, requesterId);
+    expect(result).toEqual({ conversationId: "existing-conversation-id", created: false });
+    expect(conversationCreate).not.toHaveBeenCalled();
+  });
+
+  it("rejects a conversation when either participant has blocked the other", async () => {
+    const { db, transaction } = database(null, { id: "block-record" });
+    await expect(new BotService(db, ownerId).openChat(botId, requesterId))
+      .rejects.toMatchObject({ status: 403 });
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it("rejects inactive or missing bot identities", async () => {
+    const { db, transaction } = database();
+    (db as any).bot.findFirst.mockResolvedValue(null);
+    await expect(new BotService(db, ownerId).openChat(botId, requesterId))
+      .rejects.toMatchObject({ status: 404 });
+    expect(transaction).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("BotService.createUpdate message context", () => {
+  function makeDatabase(nextUpdateId: number) {
+    const botUpdateCreate = vi.fn().mockImplementation(async ({ data }) => ({
+      id: "update-row-id",
+      updateId: data.updateId,
+      type: data.type,
+      payload: data.payload,
+      createdAt: new Date("2026-12-26T08:30:00.000Z"),
+    }));
+    const botUpdate = { create: botUpdateCreate };
+    const botUpdateCounter = vi.fn().mockResolvedValue({ nextUpdateId });
+    const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+      bot: { update: botUpdateCounter },
+      botUpdate,
+    }));
+    const db = {
+      bot: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "bot-id", ownerUserId: "owner-id", webhookUrl: null, webhookSecretHash: null,
+        }),
+      },
+      $transaction: transaction,
+    } as never;
+    return { db, botUpdateCreate, botUpdateCounter, transaction };
+  }
+
+  it("allocates the monotonic ID and persists sender metadata in one transaction", async () => {
+    const createdAt = "2026-12-26T08:30:00.000Z";
+    const state = makeDatabase(42);
+    const result = await new BotService(state.db, "owner-id").createUpdate("bot-id", {
+      chat_id: "conversation-id",
+      text: "Hello bot",
+      message_id: "message-id",
+      from_user_id: "sender-id",
+      created_at: createdAt,
+    }, "message");
+
+    expect(state.transaction).toHaveBeenCalledOnce();
+    expect(state.botUpdateCounter).toHaveBeenCalledWith({
+      where: { id: "bot-id" },
+      data: { nextUpdateId: { increment: 1 } },
+      select: { nextUpdateId: true },
+    });
+    expect(state.botUpdateCreate).toHaveBeenCalledWith({
+      data: {
+        botId: "bot-id",
+        updateId: 41,
+        type: "message",
+        payload: expect.objectContaining({
+          update_id: 41,
+          type: "message",
+          chat_id: "conversation-id",
+          text: "Hello bot",
+          message_id: "message-id",
+          from_user_id: "sender-id",
+          created_at: createdAt,
+        }),
+      },
+    });
+    expect(result.payload).toMatchObject({
+      message_id: "message-id",
+      from_user_id: "sender-id",
+      created_at: createdAt,
+    });
+  });
+
+  it("ignores malformed optional message metadata", async () => {
+    const state = makeDatabase(2);
+    const result = await new BotService(state.db, "owner-id").createUpdate("bot-id", {
+      chat_id: "conversation-id", text: "Hello", message_id: 99, from_user_id: {},
+    }, "message");
+    expect(result.payload).not.toHaveProperty("message_id");
+    expect(result.payload).not.toHaveProperty("from_user_id");
+    expect(state.transaction).toHaveBeenCalledOnce();
+  });
+});
+
+
+describe("BotService.update runtime profile synchronization", () => {
+  it("updates the bot record and runtime sender display name in one transaction", async () => {
+    const now = new Date("2026-12-26T00:00:00.000Z");
+    const runtimeUserId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f5";
+    const botUpdate = vi.fn().mockResolvedValue({
+      id: "bot-id",
+      ownerUserId: "owner-id",
+      runtimeUserId,
+      username: "helper_bot",
+      displayName: "New Helper",
+      about: "",
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+      webhookUrl: null,
+      webhookLastStatus: null,
+      webhookLastError: null,
+      webhookLastDeliveryAt: null,
+    });
+    const runtimeUpdate = vi.fn().mockResolvedValue({ count: 1 });
+    const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+      bot: { update: botUpdate },
+      user: { updateMany: runtimeUpdate },
+    }));
+    const ownedBot = {
+      id: "bot-id",
+      ownerUserId: "owner-id",
+      runtimeUserId,
+      username: "helper_bot",
+      displayName: "Old Helper",
+      about: "",
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+      webhookUrl: null,
+      webhookLastStatus: null,
+      webhookLastError: null,
+      webhookLastDeliveryAt: null,
+    };
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue(ownedBot) },
+      $transaction: transaction,
+    } as never;
+
+    const result = await new BotService(db, "owner-id").update("bot-id", {
+      display_name: "New Helper",
+    });
+
+    expect(result.display_name).toBe("New Helper");
+    expect(transaction).toHaveBeenCalledOnce();
+    expect(botUpdate).toHaveBeenCalledWith({
+      where: { id: "bot-id" },
+      data: { displayName: "New Helper" },
+    });
+    expect(runtimeUpdate).toHaveBeenCalledWith({
+      where: { id: runtimeUserId, isBot: true },
+      data: { displayName: "New Helper" },
+    });
+  });
+});
+
+
+
+describe("BotService.delete runtime identity cleanup", () => {
+  it("deactivates and detaches only the bot principal while retaining its messages", async () => {
+    const runtimeUserId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f5";
+    const now = new Date("2026-12-26T00:00:00.000Z");
+    const memberUpdate = vi.fn().mockResolvedValue({ count: 2 });
+    const userUpdate = vi.fn().mockResolvedValue({ count: 1 });
+    const botDelete = vi.fn().mockResolvedValue({});
+    const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+      conversationMember: { updateMany: memberUpdate },
+      user: { updateMany: userUpdate },
+      bot: { delete: botDelete },
+    }));
+    const ownedBot = {
+      id: "bot-id",
+      ownerUserId: "owner-id",
+      runtimeUserId,
+      username: "helper_bot",
+      displayName: "Helper",
+      about: "",
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+      webhookUrl: null,
+      webhookLastStatus: null,
+      webhookLastError: null,
+      webhookLastDeliveryAt: null,
+    };
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue(ownedBot) },
+      $transaction: transaction,
+    } as never;
+
+    const result = await new BotService(db, "owner-id").delete("bot-id");
+
+    expect(result.is_active).toBe(false);
+    expect(transaction).toHaveBeenCalledOnce();
+    expect(memberUpdate).toHaveBeenCalledWith({
+      where: { userId: runtimeUserId, leftAt: null },
+      data: { leftAt: expect.any(Date) },
+    });
+    expect(userUpdate).toHaveBeenCalledWith({
+      where: { id: runtimeUserId, isBot: true },
+      data: { isActive: false },
+    });
+    expect(botDelete).toHaveBeenCalledWith({ where: { id: "bot-id" } });
+  });
+});
+
+
+describe("BotService leased webhook delivery", () => {
+  const botId = "9e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f4";
+  const ownerId = "human-owner-id";
+  const secretHash = "a".repeat(64);
+
+  function database(options: {
+    pending?: Record<string, unknown>;
+    claimCount?: number;
+  } = {}) {
+    let inTransaction = false;
+    const pending = {
+      id: "update-row-id",
+      updateId: 7,
+      payload: { update_id: 7, type: "message", text: "hello" },
+      deliveryAttempts: 0,
+      nextAttemptAt: null,
+      deliveryLeaseExpiresAt: null,
+      ...options.pending,
+    };
+    const findBot = vi.fn().mockResolvedValue({
+      id: botId, webhookUrl: "https://hooks.example.test/sallam", webhookSecretHash: secretHash,
+    });
+    const findPending = vi.fn().mockResolvedValue(pending);
+    const updatePending = vi.fn().mockResolvedValue({ count: options.claimCount ?? 1 });
+    const deletePending = vi.fn().mockResolvedValue({ count: 1 });
+    const updateBot = vi.fn().mockResolvedValue({ count: 1 });
+    const tx = {
+      bot: { findFirst: findBot, updateMany: updateBot },
+      botUpdate: { findFirst: findPending, updateMany: updatePending, deleteMany: deletePending },
+    };
+    const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
+      inTransaction = true;
+      try { return await callback(tx); }
+      finally { inTransaction = false; }
+    });
+    const db = { $transaction: transaction } as never;
+    return {
+      db, pending, findBot, findPending, updatePending, deletePending, updateBot, transaction,
+      isInTransaction: () => inTransaction,
+    };
+  }
+
+  it("claims in a short transaction and sends outside it; acknowledges only after 2xx", async () => {
+    const state = database();
+    const fetchMock = vi.fn().mockImplementation(async (_url, init) => {
+      expect(state.isInTransaction()).toBe(false);
+      const headers = new Headers(init.headers);
+      expect(headers.get("x-sallam-update-id")).toBe("7");
+      expect(headers.get("x-sallam-bot-id")).toBe(botId);
+      const key = await crypto.subtle.importKey(
+        "raw",
+        new TextEncoder().encode(secretHash),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"],
+      );
+      const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(init.body as string));
+      const expectedHex = Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      expect(headers.get("x-sallam-signature")).toBe("sha256=" + expectedHex);
+      return new Response(null, { status: 204 });
+    });
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const delivered = await new BotService(state.db, ownerId).deliverPendingWebhook(botId);
+      expect(delivered).toBe(true);
+      expect(state.transaction).toHaveBeenCalledTimes(2);
+      expect(state.findPending).toHaveBeenCalledWith(expect.objectContaining({
+        where: { botId }, orderBy: { updateId: "asc" },
+      }));
+      expect(state.updatePending).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ id: "update-row-id" }),
+        data: expect.objectContaining({
+          deliveryLeaseToken: expect.any(String),
+          deliveryLeaseExpiresAt: expect.any(Date),
+          deliveryAttempts: { increment: 1 },
+        }),
+      }));
+      expect(fetchMock).toHaveBeenCalledWith(
+        "https://hooks.example.test/sallam",
+        expect.objectContaining({ method: "POST", redirect: "error" }),
+      );
+      const leaseToken = state.updatePending.mock.calls[0]![0].data.deliveryLeaseToken;
+      expect(state.deletePending).toHaveBeenCalledWith({
+        where: { botId, updateId: 7, deliveryLeaseToken: leaseToken },
+      });
+      expect(state.updateBot).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ webhookLastStatus: 204, webhookLastError: null }),
+      }));
+    } finally {
+      vi.stubGlobal("fetch", originalFetch);
+    }
+  });
+
+  it("keeps failed updates and schedules exponential retry without holding a DB transaction", async () => {
+    const state = database();
+    const fetchMock = vi.fn().mockImplementation(async () => {
+      expect(state.isInTransaction()).toBe(false);
+      return new Response("temporarily unavailable", { status: 503 });
+    });
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const before = Date.now();
+      const delivered = await new BotService(state.db, ownerId).deliverPendingWebhook(botId);
+      expect(delivered).toBe(false);
+      expect(state.deletePending).not.toHaveBeenCalled();
+      const release = state.updatePending.mock.calls[1]![0];
+      expect(release.where).toEqual({ botId, updateId: 7, deliveryLeaseToken: expect.any(String) });
+      expect(release.data.deliveryLeaseToken).toBeNull();
+      expect(release.data.deliveryLeaseExpiresAt).toBeNull();
+      expect(release.data.lastDeliveryError).toBe("Webhook returned HTTP 503");
+      expect(release.data.nextAttemptAt.getTime()).toBeGreaterThanOrEqual(before + 59_000);
+      expect(release.data.nextAttemptAt.getTime()).toBeLessThanOrEqual(before + 62_000);
+      expect(state.updateBot).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({
+          webhookLastStatus: 503,
+          webhookLastError: "Webhook returned HTTP 503",
+        }),
+      }));
+    } finally {
+      vi.stubGlobal("fetch", originalFetch);
+    }
+  });
+
+  it("does not send while the oldest update is in its retry backoff", async () => {
+    const state = database({ pending: { nextAttemptAt: new Date(Date.now() + 30_000) } });
+    const fetchMock = vi.fn();
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const delivered = await new BotService(state.db, ownerId).deliverPendingWebhook(botId);
+      expect(delivered).toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(state.updatePending).not.toHaveBeenCalled();
+    } finally {
+      vi.stubGlobal("fetch", originalFetch);
+    }
+  });
+
+  it("does not send while another dispatcher owns the oldest update lease", async () => {
+    const state = database({ pending: { deliveryLeaseExpiresAt: new Date(Date.now() + 30_000) } });
+    const fetchMock = vi.fn();
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const delivered = await new BotService(state.db, ownerId).deliverPendingWebhook(botId);
+      expect(delivered).toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(state.updatePending).not.toHaveBeenCalled();
+    } finally {
+      vi.stubGlobal("fetch", originalFetch);
+    }
+  });
+
+  it("does not send if a concurrent dispatcher wins the atomic lease claim", async () => {
+    const state = database({ claimCount: 0 });
+    const fetchMock = vi.fn();
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const delivered = await new BotService(state.db, ownerId).deliverPendingWebhook(botId);
+      expect(delivered).toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.stubGlobal("fetch", originalFetch);
+    }
+  });
+  it("stores a sanitized error when webhook fetch throws", async () => {
+    const state = database();
+    const fetchMock = vi.fn().mockRejectedValue(
+      new Error("Fetch failed for https://hooks.example.test/sallam?token=private-value"),
+    );
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const delivered = await new BotService(state.db, ownerId).deliverPendingWebhook(botId);
+      expect(delivered).toBe(false);
+      expect(state.updatePending.mock.calls[1]![0].data.lastDeliveryError).toBe("Webhook network request failed.");
+      expect(state.updateBot).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ webhookLastError: "Webhook network request failed." }),
+      }));
+      expect(JSON.stringify(state.updateBot.mock.calls)).not.toContain("private-value");
+    } finally {
+      vi.stubGlobal("fetch", originalFetch);
+    }
+  });
+
+  it("does not acknowledge an update if the webhook endpoint changed during delivery", async () => {
+    const state = database();
+    state.findBot.mockReset()
+      .mockResolvedValueOnce({
+        id: botId, webhookUrl: "https://hooks.example.test/sallam", webhookSecretHash: secretHash,
+      })
+      .mockResolvedValueOnce({
+        id: botId, webhookUrl: "https://new.example.test/sallam", webhookSecretHash: "b".repeat(64),
+      });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const delivered = await new BotService(state.db, ownerId).deliverPendingWebhook(botId);
+      expect(delivered).toBe(false);
+      expect(state.deletePending).not.toHaveBeenCalled();
+      expect(state.updatePending).toHaveBeenCalledTimes(2);
+      expect(state.updatePending.mock.calls[1]![0].data).toMatchObject({
+        deliveryLeaseToken: null,
+        deliveryLeaseExpiresAt: null,
+        lastDeliveryError: "Webhook configuration changed during delivery.",
+      });
+    } finally {
+      vi.stubGlobal("fetch", originalFetch);
+    }
+  });
+
+  it("increases retry delay exponentially after repeated failures", async () => {
+    const state = database({ pending: { deliveryAttempts: 1 } });
+    const fetchMock = vi.fn().mockResolvedValue(new Response("still unavailable", { status: 503 }));
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const before = Date.now();
+      await new BotService(state.db, ownerId).deliverPendingWebhook(botId);
+      const retryAt = state.updatePending.mock.calls[1]![0].data.nextAttemptAt.getTime();
+      expect(retryAt).toBeGreaterThanOrEqual(before + 119_000);
+      expect(retryAt).toBeLessThanOrEqual(before + 122_000);
+    } finally {
+      vi.stubGlobal("fetch", originalFetch);
+    }
+  });
+
+});
+
+
+describe("BotService webhook batch draining", () => {
+  const botId = "9e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f4";
+
+  it("delivers queued updates sequentially until the oldest cannot be delivered", async () => {
+    const service = new BotService({} as never, "owner-id");
+    const deliver = vi.spyOn(service, "deliverPendingWebhook")
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false);
+    await service.deliverWebhook(botId);
+    expect(deliver).toHaveBeenCalledTimes(3);
+    expect(deliver).toHaveBeenNthCalledWith(1, botId);
+    expect(deliver).toHaveBeenNthCalledWith(2, botId);
+    expect(deliver).toHaveBeenNthCalledWith(3, botId);
+  });
+
+  it("caps a single immediate drain at ten updates", async () => {
+    const service = new BotService({} as never, "owner-id");
+    const deliver = vi.spyOn(service, "deliverPendingWebhook").mockResolvedValue(true);
+    await service.deliverWebhook(botId);
+    expect(deliver).toHaveBeenCalledTimes(10);
+  });
+});

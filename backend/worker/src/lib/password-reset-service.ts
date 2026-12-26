@@ -26,7 +26,7 @@ export class PasswordResetService {
       throw new ApiError(422, "VALIDATION_FAILED", "Enter a valid email address.");
     }
     const user = await this.prisma.user.findFirst({
-      where: { email, emailVerifiedAt: { not: null }, isActive: true },
+      where: { email, emailVerifiedAt: { not: null }, isActive: true, isBot: false },
       select: { id: true },
     });
     const now = this.now();
@@ -81,7 +81,7 @@ export class PasswordResetService {
     // Resolve the verified active account before opening the transaction. Re-check
     // those predicates in the transactional update to preserve the security guard.
     const user = await this.prisma.user.findFirst({
-      where: { email, emailVerifiedAt: { not: null }, isActive: true },
+      where: { email, emailVerifiedAt: { not: null }, isActive: true, isBot: false },
       select: { id: true },
     });
     if (!user) {
@@ -106,7 +106,7 @@ export class PasswordResetService {
       });
       if (consumed.count !== 1) return "INVALID";
       const updated = await tx.user.updateMany({
-        where: { id: user.id, email, emailVerifiedAt: { not: null }, isActive: true },
+        where: { id: user.id, email, emailVerifiedAt: { not: null }, isActive: true, isBot: false },
         data: { passwordHash },
       });
       if (updated.count !== 1) return "INVALID";

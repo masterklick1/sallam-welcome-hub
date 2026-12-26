@@ -23,6 +23,51 @@ describe("ChatService receipt synchronization", () => {
 });
 
 describe("ChatService block enforcement", () => {
+  it("explicitly excludes bot principals from human search", async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const service = new ChatService({ user: { findMany } } as never, "human-user");
+    await service.searchUsers("helper");
+    expect(findMany.mock.calls[0]![0].where).toMatchObject({
+      id: { not: "human-user" },
+      isActive: true,
+      isBot: false,
+    });
+  });
+
+
+  it("keeps bot principals out of the human contacts list query", async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const service = new ChatService({ contact: { findMany } } as never, "human-user");
+    await service.listContacts();
+    expect(findMany.mock.calls[0]![0].where.target).toMatchObject({
+      isActive: true,
+      isBot: false,
+    });
+  });
+
+  it("does not allow a bot principal to be added as a human contact", async () => {
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const service = new ChatService({
+      user: { findFirst },
+    } as never, "human-user");
+    await expect(service.addContact({ userId: "bot-principal" })).rejects.toThrow();
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { id: "bot-principal", isActive: true, isBot: false },
+      select: { id: true },
+    });
+  });
+
+  it("does not allow a human direct chat to target a bot principal", async () => {
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const service = new ChatService({
+      user: { findFirst },
+    } as never, "human-user");
+    await expect(service.createDirectConversation({ userId: "bot-principal" })).rejects.toThrow();
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "bot-principal", isActive: true, isBot: false },
+    }));
+  });
+
   it("returns the complete original message for an idempotent retry", async () => {
     const original = {
       id: "message-1",
@@ -420,5 +465,161 @@ describe("ChatService realtime message payloads", () => {
       readAt: expect.any(String),
       receiptUpdates: [{ messageId: "message-1", senderId: "sender-user", receipts: receiptUpdates[0]!.receipts }],
     });
+  });
+});
+
+
+describe("ChatService bot group isolation", () => {
+  it("does not allow a bot principal to be invited when creating a human group", async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const service = new ChatService({ user: { findMany } } as never, "human-user");
+    await expect(service.createGroup({
+      title: "Team",
+      memberIds: ["00000000-0000-4000-8000-000000000001"],
+    })).rejects.toMatchObject({ status: 422 });
+    expect(findMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ["00000000-0000-4000-8000-000000000001"] },
+        isActive: true,
+        isBot: false,
+      },
+      select: { id: true },
+    });
+  });
+
+  it("does not allow adding a bot principal to an existing human group", async () => {
+    const memberFindFirst = vi.fn().mockResolvedValue({ role: "OWNER" });
+    const userFindFirst = vi.fn().mockResolvedValue(null);
+    const service = new ChatService({
+      conversationMember: { findFirst: memberFindFirst },
+      conversation: { findFirst: vi.fn().mockResolvedValue({ id: "00000000-0000-4000-8000-000000000002" }) },
+      user: { findFirst: userFindFirst },
+    } as never, "human-user");
+    await expect(service.addGroupMember(
+      "00000000-0000-4000-8000-000000000002",
+      "00000000-0000-4000-8000-000000000001",
+    )).rejects.toMatchObject({ status: 404 });
+    expect(userFindFirst).toHaveBeenCalledWith({
+      where: { id: "00000000-0000-4000-8000-000000000001", isActive: true, isBot: false },
+      select: { id: true, displayName: true },
+    });
+  });
+});
+
+describe("ChatService group bot membership", () => {
+  const conversationId = "10000000-0000-4000-8000-000000000001";
+  const botId = "20000000-0000-4000-8000-000000000002";
+  const runtimeUserId = "30000000-0000-4000-8000-000000000003";
+
+  function makeDb(role: "OWNER" | "ADMIN" | "MEMBER" = "ADMIN", existing: { leftAt: Date | null } | null = null) {
+    const upsert = vi.fn().mockResolvedValue({});
+    const createMessage = vi.fn().mockResolvedValue({
+      id: "system-message", conversationId, senderId: "admin-user", kind: "SYSTEM",
+      text: "added bot", createdAt: new Date(),
+    });
+    const db = {
+      conversationMember: {
+        findFirst: vi.fn().mockResolvedValue({ role }),
+        findUnique: vi.fn().mockResolvedValue(existing),
+        upsert,
+        findMany: vi.fn().mockResolvedValue([{ userId: "admin-user" }, { userId: runtimeUserId }]),
+      },
+      conversation: {
+        findFirst: vi.fn().mockResolvedValue({ id: conversationId }),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      bot: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: botId, username: "helper_bot", displayName: "Helper", runtimeUserId,
+        }),
+      },
+      user: {
+        findFirst: vi.fn().mockResolvedValue({ id: runtimeUserId, displayName: "Helper" }),
+        findUnique: vi.fn().mockResolvedValue({ displayName: "Admin" }),
+      },
+      message: { create: createMessage },
+    };
+    return { db, upsert, createMessage };
+  }
+
+  it("allows a group admin to add an active bot as a member", async () => {
+    const { db, upsert } = makeDb();
+    const result = await new ChatService(db as never, "admin-user").addGroupBot(conversationId, botId);
+    expect(result).toMatchObject({ conversationId, addedBotId: botId, runtimeUserId });
+    expect(upsert).toHaveBeenCalledWith({
+      where: { conversationId_userId: { conversationId, userId: runtimeUserId } },
+      create: { conversationId, userId: runtimeUserId, role: "MEMBER" },
+      update: { leftAt: null, joinedAt: expect.any(Date), role: "MEMBER" },
+    });
+  });
+
+  it("rejects ordinary group members from adding bots", async () => {
+    const { db, upsert } = makeDb("MEMBER");
+    await expect(new ChatService(db as never, "member-user").addGroupBot(conversationId, botId))
+      .rejects.toMatchObject({ status: 403 });
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it("rejects adding the same active bot twice", async () => {
+    const { db, upsert } = makeDb("ADMIN", { leftAt: null });
+    await expect(new ChatService(db as never, "admin-user").addGroupBot(conversationId, botId))
+      .rejects.toMatchObject({ status: 409 });
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it("rejects inactive or unknown bots", async () => {
+    const { db, upsert } = makeDb();
+    db.bot.findFirst.mockResolvedValue(null);
+    await expect(new ChatService(db as never, "admin-user").addGroupBot(conversationId, botId))
+      .rejects.toMatchObject({ status: 404 });
+    expect(upsert).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("ChatService bot group isolation", () => {
+  it("rejects adding a bot to an E2EE group before creating membership", async () => {
+    const botFindFirst = vi.fn();
+    const memberUpsert = vi.fn();
+    const conversationFindFirst = vi.fn()
+      .mockResolvedValueOnce({ id: "e2ee-group" })
+      .mockResolvedValueOnce({ encryptionMode: "E2EE" });
+    const service = new ChatService({
+      conversationMember: {
+        findFirst: vi.fn().mockResolvedValue({ id: "admin-membership", role: "ADMIN" }),
+        findUnique: vi.fn(),
+        upsert: memberUpsert,
+      },
+      conversation: { findFirst: conversationFindFirst },
+      bot: { findFirst: botFindFirst },
+    } as never, "group-admin");
+
+    await expect(service.addGroupBot(
+      "e2ee-group",
+      "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f4",
+    )).rejects.toMatchObject({ status: 409 });
+
+    expect(botFindFirst).not.toHaveBeenCalled();
+    expect(memberUpsert).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("ChatService bot ownership isolation", () => {
+  it("does not allow transferring group ownership to a bot principal", async () => {
+    const findFirst = vi.fn()
+      .mockResolvedValueOnce({ id: "owner-membership", role: "OWNER" })
+      .mockResolvedValueOnce({ id: "bot-membership", user: { isBot: true } });
+    const transaction = vi.fn();
+    const db = {
+      conversationMember: { findFirst },
+      conversation: { findFirst: vi.fn().mockResolvedValue({ id: "group-id" }) },
+      $transaction: transaction,
+    };
+    await expect(new ChatService(db as never, "human-owner").transferGroupOwnership(
+      "group-id",
+      "00000000-0000-4000-8000-000000000003",
+    )).rejects.toMatchObject({ status: 403 });
+    expect(transaction).not.toHaveBeenCalled();
   });
 });

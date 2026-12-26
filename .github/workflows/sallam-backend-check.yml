@@ -2,6 +2,8 @@ name: SALLAM backend checks
 
 on:
   pull_request:
+    # Also run for stacked feature PRs (for example Bot Runtime -> Native Bot API).
+    # Path filters keep the backend suite scoped to backend/schema changes.
     paths:
       - "backend/worker/**"
       - "prisma/**"

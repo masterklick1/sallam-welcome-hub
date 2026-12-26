@@ -1,0 +1,398 @@
+import type { PrismaClient } from "../generated/prisma/client";
+import { ApiError } from "./api-error";
+import { hashOpaqueToken } from "./auth-crypto";
+
+type Db = PrismaClient;
+type RuntimeBot = {
+  id: string;
+  runtimeUserId: string;
+  username: string;
+  displayName: string;
+  about: string;
+  commands: unknown;
+  isActive: boolean;
+  apiTokenHash: string | null;
+  apiTokenPrefix: string | null;
+  apiTokenRevokedAt: Date | null;
+  webhookUrl: string | null;
+  webhookLastStatus: number | null;
+  webhookLastError: string | null;
+  webhookLastDeliveryAt: Date | null;
+  nextUpdateId: number;
+};
+
+function safeEqual(left: string, right: string): boolean {
+  let difference = left.length ^ right.length;
+  const length = Math.max(left.length, right.length);
+  for (let index = 0; index < length; index += 1) {
+    difference |= (left.charCodeAt(index) || 0) ^ (right.charCodeAt(index) || 0);
+  }
+  return difference === 0;
+}
+
+export class BotRuntimeService {
+  constructor(private readonly db: Db, private readonly bot: RuntimeBot) {}
+
+  static async authenticate(db: Db, authorization: string | null): Promise<BotRuntimeService> {
+    const match = authorization?.match(/^Bearer (sgo_bot_[A-Za-z0-9_-]{32,80})$/);
+    if (!match) throw new ApiError(401, "UNAUTHORIZED", "A valid bot API token is required.");
+    const token = match[1]!;
+    const prefix = token.slice(0, 16);
+    const candidates = await db.bot.findMany({
+      where: { apiTokenPrefix: prefix, isActive: true, apiTokenRevokedAt: null, apiTokenHash: { not: null }, owner: { is: { isActive: true, isBot: false } } },
+      select: {
+        id: true, runtimeUserId: true, username: true, displayName: true, about: true, commands: true, isActive: true,
+        apiTokenHash: true, apiTokenPrefix: true, apiTokenRevokedAt: true, webhookUrl: true,
+        webhookLastStatus: true, webhookLastError: true, webhookLastDeliveryAt: true, nextUpdateId: true,
+      },
+    }) as RuntimeBot[];
+    const tokenHash = await hashOpaqueToken(token);
+    let bot: RuntimeBot | null = null;
+    // Prefix collisions are improbable but valid tokens must remain usable if
+    // two bots happen to share the short lookup prefix.
+    for (const candidate of candidates) {
+      if (candidate.apiTokenHash && safeEqual(tokenHash, candidate.apiTokenHash)) bot = candidate;
+    }
+    if (!bot) throw new ApiError(401, "UNAUTHORIZED", "Bot API token is invalid or revoked.");
+    return new BotRuntimeService(db, bot);
+  }
+
+  get botRuntimeUserId(): string {
+    return this.bot.runtimeUserId;
+  }
+
+  async assertCanManageChat(chatIdValue: string | null) {
+    const chatId = chatIdValue?.trim() ?? "";
+    if (!/^[0-9a-f-]{36}$/i.test(chatId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "A valid chat_id is required.");
+    }
+    const membership = await this.db.conversationMember.findFirst({
+      where: {
+        conversationId: chatId,
+        userId: this.bot.runtimeUserId,
+        leftAt: null,
+      },
+      select: { role: true },
+    });
+    if (!membership) throw new ApiError(404, "NOT_FOUND", "Chat not found.");
+    if (membership.role !== "OWNER" && membership.role !== "ADMIN") {
+      throw new ApiError(403, "FORBIDDEN", "Bot must be a chat administrator to manage pinned messages.");
+    }
+  }
+
+  async getChat(chatIdValue: string | null) {
+    const chatId = chatIdValue?.trim() ?? "";
+    if (!/^[0-9a-f-]{36}$/i.test(chatId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "A valid chat_id is required.");
+    }
+    const conversation = await this.db.conversation.findFirst({
+      where: {
+        id: chatId,
+        members: { some: { userId: this.bot.runtimeUserId, leftAt: null } },
+      },
+      select: {
+        id: true,
+        type: true,
+        title: true,
+        description: true,
+        createdAt: true,
+        _count: { select: { members: { where: { leftAt: null } } } },
+      },
+    });
+    if (!conversation) throw new ApiError(404, "NOT_FOUND", "Chat not found.");
+    const isGroup = conversation.type === "GROUP";
+    return {
+      id: conversation.id,
+      type: isGroup ? "group" : "private",
+      ...(isGroup && conversation.title ? { title: conversation.title } : {}),
+      ...(isGroup && conversation.description ? { description: conversation.description } : {}),
+      ...(isGroup ? { member_count: conversation._count.members } : {}),
+      ...(isGroup ? {} : { username: this.bot.username }),
+      created_at: conversation.createdAt.toISOString(),
+    };
+  }
+
+  async getChatMemberCount(chatIdValue: string | null) {
+    const chatId = chatIdValue?.trim() ?? "";
+    if (!/^[0-9a-f-]{36}$/i.test(chatId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "A valid chat_id is required.");
+    }
+    const count = await this.db.conversationMember.count({
+      where: {
+        conversationId: chatId,
+        leftAt: null,
+        user: { isActive: true },
+        conversation: {
+          members: {
+            some: { userId: this.bot.runtimeUserId, leftAt: null },
+          },
+        },
+      },
+    });
+    // A zero count can mean the bot is not a member; distinguish it from an empty chat.
+    if (count === 0) {
+      const botMembership = await this.db.conversationMember.findFirst({
+        where: {
+          conversationId: chatId,
+          userId: this.bot.runtimeUserId,
+          leftAt: null,
+        },
+        select: { id: true },
+      });
+      if (!botMembership) throw new ApiError(404, "NOT_FOUND", "Chat not found.");
+    }
+    return count;
+  }
+
+  async getChatAdministrators(chatIdValue: string | null) {
+    const chatId = chatIdValue?.trim() ?? "";
+    if (!/^[0-9a-f-]{36}$/i.test(chatId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "A valid chat_id is required.");
+    }
+    const membership = await this.db.conversationMember.findFirst({
+      where: {
+        conversationId: chatId,
+        userId: this.bot.runtimeUserId,
+        leftAt: null,
+      },
+      select: {
+        conversation: {
+          select: {
+            members: {
+              where: { leftAt: null, role: { in: ["OWNER", "ADMIN"] } },
+              orderBy: { joinedAt: "asc" },
+              select: {
+                role: true,
+                user: {
+                  select: { id: true, username: true, displayName: true, isBot: true, isActive: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!membership) throw new ApiError(404, "NOT_FOUND", "Chat not found.");
+    return membership.conversation.members
+      .filter((member) => member.user.isActive)
+      .map((member) => ({
+        status: member.role === "OWNER" ? "creator" : "administrator",
+        user: {
+          id: member.user.id,
+          is_bot: member.user.isBot,
+          username: member.user.username,
+          first_name: member.user.displayName,
+        },
+      }));
+  }
+
+  async getChatMember(chatIdValue: string | null, userIdValue: string | null) {
+    const chatId = chatIdValue?.trim() ?? "";
+    const userId = userIdValue?.trim() ?? "";
+    if (!/^[0-9a-f-]{36}$/i.test(chatId) || !/^[0-9a-f-]{36}$/i.test(userId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Valid chat_id and user_id are required.");
+    }
+    const membership = await this.db.conversationMember.findFirst({
+      where: {
+        conversationId: chatId,
+        userId: this.bot.runtimeUserId,
+        leftAt: null,
+        conversation: { members: { some: { userId: this.bot.runtimeUserId, leftAt: null } } },
+      },
+      select: {
+        conversation: {
+          select: {
+            members: {
+              where: { userId },
+              take: 1,
+              select: {
+                role: true,
+                joinedAt: true,
+                leftAt: true,
+                user: {
+                  select: { id: true, username: true, displayName: true, isBot: true, isActive: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!membership) throw new ApiError(404, "NOT_FOUND", "Chat not found.");
+    const target = membership.conversation.members[0];
+    if (!target) throw new ApiError(404, "NOT_FOUND", "Chat member not found.");
+    const status = target.leftAt || !target.user.isActive
+      ? "left"
+      : target.role === "OWNER" ? "creator"
+        : target.role === "ADMIN" ? "administrator" : "member";
+    return {
+      status,
+      user: {
+        id: target.user.id,
+        is_bot: target.user.isBot,
+        username: target.user.username,
+        first_name: target.user.displayName,
+      },
+      ...(status !== "left" ? { joined_at: Math.floor(target.joinedAt.getTime() / 1000) } : {}),
+    };
+  }
+
+  async setMyCommands(value: unknown) {
+    if (!Array.isArray(value) || value.length > 100) {
+      throw new ApiError(422, "VALIDATION_FAILED", "commands must be an array with at most 100 entries.");
+    }
+    const seen = new Set<string>();
+    const commands = value.map((entry) => {
+      if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Each command must be an object.");
+      }
+      const item = entry as Record<string, unknown>;
+      const command = typeof item.command === "string" ? item.command : "";
+      const description = typeof item.description === "string" ? item.description : "";
+      if (!/^[a-z0-9_]{1,32}$/.test(command) || !description.trim() || description.length > 256 || seen.has(command)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Command names must be unique and descriptions must contain 1–256 characters.");
+      }
+      seen.add(command);
+      return { command, description };
+    });
+    await this.db.bot.update({ where: { id: this.bot.id }, data: { commands } });
+    this.bot.commands = commands;
+    return true;
+  }
+
+  getMyCommands() {
+    return Array.isArray(this.bot.commands) ? this.bot.commands : [];
+  }
+
+  async deleteMyCommands() {
+    await this.db.bot.update({ where: { id: this.bot.id }, data: { commands: [] } });
+    this.bot.commands = [];
+    return true;
+  }
+
+  getMe() {
+    return {
+      id: this.bot.id,
+      is_bot: true,
+      username: this.bot.username,
+      first_name: this.bot.displayName,
+      about: this.bot.about,
+      can_join_groups: true,
+      can_read_all_group_messages: true,
+      supports_inline_queries: false,
+    };
+  }
+
+
+  async setWebhook(value: unknown) {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Webhook details are invalid.");
+    }
+    const input = value as Record<string, unknown>;
+    const rawUrl = typeof input.url === "string" ? input.url.trim() : "";
+    const secret = typeof input.secret_token === "string" ? input.secret_token : "";
+    let parsed: URL;
+    try { parsed = new URL(rawUrl); } catch { throw new ApiError(422, "VALIDATION_FAILED", "Webhook URL is invalid."); }
+    if (rawUrl.length > 2048 || parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password ||
+        parsed.hostname === "localhost" || parsed.hostname.endsWith(".localhost") || parsed.hostname.endsWith(".local") ||
+        parsed.hostname.endsWith(".internal") || parsed.hostname === "metadata.google.internal" ||
+        /^\d{1,3}(?:\.\d{1,3}){3}$/.test(parsed.hostname) || parsed.hostname.includes(":") ||
+        !secret || secret.length < 16 || secret.length > 256) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Webhook must use HTTPS and a secret_token of 16–256 characters.");
+    }
+    if (input.drop_pending_updates !== undefined && typeof input.drop_pending_updates !== "boolean") {
+      throw new ApiError(422, "VALIDATION_FAILED", "drop_pending_updates must be a boolean.");
+    }
+    const secretDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+    const secretHash = Array.from(new Uint8Array(secretDigest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    await this.db.$transaction(async (tx) => {
+      await tx.bot.update({ where: { id: this.bot.id }, data: {
+        webhookUrl: parsed.toString(), webhookSecretHash: secretHash,
+        webhookLastError: null, webhookLastStatus: null, webhookLastDeliveryAt: null,
+      } });
+      if (input.drop_pending_updates === true) {
+        await tx.botUpdate.deleteMany({ where: { botId: this.bot.id } });
+      }
+    });
+    return true;
+  }
+
+  async deleteWebhook(dropPendingUpdates: boolean) {
+    await this.db.$transaction(async (tx) => {
+      await tx.bot.update({ where: { id: this.bot.id }, data: {
+        webhookUrl: null, webhookSecretHash: null, webhookLastStatus: null,
+        webhookLastError: null, webhookLastDeliveryAt: null,
+      } });
+      if (dropPendingUpdates) await tx.botUpdate.deleteMany({ where: { botId: this.bot.id } });
+    });
+    return true;
+  }
+
+  async getWebhookInfo() {
+    const [pendingUpdateCount] = await Promise.all([
+      this.db.botUpdate.count({ where: { botId: this.bot.id } }),
+    ]);
+    return {
+      url: this.bot.webhookUrl ?? "",
+      has_custom_certificate: false,
+      pending_update_count: pendingUpdateCount,
+      ...(this.bot.webhookLastError ? { last_error_message: this.bot.webhookLastError } : {}),
+      ...(this.bot.webhookLastError && this.bot.webhookLastDeliveryAt ? { last_error_date: Math.floor(this.bot.webhookLastDeliveryAt.getTime() / 1000) } : {}),
+      ...(this.bot.webhookLastStatus !== null ? { last_http_status: this.bot.webhookLastStatus } : {}),
+    };
+  }
+
+  async getUpdates(offsetValue: string | null, limitValue: string | null, allowedUpdatesValue: string | null = null) {
+    if (this.bot.webhookUrl) {
+      throw new ApiError(409, "CONFLICT", "Disable the webhook before using long polling.");
+    }
+    const offset = offsetValue === null || offsetValue === "" ? null : Number(offsetValue);
+    const limit = limitValue === null || limitValue === "" ? 100 : Number(limitValue);
+    if ((offset !== null && (!Number.isSafeInteger(offset) || offset < 0)) ||
+        !Number.isInteger(limit) || limit < 1 || limit > 100) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Update offset or limit is invalid.");
+    }
+    let allowedUpdates: string[] | null = null;
+    if (allowedUpdatesValue !== null && allowedUpdatesValue !== "") {
+      try {
+        const parsed: unknown = JSON.parse(allowedUpdatesValue);
+        if (!Array.isArray(parsed) || parsed.length > 32 ||
+            parsed.some((item) => typeof item !== "string" || !/^[a-z][a-z0-9_]{0,31}$/.test(item))) {
+          throw new Error("invalid");
+        }
+        allowedUpdates = parsed.length ? [...new Set(parsed)] : null;
+      } catch {
+        throw new ApiError(422, "VALIDATION_FAILED", "allowed_updates must be a JSON array of update types.");
+      }
+    }
+    if (offset !== null && offset > 0) {
+      await this.db.botUpdate.deleteMany({ where: { botId: this.bot.id, updateId: { lt: offset } } });
+    }
+    const updates = await this.db.botUpdate.findMany({
+      where: {
+        botId: this.bot.id,
+        ...(offset === null ? {} : { updateId: { gte: offset } }),
+        ...(allowedUpdates ? { type: { in: allowedUpdates } } : {}),
+      },
+      orderBy: { updateId: "asc" },
+      take: limit,
+      select: { updateId: true, type: true, payload: true, createdAt: true },
+    });
+    return updates.map((update) => {
+      const payload = typeof update.payload === "object" && update.payload !== null && !Array.isArray(update.payload)
+        ? update.payload as Record<string, unknown>
+        : {};
+      const payloadCreatedAt = typeof payload.created_at === "string" && payload.created_at.length <= 40
+        ? new Date(payload.created_at)
+        : null;
+      return {
+        ...payload,
+        update_id: update.updateId,
+        type: update.type,
+        created_at: payloadCreatedAt && Number.isFinite(payloadCreatedAt.getTime())
+          ? payloadCreatedAt.toISOString()
+          : update.createdAt.toISOString(),
+      };
+    });
+  }
+}

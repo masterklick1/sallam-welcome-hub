@@ -46,11 +46,84 @@ export class BotService {
       throw new ApiError(409, "CONFLICT", "This bot username is already taken.");
     }
     const apiToken = "sgo_bot_" + generateOpaqueToken();
-    const bot = await this.db.bot.create({ data: {
-      ownerUserId: this.ownerUserId, username, displayName, about,
-      apiTokenHash: await hashOpaqueToken(apiToken), apiTokenPrefix: apiToken.slice(0, 16),
-    } });
+    // Allocate a first-class, non-login sender identity in the same transaction
+    // as the Bot record. Message.senderId remains the existing User foreign key.
+    const tokenHash = await hashOpaqueToken(apiToken);
+    const bot = await this.db.$transaction(async (tx) => {
+      const allocated = await tx.$queryRaw<Array<{ value: string }>>`SELECT nextval('sallam_go_number_seq')::text AS value`;
+      const sequenceValue = allocated[0]?.value;
+      if (!sequenceValue || !/^[0-9]{9}$/.test(sequenceValue)) {
+        throw new ApiError(500, "INTERNAL_ERROR", "SALLAM-Go number sequence is unavailable.");
+      }
+      const runtimeUser = await tx.user.create({
+        data: {
+          username: "bot_" + crypto.randomUUID().replace(/-/g, "").slice(0, 27),
+          displayName,
+          sallamGoNumber: `+999${sequenceValue}`,
+          passwordHash: "bot-principal$" + generateOpaqueToken(),
+          isBot: true,
+          isActive: true,
+        },
+        select: { id: true },
+      });
+      return tx.bot.create({ data: {
+        ownerUserId: this.ownerUserId, runtimeUserId: runtimeUser.id, username, displayName, about,
+        apiTokenHash: tokenHash, apiTokenPrefix: apiToken.slice(0, 16),
+      } });
+    });
     return { bot: toView(bot), api_token: apiToken };
+  }
+
+  async openChat(botId: string, requesterUserId = this.ownerUserId) {
+    const bot = await this.db.bot.findFirst({
+      where: { id: botId, isActive: true },
+      select: { id: true, ownerUserId: true, runtimeUserId: true, isActive: true },
+    });
+    if (!bot || !bot.runtimeUserId) throw new ApiError(404, "NOT_FOUND", "Bot not found.");
+    const [requester, runtimeUser] = await Promise.all([
+      this.db.user.findFirst({
+        where: { id: requesterUserId, isActive: true, isBot: false },
+        select: { id: true },
+      }),
+      this.db.user.findFirst({
+        where: { id: bot.runtimeUserId, isActive: true, isBot: true },
+        select: { id: true },
+      }),
+    ]);
+    if (!requester) throw new ApiError(401, "UNAUTHORIZED", "A valid SALLAM user session is required.");
+    if (!runtimeUser) throw new ApiError(409, "CONFLICT", "This bot identity is unavailable.");
+
+    const blocked = await this.db.userBlock.findFirst({
+      where: { OR: [
+        { actorId: requesterUserId, targetUserId: runtimeUser.id },
+        { actorId: runtimeUser.id, targetUserId: requesterUserId },
+      ] },
+      select: { id: true },
+    });
+    if (blocked) throw new ApiError(403, "FORBIDDEN", "This bot conversation is unavailable.");
+
+    // Serialize creation for each human/bot pair. A bot may be contacted by
+    // multiple users; the owner-only management boundary remains unchanged.
+    const pairKey = [requesterUserId, runtimeUser.id].sort().join(":");
+    return this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${pairKey}, 0))::text AS locked`;
+      const existing = await tx.conversation.findFirst({
+        where: { type: "DIRECT", AND: [
+          { members: { some: { userId: requesterUserId, leftAt: null } } },
+          { members: { some: { userId: runtimeUser.id, leftAt: null } } },
+        ] },
+        select: { id: true },
+      });
+      if (existing) return { conversationId: existing.id, created: false };
+      const conversation = await tx.conversation.create({
+        data: { type: "DIRECT", members: { create: [
+          { userId: requesterUserId, role: "OWNER" },
+          { userId: runtimeUser.id, role: "MEMBER" },
+        ] } },
+        select: { id: true },
+      });
+      return { conversationId: conversation.id, created: true };
+    });
   }
 
   async update(botId: string, value: unknown) {
@@ -71,13 +144,40 @@ export class BotService {
     }
     if ("about" in value) data.about = text(value.about, 500);
     if (!Object.keys(data).length) throw new ApiError(422, "VALIDATION_FAILED", "No supported bot fields were supplied.");
-    return toView(await this.db.bot.update({ where: { id: current.id }, data }));
+    const updated = await this.db.$transaction(async (tx) => {
+      const bot = await tx.bot.update({ where: { id: current.id }, data });
+      // Keep the SALLAM conversation sender profile in sync with the bot card.
+      if (data.displayName && current.runtimeUserId) {
+        await tx.user.updateMany({
+          where: { id: current.runtimeUserId, isBot: true },
+          data: { displayName: data.displayName },
+        });
+      }
+      return bot;
+    });
+    return toView(updated);
   }
 
   async delete(botId: string) {
     const bot = await this.ownedBot(botId);
-    await this.db.bot.delete({ where: { id: bot.id } });
-    return toView(bot);
+    const now = new Date();
+    await this.db.$transaction(async (tx) => {
+      if (bot.runtimeUserId) {
+        // Retain message history and sender identity, but detach the deleted bot
+        // from active chats so it cannot remain as an orphaned group participant.
+        await tx.conversationMember.updateMany({
+          where: { userId: bot.runtimeUserId, leftAt: null },
+          data: { leftAt: now },
+        });
+        await tx.user.updateMany({
+          where: { id: bot.runtimeUserId, isBot: true },
+          data: { isActive: false },
+        });
+      }
+      // BotUpdate rows cascade with Bot; the human owner and chat history do not.
+      await tx.bot.delete({ where: { id: bot.id } });
+    });
+    return toView({ ...bot, isActive: false });
   }
 
   async regenerateToken(botId: string) {
@@ -126,30 +226,210 @@ export class BotService {
     const message = text(value.text, 4000);
     if (!chatId || !message) throw new ApiError(422, "VALIDATION_FAILED", "Chat ID and message text are required.");
     const bot = await this.ownedBot(botId);
-    const allocated = await this.db.bot.update({ where: { id: bot.id }, data: { nextUpdateId: { increment: 1 } }, select: { nextUpdateId: true } });
-    const updateId = allocated.nextUpdateId - 1;
-    const payload = { update_id: updateId, type, chat_id: chatId, text: message, created_at: new Date().toISOString() };
-    const saved = await this.db.botUpdate.create({ data: { botId: bot.id, updateId, type, payload } });
-    return { update_id: saved.updateId, type: saved.type, payload: saved.payload, created_at: saved.createdAt.toISOString(), webhook: bot.webhookUrl && bot.webhookSecretHash ? { url: bot.webhookUrl, secretHash: bot.webhookSecretHash } : null };
+    const payloadBase = {
+      type,
+      chat_id: chatId,
+      text: message,
+      ...(typeof value.message_id === "string" && value.message_id.length <= 64 ? { message_id: value.message_id } : {}),
+      ...(typeof value.from_user_id === "string" && value.from_user_id.length <= 64 ? { from_user_id: value.from_user_id } : {}),
+      created_at: (() => {
+        const supplied = typeof value.created_at === "string" && value.created_at.length <= 40
+          ? new Date(value.created_at)
+          : null;
+        return supplied && Number.isFinite(supplied.getTime()) ? supplied.toISOString() : new Date().toISOString();
+      })(),
+    };
+
+    // Allocate the monotonic update ID and persist its payload in the same
+    // transaction. The Bot row update serializes concurrent producers so a
+    // later update cannot become visible before an earlier one is inserted.
+    const saved = await this.db.$transaction(async (tx) => {
+      const allocated = await tx.bot.update({
+        where: { id: bot.id },
+        data: { nextUpdateId: { increment: 1 } },
+        select: { nextUpdateId: true },
+      });
+      const updateId = allocated.nextUpdateId - 1;
+      const payload = { update_id: updateId, ...payloadBase };
+      return tx.botUpdate.create({
+        data: { botId: bot.id, updateId, type, payload },
+      });
+    });
+
+    return {
+      update_id: saved.updateId,
+      type: saved.type,
+      payload: saved.payload,
+      created_at: saved.createdAt.toISOString(),
+      webhook: Boolean(bot.webhookUrl && bot.webhookSecretHash),
+    };
   }
 
-  async deliverWebhook(botId: string, url: string, secretHash: string, update: unknown) {
-    const body = JSON.stringify(update);
-    let status = 0;
-    let error: string | null = null;
+  /**
+   * Claims only the oldest pending update in a short transaction, then sends
+   * it outside the transaction. A lease prevents concurrent dispatchers from
+   * delivering the same update; expiry recovers work after a Worker crash.
+   * Failed attempts use per-update exponential backoff and remain pollable.
+   */
+  async deliverPendingWebhook(botId: string): Promise<boolean> {
+    const leaseToken = crypto.randomUUID();
+    const now = new Date();
+    const claim = await this.db.$transaction(async (tx) => {
+      const bot = await tx.bot.findFirst({
+        where: { id: botId, ownerUserId: this.ownerUserId, isActive: true },
+        select: { id: true, webhookUrl: true, webhookSecretHash: true },
+      });
+      if (!bot?.webhookUrl || !bot.webhookSecretHash) return null;
+
+      const pending = await tx.botUpdate.findFirst({
+        where: { botId },
+        orderBy: { updateId: "asc" },
+        select: {
+          id: true,
+          updateId: true,
+          payload: true,
+          deliveryAttempts: true,
+          nextAttemptAt: true,
+          deliveryLeaseExpiresAt: true,
+        },
+      });
+      if (!pending) return null;
+      if (pending.nextAttemptAt && pending.nextAttemptAt.getTime() > now.getTime()) return null;
+      if (pending.deliveryLeaseExpiresAt && pending.deliveryLeaseExpiresAt.getTime() > now.getTime()) return null;
+
+      const claimed = await tx.botUpdate.updateMany({
+        where: {
+          id: pending.id,
+          AND: [
+            { OR: [{ deliveryLeaseExpiresAt: null }, { deliveryLeaseExpiresAt: { lte: now } }] },
+            { OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] },
+          ],
+        },
+        data: {
+          deliveryLeaseToken: leaseToken,
+          deliveryLeaseExpiresAt: new Date(now.getTime() + 30_000),
+          deliveryAttempts: { increment: 1 },
+        },
+      });
+      if (claimed.count !== 1) return null;
+      return {
+        updateId: pending.updateId,
+        payload: pending.payload,
+        attempts: pending.deliveryAttempts + 1,
+        webhookUrl: bot.webhookUrl,
+        webhookSecretHash: bot.webhookSecretHash,
+      };
+    }, { maxWait: 5000, timeout: 8000 });
+
+    if (!claim) return false;
+
+    const body = JSON.stringify(claim.payload);
+    let status: number | null = null;
+    let deliveryError: string | null = null;
     try {
-      const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secretHash), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+      const key = await crypto.subtle.importKey(
+        "raw",
+        new TextEncoder().encode(claim.webhookSecretHash),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"],
+      );
       const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
       const hex = Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, "0")).join("");
-      const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-sallam-signature": "sha256=" + hex }, body, redirect: "error", signal: AbortSignal.timeout(8000) });
+      const response = await fetch(claim.webhookUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-sallam-signature": "sha256=" + hex,
+          "x-sallam-bot-id": botId,
+          "x-sallam-update-id": String(claim.updateId),
+        },
+        body,
+        redirect: "error",
+        signal: AbortSignal.timeout(8000),
+      });
       status = response.status;
-      if (!response.ok) error = "Webhook returned HTTP " + response.status;
+      if (!response.ok) deliveryError = "Webhook returned HTTP " + response.status;
+      await response.body?.cancel().catch(() => undefined);
     } catch (cause) {
-      error = cause instanceof Error ? cause.message.slice(0, 500) : "Webhook delivery failed.";
+      // Do not persist or expose raw fetch errors: runtimes may include the
+      // webhook URL (which can contain sensitive query parameters).
+      deliveryError = cause instanceof Error && cause.name === "TimeoutError"
+        ? "Webhook request timed out."
+        : "Webhook network request failed.";
     }
-    await this.db.bot.updateMany({ where: { id: botId, ownerUserId: this.ownerUserId }, data: {
-      webhookLastStatus: status || null, webhookLastError: error, webhookLastDeliveryAt: new Date(),
-    } });
+
+    const completedAt = new Date();
+    if (deliveryError === null && status !== null && status >= 200 && status < 300) {
+      const acknowledged = await this.db.$transaction(async (tx) => {
+        const currentBot = await tx.bot.findFirst({
+          where: { id: botId, ownerUserId: this.ownerUserId, isActive: true },
+          select: { webhookUrl: true, webhookSecretHash: true },
+        });
+        const configurationUnchanged =
+          currentBot?.webhookUrl === claim.webhookUrl &&
+          currentBot.webhookSecretHash === claim.webhookSecretHash;
+        if (configurationUnchanged) {
+          await tx.botUpdate.deleteMany({
+            where: { botId, updateId: claim.updateId, deliveryLeaseToken: leaseToken },
+          });
+        } else {
+          // The endpoint changed while the request was in flight. Keep the
+          // update for the new endpoint; delivery is at-least-once by design.
+          await tx.botUpdate.updateMany({
+            where: { botId, updateId: claim.updateId, deliveryLeaseToken: leaseToken },
+            data: {
+              deliveryLeaseToken: null,
+              deliveryLeaseExpiresAt: null,
+              nextAttemptAt: completedAt,
+              lastDeliveryError: "Webhook configuration changed during delivery.",
+            },
+          });
+        }
+        await tx.bot.updateMany({
+          where: { id: botId, ownerUserId: this.ownerUserId },
+          data: {
+            webhookLastStatus: status,
+            webhookLastError: configurationUnchanged ? null : "Webhook configuration changed during delivery.",
+            webhookLastDeliveryAt: completedAt,
+          },
+        });
+        return configurationUnchanged;
+      }, { maxWait: 5000, timeout: 8000 });
+      return acknowledged;
+    }
+
+    const baseDelayMs = Math.min(60_000 * (2 ** Math.min(claim.attempts - 1, 6)), 3_600_000);
+    const retryAt = new Date(completedAt.getTime() + baseDelayMs);
+    const safeError = deliveryError ?? "Webhook delivery failed.";
+    await this.db.$transaction(async (tx) => {
+      await tx.botUpdate.updateMany({
+        where: { botId, updateId: claim.updateId, deliveryLeaseToken: leaseToken },
+        data: {
+          deliveryLeaseToken: null,
+          deliveryLeaseExpiresAt: null,
+          nextAttemptAt: retryAt,
+          lastDeliveryError: safeError,
+        },
+      });
+      await tx.bot.updateMany({
+        where: { id: botId, ownerUserId: this.ownerUserId },
+        data: {
+          webhookLastStatus: status,
+          webhookLastError: safeError,
+          webhookLastDeliveryAt: completedAt,
+        },
+      });
+    }, { maxWait: 5000, timeout: 8000 });
+    return false;
+  }
+
+  async deliverWebhook(botId: string) {
+    // Drain a small bounded batch immediately after a new update. If the oldest
+    // update is leased or in backoff, stop; the scheduled dispatcher retries it.
+    for (let delivered = 0; delivered < 10; delivered += 1) {
+      if (!(await this.deliverPendingWebhook(botId))) break;
+    }
   }
 
   private async ownedBot(botId: string) {

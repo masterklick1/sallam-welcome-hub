@@ -90,6 +90,8 @@ model User {
   avatarKey         String?
   bio               String?  @db.VarChar(500)
   isActive          Boolean  @default(true)
+  // System principals (bots) are not human login accounts.
+  isBot             Boolean  @default(false)
   // EVERYONE | CONTACTS | NOBODY
   showOnlineTo      String   @default("EVERYONE") @db.VarChar(16)
   messagesFrom      String   @default("EVERYONE") @db.VarChar(16)
@@ -110,7 +112,8 @@ model User {
   hiddenMessages    MessageHidden[]       @relation("HiddenMessageUser")
   callsMade         Call[]                @relation("CallCaller")
   callsReceived     Call[]                @relation("CallCallee")
-  bots              Bot[]
+  bots              Bot[]                 @relation("BotOwner")
+  runtimeBot        Bot?                  @relation("BotRuntimeUser")
 
   @@index([createdAt])
 }
@@ -483,9 +486,11 @@ model E2EEEnvelope {
 model Bot {
   id                    String      @id @default(uuid()) @db.Uuid
   ownerUserId           String      @db.Uuid
+  runtimeUserId         String?     @unique @db.Uuid
   username              String      @unique @db.VarChar(32)
   displayName           String      @db.VarChar(80)
   about                 String      @default("") @db.VarChar(500)
+  commands              Json        @default("[]")
   isActive              Boolean     @default(true)
   apiTokenHash          String?     @unique
   apiTokenPrefix        String?     @db.VarChar(16)
@@ -498,21 +503,29 @@ model Bot {
   nextUpdateId          Int         @default(1)
   createdAt             DateTime    @default(now())
   updatedAt             DateTime    @updatedAt
-  owner                 User        @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  owner                 User        @relation("BotOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  runtimeUser           User?       @relation("BotRuntimeUser", fields: [runtimeUserId], references: [id], onDelete: SetNull)
   updates               BotUpdate[]
 
+  @@index([apiTokenPrefix])
   @@index([ownerUserId, createdAt])
 }
 
 model BotUpdate {
-  id        String   @id @default(uuid()) @db.Uuid
-  botId     String   @db.Uuid
-  updateId  Int
-  type      String   @db.VarChar(32)
-  payload   Json
-  createdAt DateTime @default(now())
-  bot       Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+  id                     String   @id @default(uuid()) @db.Uuid
+  botId                  String   @db.Uuid
+  updateId               Int
+  type                   String   @db.VarChar(32)
+  payload                Json
+  createdAt              DateTime @default(now())
+  deliveryAttempts       Int      @default(0)
+  nextAttemptAt          DateTime?
+  deliveryLeaseToken     String?  @db.VarChar(64)
+  deliveryLeaseExpiresAt DateTime?
+  lastDeliveryError      String?  @db.VarChar(500)
+  bot                    Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
 
   @@unique([botId, updateId])
   @@index([botId, createdAt])
+  @@index([botId, updateId, nextAttemptAt, deliveryLeaseExpiresAt])
 }

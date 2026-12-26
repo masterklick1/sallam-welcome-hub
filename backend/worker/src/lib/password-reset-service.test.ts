@@ -56,7 +56,7 @@ describe("PasswordResetService.confirm", () => {
     })).resolves.toEqual({ passwordUpdated: true, sessionsRevoked: true });
 
     expect(prisma.user.findFirst).toHaveBeenCalledWith({
-      where: { email: "person@example.com", emailVerifiedAt: { not: null }, isActive: true },
+      where: { email: "person@example.com", emailVerifiedAt: { not: null }, isActive: true, isBot: false },
       select: { id: true },
     });
     expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
@@ -69,6 +69,7 @@ describe("PasswordResetService.confirm", () => {
         email: "person@example.com",
         emailVerifiedAt: { not: null },
         isActive: true,
+        isBot: false,
       },
       data: { passwordHash: "new-password-hash" },
     });
