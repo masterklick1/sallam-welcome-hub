@@ -10,13 +10,15 @@ const input = {
   createdAt: "2026-12-26T09:00:00.000Z",
 };
 
-function setup(options: { sender?: boolean; conversation?: boolean; bots?: Array<{ id: string; ownerUserId: string; runtimeUserId: string | null }> } = {}) {
+function setup(options: { sender?: boolean; conversation?: boolean; conversationType?: "DIRECT" | "GROUP"; encryptionMode?: "PLAINTEXT" | "E2EE"; bots?: Array<{ id: string; ownerUserId: string; runtimeUserId: string | null; autoReplyEnabled?: boolean; instructions?: string; welcomeMessage?: string }> } = {}) {
   const userFindFirst = vi.fn().mockResolvedValue(options.sender === false ? null : { id: input.senderId });
   const conversationFindFirst = vi.fn().mockResolvedValue(options.conversation === false ? null : {
+    type: options.conversationType ?? "DIRECT",
+    encryptionMode: options.encryptionMode ?? "PLAINTEXT",
     members: [{ userId: input.senderId }, { userId: "bot-runtime-id" }],
   });
   const botFindMany = vi.fn().mockResolvedValue(options.bots ?? [
-    { id: "bot-id", ownerUserId: "bot-owner-id", runtimeUserId: "bot-runtime-id" },
+    { id: "bot-id", ownerUserId: "bot-owner-id", runtimeUserId: "bot-runtime-id", autoReplyEnabled: true, instructions: "Be concise", welcomeMessage: "Hello" },
   ]);
   const db = {
     user: { findFirst: userFindFirst },
@@ -49,7 +51,7 @@ describe("createBotMessageDispatcher", () => {
     }));
     expect(state.botFindMany).toHaveBeenCalledWith({
       where: { runtimeUserId: { in: [input.senderId, "bot-runtime-id"] }, isActive: true },
-      select: { id: true, ownerUserId: true, runtimeUserId: true },
+      select: { id: true, ownerUserId: true, runtimeUserId: true, autoReplyEnabled: true, instructions: true, welcomeMessage: true },
     });
     expect(state.createService).toHaveBeenCalledWith(state.db, "bot-owner-id");
     expect(state.createUpdate).toHaveBeenCalledWith("bot-id", {
@@ -96,5 +98,37 @@ describe("createBotMessageDispatcher", () => {
     expect(state.userFindFirst).not.toHaveBeenCalled();
   });
 
+  it("runs opted-in auto replies only in plaintext direct chats", async () => {
+    const state = setup();
+    const autoReply = vi.fn().mockResolvedValue(undefined);
+    await createBotMessageDispatcher(state.db, true, state.createService, autoReply)(input);
+    expect(autoReply).toHaveBeenCalledWith({
+      id: "bot-id",
+      runtimeUserId: "bot-runtime-id",
+      autoReplyEnabled: true,
+      instructions: "Be concise",
+      welcomeMessage: "Hello",
+    }, input);
+
+    const group = setup({ conversationType: "GROUP" });
+    const groupReply = vi.fn();
+    await createBotMessageDispatcher(group.db, true, group.createService, groupReply)(input);
+    expect(groupReply).not.toHaveBeenCalled();
+
+    const encrypted = setup({ encryptionMode: "E2EE" });
+    const encryptedReply = vi.fn();
+    await createBotMessageDispatcher(encrypted.db, true, encrypted.createService, encryptedReply)(input);
+    expect(encryptedReply).not.toHaveBeenCalled();
+  });
+
+  it("does not auto-reply when the bot owner has not enabled it", async () => {
+    const state = setup({ bots: [{
+      id: "bot-id", ownerUserId: "bot-owner-id", runtimeUserId: "bot-runtime-id",
+      autoReplyEnabled: false, instructions: "", welcomeMessage: "",
+    }] });
+    const autoReply = vi.fn();
+    await createBotMessageDispatcher(state.db, true, state.createService, autoReply)(input);
+    expect(autoReply).not.toHaveBeenCalled();
+  });
 
 });
