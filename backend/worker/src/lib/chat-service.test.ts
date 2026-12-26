@@ -492,6 +492,7 @@ describe("ChatService bot group isolation", () => {
     const userFindFirst = vi.fn().mockResolvedValue(null);
     const service = new ChatService({
       conversationMember: { findFirst: memberFindFirst },
+      conversation: { findFirst: vi.fn().mockResolvedValue({ id: "00000000-0000-4000-8000-000000000002" }) },
       user: { findFirst: userFindFirst },
     } as never, "human-user");
     await expect(service.addGroupMember(
