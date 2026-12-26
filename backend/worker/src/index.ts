@@ -1416,7 +1416,7 @@ export default {
       }
 
 
-      if (["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo", "/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage"].includes(url.pathname)) {
+      if (url.pathname.startsWith("/api/v1/bot-api/")) {
         const response = await handleBotRuntime(request, env, ctx);
         const responseHeaders = new Headers(response.headers);
         cors.forEach((value, key) => responseHeaders.set(key, value));

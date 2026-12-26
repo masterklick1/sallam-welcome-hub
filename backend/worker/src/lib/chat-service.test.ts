@@ -575,3 +575,31 @@ describe("ChatService group bot membership", () => {
     expect(upsert).not.toHaveBeenCalled();
   });
 });
+
+
+describe("ChatService bot group isolation", () => {
+  it("rejects adding a bot to an E2EE group before creating membership", async () => {
+    const botFindFirst = vi.fn();
+    const memberUpsert = vi.fn();
+    const conversationFindFirst = vi.fn()
+      .mockResolvedValueOnce({ id: "e2ee-group" })
+      .mockResolvedValueOnce({ encryptionMode: "E2EE" });
+    const service = new ChatService({
+      conversationMember: {
+        findFirst: vi.fn().mockResolvedValue({ id: "admin-membership", role: "ADMIN" }),
+        findUnique: vi.fn(),
+        upsert: memberUpsert,
+      },
+      conversation: { findFirst: conversationFindFirst },
+      bot: { findFirst: botFindFirst },
+    } as never, "group-admin");
+
+    await expect(service.addGroupBot(
+      "e2ee-group",
+      "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f4",
+    )).rejects.toMatchObject({ status: 409 });
+
+    expect(botFindFirst).not.toHaveBeenCalled();
+    expect(memberUpsert).not.toHaveBeenCalled();
+  });
+});

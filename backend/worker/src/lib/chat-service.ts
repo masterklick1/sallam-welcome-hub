@@ -430,6 +430,15 @@ export class ChatService {
 
   async addGroupBot(conversationId: string, botIdValue: unknown) {
     await this.requireGroupAdmin(conversationId);
+    // Bot principals cannot access E2EE plaintext or device keys. Reject before
+    // creating membership so this never weakens the existing E2EE boundary.
+    const conversation = await this.db.conversation.findFirst({
+      where: { id: conversationId, type: "GROUP" },
+      select: { encryptionMode: true },
+    });
+    if (conversation?.encryptionMode === "E2EE") {
+      throw new ApiError(409, "E2EE_BOT_UNSUPPORTED", "Bots cannot be added to end-to-end encrypted groups.");
+    }
     const botId = cleanString(botIdValue, 64);
     if (!/^[0-9a-f-]{36}$/i.test(botId)) throw new ApiError(422, "VALIDATION_FAILED", "Select a valid bot.");
     const bot = await this.db.bot.findFirst({
