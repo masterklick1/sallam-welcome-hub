@@ -55,6 +55,25 @@ export class BotRuntimeService {
     return this.bot.runtimeUserId;
   }
 
+  async assertCanManageChat(chatIdValue: string | null) {
+    const chatId = chatIdValue?.trim() ?? "";
+    if (!/^[0-9a-f-]{36}$/i.test(chatId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "A valid chat_id is required.");
+    }
+    const membership = await this.db.conversationMember.findFirst({
+      where: {
+        conversationId: chatId,
+        userId: this.bot.runtimeUserId,
+        leftAt: null,
+      },
+      select: { role: true },
+    });
+    if (!membership) throw new ApiError(404, "NOT_FOUND", "Chat not found.");
+    if (membership.role !== "OWNER" && membership.role !== "ADMIN") {
+      throw new ApiError(403, "FORBIDDEN", "Bot must be a chat administrator to manage pinned messages.");
+    }
+  }
+
   async getChat(chatIdValue: string | null) {
     const chatId = chatIdValue?.trim() ?? "";
     if (!/^[0-9a-f-]{36}$/i.test(chatId)) {
