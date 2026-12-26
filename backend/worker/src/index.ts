@@ -750,17 +750,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
                 : new Date().toISOString(),
             }, "message");
             if (ctx && update.webhook) {
-              webhookTasks.push(botService.deliverWebhook(
-                bot.id, update.webhook.url, update.webhook.secretHash, {
-                  update_id: update.update_id,
-                  type: update.type,
-                  chat_id: createdMessage.conversationId,
-                  message_id: typeof messageRecord.id === "string" ? messageRecord.id : undefined,
-                  from_user_id: session.userId,
-                  text: messageText,
-                  created_at: update.created_at,
-                },
-              ).catch((error) => {
+              webhookTasks.push(botService.deliverWebhook(bot.id).catch((error) => {
                 console.warn("[SALLAM_BOT] incoming message webhook failed", String(error));
               }));
             }
@@ -815,7 +805,7 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
         data = publicUpdate;
         if (ctx && webhook) {
           deferred = true;
-          ctx.waitUntil(service.deliverWebhook(botId, webhook.url, webhook.secretHash, publicUpdate)
+          ctx.waitUntil(service.deliverWebhook(botId)
             .catch((error) => console.error("[SALLAM_BOT] webhook task failed", String(error)))
             .finally(() => prisma.$disconnect()));
         }
