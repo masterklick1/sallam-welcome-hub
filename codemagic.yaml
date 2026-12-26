@@ -1,0 +1,159 @@
+workflows:
+  sallam-android-release:
+    name: SALLAM Android Release (local client)
+    max_build_duration: 60
+    instance_type: linux_x2
+    cache:
+      cache_paths:
+        - $HOME/.bun/install/cache
+        - $CM_BUILD_DIR/node_modules
+        - $HOME/.gradle/caches
+    environment:
+      android_signing:
+        - sallam_keystore
+      node: 22
+      java: 21
+      vars:
+        NODE_OPTIONS: "--max-old-space-size=4096"
+    scripts:
+      - name: Install Bun and locked project dependencies
+        script: |
+          set -euo pipefail
+          npm install --global bun@1.5.0
+          bun --version
+          bun install --frozen-lockfile
+
+      - name: Install Capacitor 8 without changing project manifests
+        script: |
+          set -euo pipefail
+          bun add --no-save @capacitor/core@^8 @capacitor/cli@^8 @capacitor/android@^8
+          test -x node_modules/.bin/cap
+
+      - name: Build the SALLAM client into local web assets
+        script: |
+          set -euo pipefail
+          bash scripts/build-sallam-mobile.sh
+          test -s sallam/dist/index.html
+          if grep -R "sallam-go.lovable.app" sallam/dist; then
+            echo "A hosted Lovable URL must not be embedded as the app entry point."
+            exit 1
+          fi
+
+      - name: Generate and sync the native Android project
+        script: |
+          set -euo pipefail
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+          test -s android/app/src/main/AndroidManifest.xml
+          test -s android/app/build.gradle
+
+      - name: Add required Android network and call permissions
+        script: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          android_name = "{http://schemas.android.com/apk/res/android}name"
+          existing = {node.get(android_name) for node in root.findall("uses-permission")}
+          required = (
+              "android.permission.INTERNET",
+              "android.permission.CAMERA",
+              "android.permission.RECORD_AUDIO",
+              "android.permission.MODIFY_AUDIO_SETTINGS",
+          )
+          for permission in required:
+              if permission not in existing:
+                  node = ET.Element("uses-permission")
+                  node.set(android_name, permission)
+                  root.insert(0, node)
+
+          features = {node.get(android_name) for node in root.findall("uses-feature")}
+          for feature in ("android.hardware.camera", "android.hardware.microphone"):
+              if feature not in features:
+                  node = ET.Element("uses-feature")
+                  node.set(android_name, feature)
+                  node.set("{http://schemas.android.com/apk/res/android}required", "false")
+                  root.insert(0, node)
+
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
+          PY
+
+      - name: Configure release signing and monotonically increasing version code
+        script: |
+          set -euo pipefail
+          : "${CM_KEYSTORE_PATH:?Codemagic signing identity sallam_keystore is missing}"
+          : "${CM_KEYSTORE_PASSWORD:?Keystore password is missing}"
+          : "${CM_KEY_ALIAS:?Keystore alias is missing}"
+          : "${CM_KEY_PASSWORD:?Key password is missing}"
+          : "${BUILD_NUMBER:?Codemagic BUILD_NUMBER is missing}"
+          keytool -list -keystore "$CM_KEYSTORE_PATH" -storepass "$CM_KEYSTORE_PASSWORD" -alias "$CM_KEY_ALIAS" >/dev/null
+
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          gradle = Path("android/app/build.gradle")
+          text = gradle.read_text()
+          version_code = int(os.environ["BUILD_NUMBER"])
+          if version_code < 1:
+              raise SystemExit("BUILD_NUMBER must be a positive Android versionCode")
+
+          if not re.search(r"versionCode\s+\d+", text):
+              raise SystemExit("Could not find generated Android defaultConfig versionCode")
+          text, count = re.subn(r"versionCode\s+\d+", f"versionCode {version_code}", text, count=1)
+          if count != 1:
+              raise SystemExit("Could not set Android versionCode")
+
+          signing = """
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv("CM_KEYSTORE_PATH"))
+                      storePassword System.getenv("CM_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("CM_KEY_ALIAS")
+                      keyPassword System.getenv("CM_KEY_PASSWORD")
+                  }
+              }
+          """
+          if "signingConfigs" not in text:
+              match = re.search(r"(?m)^\s*buildTypes\s*\{", text)
+              if not match:
+                  raise SystemExit("Could not find Android buildTypes block")
+              text = text[:match.start()] + signing + "\n" + text[match.start():]
+
+          pattern = r"(buildTypes\s*\{\s*release\s*\{)"
+          text, count = re.subn(pattern, r"\1\n            signingConfig signingConfigs.release", text, count=1)
+          if count != 1:
+              raise SystemExit("Could not attach release signingConfig")
+          gradle.write_text(text)
+          PY
+
+      - name: Build signed release APK and AAB
+        script: |
+          set -euo pipefail
+          cd android
+          ./gradlew --no-daemon clean assembleRelease bundleRelease
+          cd ..
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          AAB="android/app/build/outputs/bundle/release/app-release.aab"
+          test -s "$APK"
+          test -s "$AAB"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$APK"
+          jarsigner -verify "$AAB"
+          mkdir -p build-artifacts
+          cp "$APK" build-artifacts/SALLAM-release.apk
+          cp "$AAB" build-artifacts/SALLAM-release.aab
+
+    artifacts:
+      - build-artifacts/SALLAM-release.apk
+      - build-artifacts/SALLAM-release.aab
+      - android/app/build/outputs/mapping/release/mapping.txt

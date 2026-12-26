@@ -1,0 +1,9 @@
+{
+  "appId": "com.masterklick.sallam",
+  "appName": "SALLAM",
+  "webDir": "sallam/dist",
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  }
+}
