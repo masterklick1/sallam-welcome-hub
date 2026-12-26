@@ -528,6 +528,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       realtimePayload = { event: "conversation_updated", conversationId: result.conversationId };
       realtimeRecipients = result.memberIds;
     } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}\/bots$/i.test(path) && request.method === "POST") {
+      if (!isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) throw new ApiError(404, "NOT_FOUND", "Route not found.");
       const input = await readJsonBody(request);
       const result = await service.addGroupBot(path.split("/")[4]!, typeof input === "object" && input !== null && !Array.isArray(input) ? (input as Record<string, unknown>).botId : null);
       data = { conversationId: result.conversationId, addedBotId: result.addedBotId };
