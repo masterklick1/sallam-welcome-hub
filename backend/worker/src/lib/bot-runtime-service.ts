@@ -369,11 +369,18 @@ export class BotRuntimeService {
       take: limit,
       select: { updateId: true, type: true, payload: true, createdAt: true },
     });
-    return updates.map((update) => ({
-      update_id: update.updateId,
-      type: update.type,
-      ...(typeof update.payload === "object" && update.payload !== null ? update.payload as Record<string, unknown> : {}),
-      created_at: update.createdAt.toISOString(),
-    }));
+    return updates.map((update) => {
+      const payload = typeof update.payload === "object" && update.payload !== null && !Array.isArray(update.payload)
+        ? update.payload as Record<string, unknown>
+        : {};
+      return {
+        ...payload,
+        update_id: update.updateId,
+        type: update.type,
+        created_at: typeof payload.created_at === "string" && payload.created_at.length <= 40
+          ? payload.created_at
+          : update.createdAt.toISOString(),
+      };
+    });
   }
 }
