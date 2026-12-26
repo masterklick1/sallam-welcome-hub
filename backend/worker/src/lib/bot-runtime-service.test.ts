@@ -249,3 +249,65 @@ describe("SALLAM bot runtime getChatAdministrators", () => {
     expect(findFirst).not.toHaveBeenCalled();
   });
 });
+
+
+describe("SALLAM bot runtime getChatMemberCount", () => {
+  const chatId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6";
+
+  it("returns the active member count for a chat the bot has joined", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const count = vi.fn().mockResolvedValue(18);
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      conversationMember: { count, findFirst: vi.fn() },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.getChatMemberCount(chatId)).resolves.toBe(18);
+    expect(count).toHaveBeenCalledWith({
+      where: {
+        conversationId: chatId,
+        leftAt: null,
+        user: { isActive: true },
+        conversation: { members: { some: { userId: bot.runtimeUserId, leftAt: null } } },
+      },
+    });
+  });
+
+  it("returns zero for an empty chat where the bot remains a member", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      conversationMember: {
+        count: vi.fn().mockResolvedValue(0),
+        findFirst: vi.fn().mockResolvedValue({ id: "membership-id" }),
+      },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.getChatMemberCount(chatId)).resolves.toBe(0);
+  });
+
+  it("does not reveal counts for chats the bot has not joined", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      conversationMember: {
+        count: vi.fn().mockResolvedValue(0),
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.getChatMemberCount(chatId)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("rejects malformed chat IDs before querying the database", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const count = vi.fn();
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      conversationMember: { count, findFirst: vi.fn() },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.getChatMemberCount("invalid")).rejects.toMatchObject({ status: 422 });
+    expect(count).not.toHaveBeenCalled();
+  });
+});
