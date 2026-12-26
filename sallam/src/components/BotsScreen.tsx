@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Bot, KeyRound, Plus, RefreshCw, Save, Send, ShieldOff, Trash2, Webhook } from 'lucide-react'
+import { ArrowLeft, Bot, BookOpen, Check, Copy, ExternalLink, Info, KeyRound, Plus, RefreshCw, Save, Send, ShieldOff, Trash2, Webhook } from 'lucide-react'
 import { useChatStore } from '@/store/chatStore'
 import { useAuthStore } from '@/store/auth'
 import { t as translateNow, useT } from '@/lib/i18n'
@@ -87,234 +87,74 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
     }
 
     timer = window.setTimeout(poll, 2500)
-    return () => {
-      cancelled = true
-      if (timer !== undefined) {
-        window.clearTimeout(timer)
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId, selectedBot?.id, selectedBot?.provision_status])
-
-  async function reloadBots(ownerId: string, silent = false) {
-    if (!silent) {
-      setIsLoading(true)
-      setError(null)
-    }
-    try {
-      const data = await listBots(ownerId)
-      setBots(data)
-      setSelectedBotId((prev) => prev ?? data[0]?.id ?? null)
-    } catch (err) {
-      if (!silent) {
-        setError(err instanceof Error ? err.message : t('bots.err.load'))
-      }
-    } finally {
-      if (!silent) {
-        setIsLoading(false)
-      }
-    }
-  }
-
-  async function handleCreate() {
-    if (!userId) return
-    setError(null)
-    setTokenPreview(null)
-    try {
-      const data = await createBot(userId, {
-        display_name: newName,
-        username: newUsername,
-        about: newAbout,
-      })
-      setBots((prev) => [data.bot, ...prev])
-      setSelectedBotId(data.bot.id)
-      setTokenPreview(data.api_token)
-      setNewName('')
-      setNewUsername('')
-      setNewAbout('')
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('bots.err.create'))
-    }
-  }
-
-  async function handleSave() {
-    if (!userId || !selectedBot) return
-    setError(null)
-    try {
-      const updated = await updateBot(userId, selectedBot.id, {
-        display_name: editName,
-        username: editUsername,
-        about: editAbout,
-      })
-      setBots((prev) => prev.map((bot) => (bot.id === updated.id ? updated : bot)))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('bots.err.save'))
-    }
-  }
-
-  async function handleRegenerateToken() {
-    if (!userId || !selectedBot) return
-    setError(null)
-    try {
-      const data = await regenerateBotToken(userId, selectedBot.id)
-      setBots((prev) => prev.map((bot) => (bot.id === data.bot.id ? data.bot : bot)))
-      setTokenPreview(data.api_token)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('bots.err.newKey'))
-    }
-  }
-
-  async function handleRevokeToken() {
-    if (!userId || !selectedBot) return
-    setError(null)
-    try {
-      const data = await revokeBotToken(userId, selectedBot.id)
-      setBots((prev) => prev.map((bot) => (bot.id === data.id ? data : bot)))
-      setTokenPreview(null)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('bots.err.revokeKey'))
-    }
-  }
-
-  async function handleSetWebhook() {
-    if (!userId || !selectedBot) return
-    setError(null)
-    try {
-      const updated = await setBotWebhook(userId, selectedBot.id, {
-        url: webhookUrl,
-        secret: webhookSecret,
-      })
-      setBots((prev) => prev.map((bot) => (bot.id === updated.id ? updated : bot)))
-      setWebhookSecret('')
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('bots.err.saveWebhook'))
-    }
-  }
-
-  async function handleDeleteWebhook() {
-    if (!userId || !selectedBot) return
-    setError(null)
-    try {
-      const updated = await deleteBotWebhook(userId, selectedBot.id)
-      setBots((prev) => prev.map((bot) => (bot.id === updated.id ? updated : bot)))
-      setWebhookUrl('')
-      setWebhookSecret('')
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('bots.err.deleteWebhook'))
-    }
-  }
-
-  async function handleDeleteBot() {
-    if (!userId || !selectedBot) return
-    if (!window.confirm(t('bots.deleteConfirm', { name: selectedBot.display_name }))) return
-    setError(null)
-    setTokenPreview(null)
-    try {
-      await deleteBot(userId, selectedBot.id)
-      const nextBots = bots.filter((bot) => bot.id !== selectedBot.id)
-      setBots(nextBots)
-      setSelectedBotId((prev) => (prev === selectedBot.id ? (nextBots[0]?.id ?? null) : prev))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('bots.err.delete'))
-    }
-  }
-
-  async function handleTestUpdate() {
-    if (!userId || !selectedBot) return
-    setError(null)
-    try {
-      const chatId = `bot:${selectedBot.id}`
-      await createTestUpdate(userId, selectedBot.id, {
-        chat_id: chatId,
-        text: `Manual test at ${new Date().toISOString()}`,
-      })
-      await reloadBots(userId)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('bots.err.test'))
-    }
-  }
-
-  return (
+    return (
     <div className={embedded ? 'h-full' : 'flex flex-col h-full sgo-screen'}>
       {!embedded && (
         <header className="flex items-center gap-3 px-3 pt-12 pb-3 safe-top glass-strong dark:glass-strong-dark z-10">
-          <button
-            onClick={goBack}
-            className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/5 transition-all tap-target"
-          >
+          <button onClick={goBack} aria-label={t('common.back')} className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/5 transition-all tap-target">
             <ArrowLeft size={22} className="text-gray-700 dark:text-gray-300" />
           </button>
-          <h1 className="text-[20px] font-bold text-gray-900 dark:text-gray-100">{t('settings.bots')}</h1>
+          <div className="min-w-0">
+            <h1 className="text-[20px] font-bold text-gray-900 dark:text-gray-100">{t('bots.pageTitle')}</h1>
+            <p className="text-xs text-gray-500 dark:text-gray-400">{t('bots.pageSubtitle')}</p>
+          </div>
         </header>
       )}
 
       <div className={embedded ? 'p-4 space-y-5' : 'flex-1 overflow-y-auto overscroll-contain p-4 space-y-5'}>
+        <section className="rounded-2xl border border-brand/20 bg-brand/5 dark:bg-brand/10 p-4 space-y-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-brand/10 flex items-center justify-center shrink-0"><Bot size={21} className="text-brand" /></div>
+            <div className="min-w-0">
+              <h2 className="font-semibold text-gray-900 dark:text-gray-100">{t('bots.welcomeTitle')}</h2>
+              <p className="text-sm text-gray-600 dark:text-gray-300 mt-1">{t('bots.welcomeText')}</p>
+            </div>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-3">
+            <div className="rounded-xl bg-white/70 dark:bg-black/10 p-3"><span className="text-xs font-semibold text-brand">1.</span><p className="text-sm font-medium mt-1">{t('bots.stepCreate')}</p><p className="text-xs text-gray-500 mt-1">{t('bots.stepCreateDesc')}</p></div>
+            <div className="rounded-xl bg-white/70 dark:bg-black/10 p-3"><span className="text-xs font-semibold text-brand">2.</span><p className="text-sm font-medium mt-1">{t('bots.stepConnect')}</p><p className="text-xs text-gray-500 mt-1">{t('bots.stepConnectDesc')}</p></div>
+            <div className="rounded-xl bg-white/70 dark:bg-black/10 p-3"><span className="text-xs font-semibold text-brand">3.</span><p className="text-sm font-medium mt-1">{t('bots.stepLaunch')}</p><p className="text-xs text-gray-500 mt-1">{t('bots.stepLaunchDesc')}</p></div>
+          </div>
+          <p className="text-xs text-gray-500 dark:text-gray-400 flex items-start gap-2"><Info size={14} className="shrink-0 mt-0.5" />{t('bots.currentLimit')}</p>
+        </section>
+
         <section className="glass dark:glass-dark rounded-2xl p-4">
-          <h2 className="text-sm font-semibold text-gray-800 dark:text-gray-100 mb-3">{t('bots.create')}</h2>
-          <div className="grid gap-2">
-            <input
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder={t('bots.name')}
-              className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm"
-            />
-            <input
-              value={newUsername}
-              onChange={(e) => setNewUsername(e.target.value.toLowerCase())}
-              placeholder={t('bots.login')}
-              className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm"
-            />
-            <textarea
-              value={newAbout}
-              onChange={(e) => setNewAbout(e.target.value)}
-              placeholder={t('bots.about')}
-              rows={2}
-              className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm resize-none"
-            />
-            <button
-              onClick={() => void handleCreate()}
-              className="mt-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-brand text-white font-medium hover:bg-brand/90 transition"
-            >
-              <Plus size={16} />
-              {t('common.create')}
+          <div className="mb-3">
+            <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{t('bots.create')}</h2>
+            <p className="text-xs text-gray-500 mt-1">{t('bots.createHint')}</p>
+          </div>
+          <div className="grid gap-3">
+            <label className="grid gap-1 text-xs font-medium text-gray-700 dark:text-gray-300">
+              {t('bots.fieldName')}
+              <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={t('bots.nameExample')} className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm font-normal" />
+            </label>
+            <label className="grid gap-1 text-xs font-medium text-gray-700 dark:text-gray-300">
+              {t('bots.fieldUsername')}
+              <input value={newUsername} onChange={(e) => setNewUsername(e.target.value.toLowerCase())} placeholder={t('bots.login')} autoCapitalize="none" autoCorrect="off" className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm font-normal" />
+              <span className="font-normal text-gray-500">{t('bots.usernameHint')}</span>
+            </label>
+            <label className="grid gap-1 text-xs font-medium text-gray-700 dark:text-gray-300">
+              {t('bots.fieldAbout')}
+              <textarea value={newAbout} onChange={(e) => setNewAbout(e.target.value)} placeholder={t('bots.aboutExample')} rows={2} className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm font-normal resize-none" />
+            </label>
+            <button onClick={() => void handleCreate()} disabled={!newName.trim() || !newUsername.trim()} className="mt-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-brand text-white font-medium hover:bg-brand/90 transition disabled:opacity-50 disabled:cursor-not-allowed">
+              <Plus size={16} />{t('bots.createAction')}
             </button>
           </div>
         </section>
 
         <section className="glass dark:glass-dark rounded-2xl p-4">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-semibold text-gray-800 dark:text-gray-100">{t('bots.mine')}</h2>
-            <button
-              onClick={() => userId && void reloadBots(userId)}
-              className="inline-flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 hover:text-brand transition"
-            >
-              <RefreshCw size={13} />
-              {t('common.refresh')}
-            </button>
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <div><h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{t('bots.mine')}</h2><p className="text-xs text-gray-500 mt-1">{t('bots.mineHint')}</p></div>
+            <button onClick={() => userId && void reloadBots(userId)} className="inline-flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 hover:text-brand transition"><RefreshCw size={13} />{t('common.refresh')}</button>
           </div>
-          {isLoading ? (
-            <div className="text-sm text-gray-500">{t('common.loading')}</div>
-          ) : bots.length === 0 ? (
-            <div className="text-sm text-gray-500">{t('bots.empty')}</div>
+          {isLoading ? <div className="text-sm text-gray-500">{t('common.loading')}</div> : bots.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-gray-300 dark:border-white/15 p-4 text-center"><Bot size={24} className="mx-auto text-gray-400 mb-2" /><p className="text-sm font-medium">{t('bots.empty')}</p><p className="text-xs text-gray-500 mt-1">{t('bots.emptyHint')}</p></div>
           ) : (
             <div className="space-y-2">
               {bots.map((bot) => (
-                <button
-                  key={bot.id}
-                  onClick={() => setSelectedBotId(bot.id)}
-                  className={`w-full text-left rounded-xl border px-3 py-2.5 transition ${
-                    selectedBotId === bot.id
-                      ? 'border-brand bg-brand/10'
-                      : 'border-white/30 dark:border-white/10 bg-white/60 dark:bg-[#182333]'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <Bot size={14} className="text-brand" />
-                    <span className="text-sm font-medium">{bot.display_name}</span>
-                    <span className={`ml-auto rounded-full px-2 py-0.5 text-[10px] font-semibold ${provisionStatusClasses(bot.provision_status)}`}>
-                      {provisionStatusLabel(bot.provision_status)}
-                    </span>
-                  </div>
+                <button key={bot.id} onClick={() => setSelectedBotId(bot.id)} className={'w-full text-left rounded-xl border px-3 py-3 transition ' + (selectedBotId === bot.id ? 'border-brand bg-brand/10' : 'border-white/30 dark:border-white/10 bg-white/60 dark:bg-[#182333]')}>
+                  <div className="flex items-center gap-2"><Bot size={16} className="text-brand shrink-0" /><span className="text-sm font-medium truncate">{bot.display_name}</span><span className={'ml-auto shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold ' + provisionStatusClasses(bot.provision_status)}>{provisionStatusLabel(bot.provision_status)}</span></div>
                   <div className="text-xs text-gray-500 mt-1">@{bot.username}</div>
                 </button>
               ))}
@@ -324,126 +164,80 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
 
         {selectedBot && (
           <section className="glass dark:glass-dark rounded-2xl p-4 space-y-4">
-            <h2 className="text-sm font-semibold text-gray-800 dark:text-gray-100">{t('bots.manage')}</h2>
-            <input
-              value={editName}
-              onChange={(e) => setEditName(e.target.value)}
-              className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm w-full"
-            />
-            <input
-              value={editUsername}
-              onChange={(e) => setEditUsername(e.target.value.toLowerCase())}
-              className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm w-full"
-            />
-            <textarea
-              value={editAbout}
-              onChange={(e) => setEditAbout(e.target.value)}
-              rows={2}
-              className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm w-full resize-none"
-            />
+            <div>
+              <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{t('bots.manage')} · {selectedBot.display_name}</h2>
+              <p className="text-xs text-gray-500 mt-1">{t('bots.manageHint')}</p>
+            </div>
+            <div className="grid gap-3">
+              <label className="grid gap-1 text-xs font-medium text-gray-700 dark:text-gray-300">{t('bots.fieldName')}<input value={editName} onChange={(e) => setEditName(e.target.value)} className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm font-normal w-full" /></label>
+              <label className="grid gap-1 text-xs font-medium text-gray-700 dark:text-gray-300">{t('bots.fieldUsername')}<input value={editUsername} onChange={(e) => setEditUsername(e.target.value.toLowerCase())} autoCapitalize="none" autoCorrect="off" className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm font-normal w-full" /></label>
+              <label className="grid gap-1 text-xs font-medium text-gray-700 dark:text-gray-300">{t('bots.fieldAbout')}<textarea value={editAbout} onChange={(e) => setEditAbout(e.target.value)} rows={2} className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm font-normal w-full resize-none" /></label>
+            </div>
             <div className="flex flex-wrap gap-2">
-              <button
-                onClick={() => void handleSave()}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-brand text-white text-sm"
-              >
-                <Save size={14} />
-                {t('common.save')}
-              </button>
-              <button
-                onClick={() => void handleRegenerateToken()}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500 text-white text-sm"
-              >
-                <KeyRound size={14} />
-                {t('bots.newKey')}
-              </button>
-              <button
-                onClick={() => void handleRevokeToken()}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-500 text-white text-sm"
-              >
-                <ShieldOff size={14} />
-                {t('bots.revokeKey')}
-              </button>
-              <button
-                onClick={() => void handleDeleteBot()}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-700 text-white text-sm"
-              >
-                <Trash2 size={14} />
-                {t('bots.delete')}
-              </button>
+              <button onClick={() => void handleSave()} className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-brand text-white text-sm"><Save size={14} />{t('common.save')}</button>
+              <button onClick={() => void handleDeleteBot()} className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-rose-700 text-white text-sm"><Trash2 size={14} />{t('bots.delete')}</button>
             </div>
-            <div className="rounded-xl border border-white/40 dark:border-white/10 p-3 space-y-1 text-xs text-gray-600 dark:text-gray-300">
-              <div className="flex items-center gap-2">
-                <span className="font-semibold">Provision:</span>
-                <span className={`rounded-full px-2 py-0.5 font-semibold ${provisionStatusClasses(selectedBot.provision_status)}`}>
-                  {provisionStatusLabel(selectedBot.provision_status)}
-                </span>
-              </div>
-              <div>SALLAM bot ID: {selectedBot.id}</div>
-              {selectedBot.provision_status === 'pending' ? <div>{t('bots.autoRefresh')}</div> : null}
-              {selectedBot.provision_error ? <div>{t('bots.error', { text: selectedBot.provision_error })}</div> : null}
+            <div className="rounded-xl border border-white/40 dark:border-white/10 p-3 space-y-2 text-xs text-gray-600 dark:text-gray-300">
+              <div className="flex items-center gap-2"><span className="font-semibold">{t('bots.statusLabel')}</span><span className={'rounded-full px-2 py-1 font-semibold ' + provisionStatusClasses(selectedBot.provision_status)}>{provisionStatusLabel(selectedBot.provision_status)}</span></div>
+              <p>{t('bots.statusExplanation')}</p>
+              {selectedBot.provision_status === 'pending' ? <p>{t('bots.autoRefresh')}</p> : null}
+              {selectedBot.provision_error ? <p className="text-red-600">{t('bots.error', { text: selectedBot.provision_error })}</p> : null}
             </div>
-            <div className="rounded-xl border border-white/40 dark:border-white/10 p-3 space-y-2">
-              <div className="text-xs font-semibold text-gray-700 dark:text-gray-200 uppercase tracking-wide">Webhook</div>
-              <input
-                value={webhookUrl}
-                onChange={(e) => setWebhookUrl(e.target.value)}
-                placeholder="https://example.com/bot-webhook"
-                className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm w-full"
-              />
-              <input
-                value={webhookSecret}
-                onChange={(e) => setWebhookSecret(e.target.value)}
-                placeholder={t('bots.secret')}
-                className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm w-full"
-              />
-              <div className="flex flex-wrap gap-2">
-                <button
-                  onClick={() => void handleSetWebhook()}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 text-white text-sm"
-                >
-                  <Webhook size={14} />
-                  {t('bots.saveWebhook')}
-                </button>
-                <button
-                  onClick={() => void handleDeleteWebhook()}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-500 text-white text-sm"
-                >
-                  <ShieldOff size={14} />
-                  {t('bots.deleteWebhook')}
-                </button>
-                <button
-                  onClick={() => void handleTestUpdate()}
-                  disabled={!selectedBotReady}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 text-white text-sm disabled:opacity-60 disabled:cursor-not-allowed"
-                >
-                  <Send size={14} />
-                  {t('bots.test')}
-                </button>
+
+            <details className="rounded-xl border border-white/40 dark:border-white/10 overflow-hidden">
+              <summary className="cursor-pointer list-none flex items-center justify-between gap-3 p-3"><span className="flex items-center gap-2 text-sm font-semibold"><KeyRound size={16} />{t('bots.credentialsTitle')}</span><span className="text-xs text-gray-500">{t('bots.developerOnly')}</span></summary>
+              <div className="px-3 pb-3 space-y-3">
+                <p className="text-xs text-gray-500">{t('bots.credentialsHelp')}</p>
+                <div className="flex flex-wrap gap-2">
+                  <button onClick={() => void handleRegenerateToken()} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs"><KeyRound size={13} />{t('bots.newKey')}</button>
+                  <button onClick={() => void handleRevokeToken()} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-500 text-white text-xs"><ShieldOff size={13} />{t('bots.revokeKey')}</button>
+                </div>
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">{t('bots.tokenWarning')}</p>
               </div>
-              <div className="text-xs text-gray-500 dark:text-gray-400 space-y-1">
-                <div>Last webhook status: {selectedBot.webhook_last_status ?? 0}</div>
-                {selectedBot.webhook_last_error ? <div>Last error: {selectedBot.webhook_last_error}</div> : null}
-                {selectedBot.webhook_last_delivery_at ? <div>Last delivery: {selectedBot.webhook_last_delivery_at}</div> : null}
+            </details>
+
+            <details className="rounded-xl border border-white/40 dark:border-white/10 overflow-hidden">
+              <summary className="cursor-pointer list-none flex items-center justify-between gap-3 p-3"><span className="flex items-center gap-2 text-sm font-semibold"><Webhook size={16} />{t('bots.webhookTitle')}</span><span className="text-xs text-gray-500">{t('bots.developerOnly')}</span></summary>
+              <div className="px-3 pb-3 space-y-3">
+                <p className="text-xs text-gray-500">{t('bots.webhookHelp')}</p>
+                <label className="grid gap-1 text-xs font-medium">{t('bots.webhookUrlLabel')}<input value={webhookUrl} onChange={(e) => setWebhookUrl(e.target.value)} placeholder="https://your-domain.com/sallam-webhook" type="url" autoCapitalize="none" className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm font-normal w-full" /></label>
+                <label className="grid gap-1 text-xs font-medium">{t('bots.webhookSecretLabel')}<input value={webhookSecret} onChange={(e) => setWebhookSecret(e.target.value)} placeholder={t('bots.webhookSecretPlaceholder')} type="password" minLength={16} autoComplete="new-password" className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm font-normal w-full" /><span className="text-[11px] font-normal text-gray-500">{t('bots.webhookSecretHint')}</span></label>
+                <div className="flex flex-wrap gap-2">
+                  <button onClick={() => void handleSetWebhook()} disabled={!webhookUrl.trim() || webhookSecret.length < 16} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs disabled:opacity-50"><Webhook size={13} />{t('bots.saveWebhook')}</button>
+                  <button onClick={() => void handleDeleteWebhook()} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-500 text-white text-xs"><ShieldOff size={13} />{t('bots.deleteWebhook')}</button>
+                  <button onClick={() => void handleTestUpdate()} disabled={!selectedBotReady} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 text-white text-xs disabled:opacity-50"><Send size={13} />{t('bots.test')}</button>
+                </div>
+                <div className="text-xs text-gray-500 space-y-1"><p>{t('bots.lastWebhookStatus')}: {selectedBot.webhook_last_status ?? t('bots.notChecked')}</p>{selectedBot.webhook_last_error ? <p className="text-red-600">{selectedBot.webhook_last_error}</p> : null}{selectedBot.webhook_last_delivery_at ? <p>{t('bots.lastDelivery')}: {selectedBot.webhook_last_delivery_at}</p> : null}</div>
               </div>
-            </div>
+            </details>
           </section>
         )}
 
         {tokenPreview && (
-          <section className="glass dark:glass-dark rounded-2xl p-4">
-            <h2 className="text-sm font-semibold text-gray-800 dark:text-gray-100 mb-2">{t('bots.keyOnce')}</h2>
-            <code className="block text-xs break-all bg-black/80 text-emerald-300 p-3 rounded-xl">{tokenPreview}</code>
+          <section className="rounded-2xl border border-amber-300/60 bg-amber-50 dark:bg-amber-950/30 p-4 space-y-2">
+            <div className="flex items-center gap-2 text-amber-800 dark:text-amber-200"><KeyRound size={17} /><h2 className="text-sm font-semibold">{t('bots.keyOnce')}</h2></div>
+            <p className="text-xs text-amber-800 dark:text-amber-200">{t('bots.keyOnceHelp')}</p>
+            <code className="block text-xs break-all bg-black/85 text-emerald-300 p-3 rounded-xl select-all">{tokenPreview}</code>
+            <button onClick={() => { void navigator.clipboard.writeText(tokenPreview).then(() => window.alert(t('bots.tokenCopied'))).catch(() => window.alert(t('bots.tokenCopyFailed'))) }} className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-600 text-white text-sm"><Copy size={14} />{t('common.copy')}</button>
           </section>
         )}
 
-        {error && (
-          <section className="rounded-2xl p-3 bg-red-100/80 dark:bg-red-900/40 text-red-700 dark:text-red-300 text-sm">
-            {error}
-          </section>
-        )}
+        <details className="glass dark:glass-dark rounded-2xl p-4">
+          <summary className="cursor-pointer list-none flex items-center gap-2 font-semibold text-sm"><BookOpen size={17} className="text-brand" />{t('bots.guideTitle')}</summary>
+          <div className="pt-3 space-y-3 text-sm text-gray-600 dark:text-gray-300">
+            <p>{t('bots.guideIntro')}</p>
+            <div><p className="font-semibold text-gray-900 dark:text-gray-100">{t('bots.guideStep1Title')}</p><p className="text-xs mt-1">{t('bots.guideStep1Text')}</p></div>
+            <div><p className="font-semibold text-gray-900 dark:text-gray-100">{t('bots.guideStep2Title')}</p><p className="text-xs mt-1">{t('bots.guideStep2Text')}</p></div>
+            <div><p className="font-semibold text-gray-900 dark:text-gray-100">{t('bots.guideStep3Title')}</p><p className="text-xs mt-1">{t('bots.guideStep3Text')}</p></div>
+            <div><p className="font-semibold text-gray-900 dark:text-gray-100">{t('bots.guideStep4Title')}</p><p className="text-xs mt-1">{t('bots.guideStep4Text')}</p></div>
+            <p className="text-xs flex items-start gap-2"><Info size={14} className="shrink-0 mt-0.5" />{t('bots.guideLimit')}</p>
+          </div>
+        </details>
 
+        {error && <section role="alert" className="rounded-2xl p-3 bg-red-100/80 dark:bg-red-900/40 text-red-700 dark:text-red-300 text-sm">{error}</section>}
         {!embedded && <div className="safe-bottom" />}
       </div>
     </div>
   )
+}
 }
