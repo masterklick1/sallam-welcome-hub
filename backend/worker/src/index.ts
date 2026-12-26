@@ -819,8 +819,8 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
 async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   if (!env.DATABASE_URL) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Bot runtime is not configured.");
   const url = new URL(request.url);
-  const getMethods = ["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo", "/api/v1/bot-api/getChat", "/api/v1/bot-api/getChatMember", "/api/v1/bot-api/getChatAdministrators", "/api/v1/bot-api/getChatMemberCount", "/api/v1/bot-api/getChatHistory"];
-  const postMethods = ["/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage", "/api/v1/bot-api/addChatMember", "/api/v1/bot-api/kickChatMember", "/api/v1/bot-api/promoteChatMember", "/api/v1/bot-api/demoteChatMember", "/api/v1/bot-api/setChatTitle", "/api/v1/bot-api/setChatDescription", "/api/v1/bot-api/editMessageText", "/api/v1/bot-api/deleteMessage"];
+  const getMethods = ["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo", "/api/v1/bot-api/getChat", "/api/v1/bot-api/getChatMember", "/api/v1/bot-api/getChatAdministrators", "/api/v1/bot-api/getChatMemberCount", "/api/v1/bot-api/getChatHistory", "/api/v1/bot-api/getMyCommands"];
+  const postMethods = ["/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage", "/api/v1/bot-api/addChatMember", "/api/v1/bot-api/kickChatMember", "/api/v1/bot-api/promoteChatMember", "/api/v1/bot-api/demoteChatMember", "/api/v1/bot-api/setChatTitle", "/api/v1/bot-api/setChatDescription", "/api/v1/bot-api/editMessageText", "/api/v1/bot-api/deleteMessage", "/api/v1/bot-api/setMyCommands", "/api/v1/bot-api/deleteMyCommands"];
   if ((getMethods.includes(url.pathname) && request.method !== "GET") ||
       (postMethods.includes(url.pathname) && request.method !== "POST")) {
     throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
@@ -1019,6 +1019,19 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
     }
     if (url.pathname === "/api/v1/bot-api/getChat") {
       return json({ success: true, data: await runtime.getChat(url.searchParams.get("chat_id")), error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/getMyCommands") {
+      return json({ success: true, data: runtime.getMyCommands(), error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/setMyCommands") {
+      const input = await readJsonBody(request);
+      const commands = typeof input === "object" && input !== null && !Array.isArray(input)
+        ? (input as Record<string, unknown>).commands
+        : input;
+      return json({ success: true, data: await runtime.setMyCommands(commands), error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/deleteMyCommands") {
+      return json({ success: true, data: await runtime.deleteMyCommands(), error: null });
     }
     if (url.pathname === "/api/v1/bot-api/getMe") {
       return json({ success: true, data: runtime.getMe(), error: null });
