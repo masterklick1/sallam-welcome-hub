@@ -700,9 +700,9 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       ctx?.waitUntil(publishCreatedMessage(env, session.userId, createdMessage.conversationId, createdMessage.message)
         .catch((error) => console.warn("[SALLAM_RT] message relay failed", String(error))));
 
-      // Deliver a bot update only when this is an actual active DIRECT chat
-      // containing the sender and a provisioned bot identity. Group chats and
-      // ordinary human conversations remain on their existing path.
+      // Deliver a bot update when the sender shares an active DIRECT or GROUP
+      // conversation with a provisioned bot identity. Ordinary human chats
+      // remain on their existing path.
       const messageRecord = createdMessage.message as Record<string, unknown>;
       const messageText = typeof messageRecord.text === "string" ? messageRecord.text : "";
       if (messageText.trim() && messageText.length <= 4000) {
