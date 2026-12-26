@@ -5,6 +5,7 @@ import { hashOpaqueToken } from "./auth-crypto";
 type Db = PrismaClient;
 type RuntimeBot = {
   id: string;
+  runtimeUserId: string;
   username: string;
   displayName: string;
   about: string;
@@ -39,7 +40,7 @@ export class BotRuntimeService {
     const bot = await db.bot.findFirst({
       where: { apiTokenPrefix: prefix, isActive: true, apiTokenRevokedAt: null },
       select: {
-        id: true, username: true, displayName: true, about: true, isActive: true,
+        id: true, runtimeUserId: true, username: true, displayName: true, about: true, isActive: true,
         apiTokenHash: true, apiTokenPrefix: true, apiTokenRevokedAt: true, webhookUrl: true,
         webhookLastStatus: true, webhookLastError: true, webhookLastDeliveryAt: true, nextUpdateId: true,
       },
