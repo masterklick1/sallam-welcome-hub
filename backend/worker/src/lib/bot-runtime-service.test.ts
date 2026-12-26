@@ -29,6 +29,8 @@ describe("SALLAM bot runtime polling", () => {
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
     expect(runtime.getMe()).toMatchObject({
       id: bot.id, is_bot: true, username: bot.username, first_name: bot.displayName,
+      can_join_groups: true, can_read_all_group_messages: true,
+      supports_inline_queries: false,
     });
     expect(JSON.stringify(runtime.getMe())).not.toContain(token);
   });
