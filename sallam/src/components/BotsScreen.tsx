@@ -87,7 +87,154 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
     }
 
     timer = window.setTimeout(poll, 2500)
-    return (
+    return () => {
+      cancelled = true
+      if (timer !== undefined) {
+        window.clearTimeout(timer)
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, selectedBot?.id, selectedBot?.provision_status])
+
+  async function reloadBots(ownerId: string, silent = false) {
+    if (!silent) {
+      setIsLoading(true)
+      setError(null)
+    }
+    try {
+      const data = await listBots(ownerId)
+      setBots(data)
+      setSelectedBotId((prev) => prev ?? data[0]?.id ?? null)
+    } catch (err) {
+      if (!silent) {
+        setError(err instanceof Error ? err.message : t('bots.err.load'))
+      }
+    } finally {
+      if (!silent) {
+        setIsLoading(false)
+      }
+    }
+  }
+
+  async function handleCreate() {
+    if (!userId) return
+    setError(null)
+    setTokenPreview(null)
+    try {
+      const data = await createBot(userId, {
+        display_name: newName,
+        username: newUsername,
+        about: newAbout,
+      })
+      setBots((prev) => [data.bot, ...prev])
+      setSelectedBotId(data.bot.id)
+      setTokenPreview(data.api_token)
+      setNewName('')
+      setNewUsername('')
+      setNewAbout('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('bots.err.create'))
+    }
+  }
+
+  async function handleSave() {
+    if (!userId || !selectedBot) return
+    setError(null)
+    try {
+      const updated = await updateBot(userId, selectedBot.id, {
+        display_name: editName,
+        username: editUsername,
+        about: editAbout,
+      })
+      setBots((prev) => prev.map((bot) => (bot.id === updated.id ? updated : bot)))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('bots.err.save'))
+    }
+  }
+
+  async function handleRegenerateToken() {
+    if (!userId || !selectedBot) return
+    setError(null)
+    try {
+      const data = await regenerateBotToken(userId, selectedBot.id)
+      setBots((prev) => prev.map((bot) => (bot.id === data.bot.id ? data.bot : bot)))
+      setTokenPreview(data.api_token)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('bots.err.newKey'))
+    }
+  }
+
+  async function handleRevokeToken() {
+    if (!userId || !selectedBot) return
+    setError(null)
+    try {
+      const data = await revokeBotToken(userId, selectedBot.id)
+      setBots((prev) => prev.map((bot) => (bot.id === data.id ? data : bot)))
+      setTokenPreview(null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('bots.err.revokeKey'))
+    }
+  }
+
+  async function handleSetWebhook() {
+    if (!userId || !selectedBot) return
+    setError(null)
+    try {
+      const updated = await setBotWebhook(userId, selectedBot.id, {
+        url: webhookUrl,
+        secret: webhookSecret,
+      })
+      setBots((prev) => prev.map((bot) => (bot.id === updated.id ? updated : bot)))
+      setWebhookSecret('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('bots.err.saveWebhook'))
+    }
+  }
+
+  async function handleDeleteWebhook() {
+    if (!userId || !selectedBot) return
+    setError(null)
+    try {
+      const updated = await deleteBotWebhook(userId, selectedBot.id)
+      setBots((prev) => prev.map((bot) => (bot.id === updated.id ? updated : bot)))
+      setWebhookUrl('')
+      setWebhookSecret('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('bots.err.deleteWebhook'))
+    }
+  }
+
+  async function handleDeleteBot() {
+    if (!userId || !selectedBot) return
+    if (!window.confirm(t('bots.deleteConfirm', { name: selectedBot.display_name }))) return
+    setError(null)
+    setTokenPreview(null)
+    try {
+      await deleteBot(userId, selectedBot.id)
+      const nextBots = bots.filter((bot) => bot.id !== selectedBot.id)
+      setBots(nextBots)
+      setSelectedBotId((prev) => (prev === selectedBot.id ? (nextBots[0]?.id ?? null) : prev))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('bots.err.delete'))
+    }
+  }
+
+  async function handleTestUpdate() {
+    if (!userId || !selectedBot) return
+    setError(null)
+    try {
+      const chatId = `bot:${selectedBot.id}`
+      await createTestUpdate(userId, selectedBot.id, {
+        chat_id: chatId,
+        text: `Manual test at ${new Date().toISOString()}`,
+      })
+      await reloadBots(userId)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('bots.err.test'))
+    }
+  }
+
+  return (
     <div className={embedded ? 'h-full' : 'flex flex-col h-full sgo-screen'}>
       {!embedded && (
         <header className="flex items-center gap-3 px-3 pt-12 pb-3 safe-top glass-strong dark:glass-strong-dark z-10">
