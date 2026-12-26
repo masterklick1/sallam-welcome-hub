@@ -14,6 +14,20 @@ describe("generateBotReply", () => {
     }));
   });
 
+  it("accepts OpenAI-compatible Qwen chat completion output", async () => {
+    const ai: BotReplyAI = {
+      run: vi.fn().mockResolvedValue({
+        choices: [{ message: { role: "assistant", content: "  Hello from Qwen!  " } }],
+      }),
+    };
+    await expect(generateBotReply(ai, { instructions: "" }, "Hi")).resolves.toBe("Hello from Qwen!");
+  });
+
+  it("accepts output_text model responses", async () => {
+    const ai: BotReplyAI = { run: vi.fn().mockResolvedValue({ output_text: "Hello!" }) };
+    await expect(generateBotReply(ai, { instructions: "" }, "Hi")).resolves.toBe("Hello!");
+  });
+
   it("does not call the model for missing AI or empty input", async () => {
     const ai: BotReplyAI = { run: vi.fn() };
     await expect(generateBotReply(undefined, { instructions: "" }, "Hi")).resolves.toBeNull();
