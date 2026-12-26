@@ -1,5 +1,15 @@
+
+describe("ChatService message transaction limits", () => {
+  it("allows message writes to wait for DB contention and finish beyond Prisma's 5s default", () => {
+    expect(CHAT_MESSAGE_TRANSACTION_OPTIONS).toEqual({
+      maxWait: 10_000,
+      timeout: 15_000,
+    });
+  });
+});
+
 import { describe, expect, it, vi } from "vitest";
-import { ChatService } from "./chat-service";
+import { CHAT_MESSAGE_TRANSACTION_OPTIONS, ChatService } from "./chat-service";
 
 describe("ChatService receipt synchronization", () => {
   it("marks messages delivered to the current recipient and returns outgoing receipt updates", async () => {
