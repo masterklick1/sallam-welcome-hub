@@ -150,28 +150,35 @@ describe("BotService.openChat", () => {
 
 
 describe("BotService.createUpdate message context", () => {
-  it("persists sender and message metadata for polling and webhook consumers", async () => {
-    const createdAt = "2026-12-26T08:30:00.000Z";
+  function makeDatabase(nextUpdateId: number) {
     const botUpdateCreate = vi.fn().mockImplementation(async ({ data }) => ({
+      id: "update-row-id",
       updateId: data.updateId,
       type: data.type,
       payload: data.payload,
-      createdAt: new Date(createdAt),
+      createdAt: new Date("2026-12-26T08:30:00.000Z"),
+    }));
+    const botUpdate = { create: botUpdateCreate };
+    const botUpdateCounter = vi.fn().mockResolvedValue({ nextUpdateId });
+    const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+      bot: { update: botUpdateCounter },
+      botUpdate,
     }));
     const db = {
       bot: {
         findFirst: vi.fn().mockResolvedValue({
-          id: "bot-id",
-          ownerUserId: "owner-id",
-          webhookUrl: null,
-          webhookSecretHash: null,
+          id: "bot-id", ownerUserId: "owner-id", webhookUrl: null, webhookSecretHash: null,
         }),
-        update: vi.fn().mockResolvedValue({ nextUpdateId: 42 }),
       },
-      botUpdate: { create: botUpdateCreate },
+      $transaction: transaction,
     } as never;
+    return { db, botUpdateCreate, botUpdateCounter, transaction };
+  }
 
-    const result = await new BotService(db, "owner-id").createUpdate("bot-id", {
+  it("allocates the monotonic ID and persists sender metadata in one transaction", async () => {
+    const createdAt = "2026-12-26T08:30:00.000Z";
+    const state = makeDatabase(42);
+    const result = await new BotService(state.db, "owner-id").createUpdate("bot-id", {
       chat_id: "conversation-id",
       text: "Hello bot",
       message_id: "message-id",
@@ -179,7 +186,13 @@ describe("BotService.createUpdate message context", () => {
       created_at: createdAt,
     }, "message");
 
-    expect(botUpdateCreate).toHaveBeenCalledWith({
+    expect(state.transaction).toHaveBeenCalledOnce();
+    expect(state.botUpdateCounter).toHaveBeenCalledWith({
+      where: { id: "bot-id" },
+      data: { nextUpdateId: { increment: 1 } },
+      select: { nextUpdateId: true },
+    });
+    expect(state.botUpdateCreate).toHaveBeenCalledWith({
       data: {
         botId: "bot-id",
         updateId: 41,
@@ -203,26 +216,15 @@ describe("BotService.createUpdate message context", () => {
   });
 
   it("ignores malformed optional message metadata", async () => {
-    const botUpdateCreate = vi.fn().mockImplementation(async ({ data }) => ({
-      updateId: data.updateId, type: data.type, payload: data.payload, createdAt: new Date(),
-    }));
-    const db = {
-      bot: {
-        findFirst: vi.fn().mockResolvedValue({
-          id: "bot-id", ownerUserId: "owner-id", webhookUrl: null, webhookSecretHash: null,
-        }),
-        update: vi.fn().mockResolvedValue({ nextUpdateId: 2 }),
-      },
-      botUpdate: { create: botUpdateCreate },
-    } as never;
-    const result = await new BotService(db, "owner-id").createUpdate("bot-id", {
+    const state = makeDatabase(2);
+    const result = await new BotService(state.db, "owner-id").createUpdate("bot-id", {
       chat_id: "conversation-id", text: "Hello", message_id: 99, from_user_id: {},
     }, "message");
     expect(result.payload).not.toHaveProperty("message_id");
     expect(result.payload).not.toHaveProperty("from_user_id");
+    expect(state.transaction).toHaveBeenCalledOnce();
   });
 });
-
 
 
 describe("BotService.update runtime profile synchronization", () => {
