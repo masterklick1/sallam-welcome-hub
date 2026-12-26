@@ -714,7 +714,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
             where: { runtimeUserId: { in: memberIds }, isActive: true },
             select: { id: true, ownerUserId: true, runtimeUserId: true, webhookUrl: true, webhookSecretHash: true },
           });
-          if (bot && bot.runtimeUserId !== session.userId && bot.ownerUserId === session.userId) {
+          if (bot && bot.runtimeUserId !== session.userId) {
             const botService = new BotService(prisma, bot.ownerUserId);
             const update = await botService.createUpdate(bot.id, {
               chat_id: createdMessage.conversationId,
