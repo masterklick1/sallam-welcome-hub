@@ -2390,6 +2390,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
       let stagedUploadId: string | null = null
       let sentMessageId: string | null = null
+      let serverAcceptedMessage = false
       try {
         let sent: Awaited<ReturnType<typeof sendSallamMessage>>
         let attachment: SallamMessage['attachments'] = undefined
@@ -2530,6 +2531,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
             })
           }
         }
+        // Once the API acknowledges a message, it is committed on the server.
+        // Later client-side bookkeeping must never delete that accepted message.
+        serverAcceptedMessage = true
         sentMessageId = sent.id
         const existingEcho = get().messages[activeChatId]?.find((message) => message.id === sent.id)
         const pendingReceiptKey = `${activeChatId}:${sent.id}`
@@ -2575,7 +2579,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         // The committed message and receipts are returned by POST; realtime events
         // update peer devices without a follow-up history/sync request.
       } catch (error) {
-        if (sentMessageId) {
+        if (sentMessageId && !serverAcceptedMessage) {
           await deleteSallamMessage(sentMessageId).catch((cleanupError) => {
             console.error('Failed to roll back incomplete SALLAM message:', cleanupError)
           })
@@ -2588,11 +2592,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
         set((state) => ({
           messages: {
             ...state.messages,
-            [activeChatId]: localAttachment
+            [activeChatId]: serverAcceptedMessage && sentMessageId
               ? (state.messages[activeChatId] || []).map((message) => message.id === optimisticId
-                ? { ...message, deliveryStatus: 'FAILED' as const }
+                ? { ...message, id: sentMessageId, deliveryStatus: 'SENT' as const }
                 : message)
-              : (state.messages[activeChatId] || []).filter((message) => message.id !== optimisticId),
+              : localAttachment
+                ? (state.messages[activeChatId] || []).map((message) => message.id === optimisticId
+                  ? { ...message, deliveryStatus: 'FAILED' as const }
+                  : message)
+                : (state.messages[activeChatId] || []).filter((message) => message.id !== optimisticId),
           },
         }))
         throw error
