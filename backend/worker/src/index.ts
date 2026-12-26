@@ -711,62 +711,62 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
         .catch((error) => console.warn("[SALLAM_RT] message relay failed", String(error))));
 
       await isolateBotUpdateFailure(async () => {
-        if (isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) {
-        // Deliver updates to every active bot in this DIRECT or GROUP conversation.
-        // Ordinary human conversations keep their existing path.
-        const messageRecord = createdMessage.message as Record<string, unknown>;
-        const messageText = typeof messageRecord.text === "string" ? messageRecord.text : "";
-        const sender = await prisma.user.findFirst({
-          where: { id: session.userId, isActive: true, isBot: false },
-          select: { id: true },
+      if (isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) {
+      // Deliver updates to every active bot in this DIRECT or GROUP conversation.
+      // Ordinary human conversations keep their existing path.
+      const messageRecord = createdMessage.message as Record<string, unknown>;
+      const messageText = typeof messageRecord.text === "string" ? messageRecord.text : "";
+      const sender = await prisma.user.findFirst({
+        where: { id: session.userId, isActive: true, isBot: false },
+        select: { id: true },
+      });
+      // Do not relay bot-authored messages to other bots by default: this prevents
+      // bot-to-bot reply loops in group conversations.
+      if (sender && messageText.trim() && messageText.length <= 4000) {
+        const conversation = await prisma.conversation.findFirst({
+          where: {
+            id: createdMessage.conversationId,
+            type: { in: ["DIRECT", "GROUP"] },
+            members: { some: { userId: session.userId, leftAt: null } },
+          },
+          select: {
+            members: { where: { leftAt: null }, select: { userId: true } },
+          },
         });
-        // Do not relay bot-authored messages to other bots by default: this prevents
-        // bot-to-bot reply loops in group conversations.
-        if (sender && messageText.trim() && messageText.length <= 4000) {
-          const conversation = await prisma.conversation.findFirst({
-            where: {
-              id: createdMessage.conversationId,
-              type: { in: ["DIRECT", "GROUP"] },
-              members: { some: { userId: session.userId, leftAt: null } },
-            },
-            select: {
-              members: { where: { leftAt: null }, select: { userId: true } },
-            },
+        const memberIds = conversation?.members.map((member) => member.userId) ?? [];
+        if (conversation && memberIds.length >= 2) {
+          const bots = await prisma.bot.findMany({
+            where: { runtimeUserId: { in: memberIds }, isActive: true },
+            select: { id: true, ownerUserId: true, runtimeUserId: true },
           });
-          const memberIds = conversation?.members.map((member) => member.userId) ?? [];
-          if (conversation && memberIds.length >= 2) {
-            const bots = await prisma.bot.findMany({
-              where: { runtimeUserId: { in: memberIds }, isActive: true },
-              select: { id: true, ownerUserId: true, runtimeUserId: true },
-            });
-            const webhookTasks: Promise<void>[] = [];
-            for (const bot of bots) {
-              if (!bot.runtimeUserId || bot.runtimeUserId === session.userId) continue;
-              const botService = new BotService(prisma, bot.ownerUserId);
-              const update = await botService.createUpdate(bot.id, {
-                chat_id: createdMessage.conversationId,
-                text: messageText,
-                ...(typeof messageRecord.id === "string" ? { message_id: messageRecord.id } : {}),
-                from_user_id: session.userId,
-                created_at: messageRecord.createdAt instanceof Date
-                  ? messageRecord.createdAt.toISOString()
-                  : typeof messageRecord.createdAt === "string"
-                    ? messageRecord.createdAt
-                    : new Date().toISOString(),
-              }, "message");
-              if (ctx && update.webhook) {
-                webhookTasks.push(botService.deliverWebhook(bot.id).catch((error) => {
-                  console.warn("[SALLAM_BOT] incoming message webhook failed", String(error));
-                }));
-              }
-            }
-            if (ctx && webhookTasks.length) {
-              deferredDisconnect = true;
-              ctx.waitUntil(Promise.all(webhookTasks).finally(() => prisma.$disconnect()));
+          const webhookTasks: Promise<void>[] = [];
+          for (const bot of bots) {
+            if (!bot.runtimeUserId || bot.runtimeUserId === session.userId) continue;
+            const botService = new BotService(prisma, bot.ownerUserId);
+            const update = await botService.createUpdate(bot.id, {
+              chat_id: createdMessage.conversationId,
+              text: messageText,
+              ...(typeof messageRecord.id === "string" ? { message_id: messageRecord.id } : {}),
+              from_user_id: session.userId,
+              created_at: messageRecord.createdAt instanceof Date
+                ? messageRecord.createdAt.toISOString()
+                : typeof messageRecord.createdAt === "string"
+                  ? messageRecord.createdAt
+                  : new Date().toISOString(),
+            }, "message");
+            if (ctx && update.webhook) {
+              webhookTasks.push(botService.deliverWebhook(bot.id).catch((error) => {
+                console.warn("[SALLAM_BOT] incoming message webhook failed", String(error));
+              }));
             }
           }
+          if (ctx && webhookTasks.length) {
+            deferredDisconnect = true;
+            ctx.waitUntil(Promise.all(webhookTasks).finally(() => prisma.$disconnect()));
+          }
         }
-        }
+      }
+      }
       }, {
         conversationId: createdMessage.conversationId,
         messageId: typeof (createdMessage.message as Record<string, unknown>).id === "string"
