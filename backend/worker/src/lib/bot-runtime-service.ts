@@ -38,17 +38,22 @@ export class BotRuntimeService {
     if (!match) throw new ApiError(401, "UNAUTHORIZED", "A valid bot API token is required.");
     const token = match[1]!;
     const prefix = token.slice(0, 16);
-    const bot = await db.bot.findFirst({
+    const candidates = await db.bot.findMany({
       where: { apiTokenPrefix: prefix, isActive: true, apiTokenRevokedAt: null },
       select: {
         id: true, runtimeUserId: true, username: true, displayName: true, about: true, commands: true, isActive: true,
         apiTokenHash: true, apiTokenPrefix: true, apiTokenRevokedAt: true, webhookUrl: true,
         webhookLastStatus: true, webhookLastError: true, webhookLastDeliveryAt: true, nextUpdateId: true,
       },
-    }) as RuntimeBot | null;
-    if (!bot?.apiTokenHash || !safeEqual(await hashOpaqueToken(token), bot.apiTokenHash)) {
-      throw new ApiError(401, "UNAUTHORIZED", "Bot API token is invalid or revoked.");
+    }) as RuntimeBot[];
+    const tokenHash = await hashOpaqueToken(token);
+    let bot: RuntimeBot | null = null;
+    // Prefix collisions are improbable but valid tokens must remain usable if
+    // two bots happen to share the short lookup prefix.
+    for (const candidate of candidates) {
+      if (candidate.apiTokenHash && safeEqual(tokenHash, candidate.apiTokenHash)) bot = candidate;
     }
+    if (!bot) throw new ApiError(401, "UNAUTHORIZED", "Bot API token is invalid or revoked.");
     return new BotRuntimeService(db, bot);
   }
 
