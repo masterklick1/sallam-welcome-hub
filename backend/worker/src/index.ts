@@ -829,6 +829,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
   try {
     const runtime = await BotRuntimeService.authenticate(prisma, request.headers.get("authorization"));
     if (url.pathname === "/api/v1/bot-api/pinChatMessage" || url.pathname === "/api/v1/bot-api/unpinChatMessage") {
+      await runtime.assertCanManageChat(typeof (await request.clone().json().catch(() => ({})) as Record<string, unknown>).chat_id === "string" ? (await request.clone().json().catch(() => ({})) as Record<string, unknown>).chat_id as string : null);
       const input = await readJsonBody(request);
       if (typeof input !== "object" || input === null || Array.isArray(input)) {
         throw new ApiError(422, "VALIDATION_FAILED", "Chat details are invalid.");
