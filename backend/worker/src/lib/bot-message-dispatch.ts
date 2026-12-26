@@ -24,13 +24,14 @@ export function createBotMessageDispatcher(
   autoReply?: AutoReplyHandler,
 ) {
   return async (input: BotMessageDispatchInput): Promise<void> => {
-    if (!enabled || !input.text.trim() || input.text.length > 4000) return;
+    if (!enabled) { console.error("[SALLAM_BOT] dispatch skipped: BOT_RUNTIME_ENABLED is not true"); return; }
+    if (!input.text.trim() || input.text.length > 4000) { console.warn("[SALLAM_BOT] dispatch skipped: invalid message length"); return; }
 
     const sender = await db.user.findFirst({
       where: { id: input.senderId, isActive: true, isBot: false },
       select: { id: true },
     });
-    if (!sender) return;
+    if (!sender) { console.warn("[SALLAM_BOT] dispatch skipped: sender is not an active human user"); return; }
 
     const conversation = await db.conversation.findFirst({
       where: {
@@ -41,12 +42,14 @@ export function createBotMessageDispatcher(
       select: { type: true, encryptionMode: true, members: { where: { leftAt: null }, select: { userId: true } } },
     });
     const memberIds = conversation?.members.map((member) => member.userId) ?? [];
-    if (!conversation || memberIds.length < 2) return;
+    if (!conversation || memberIds.length < 2) { console.warn("[SALLAM_BOT] dispatch skipped: conversation or membership not found"); return; }
 
     const bots = await db.bot.findMany({
       where: { runtimeUserId: { in: memberIds }, isActive: true },
       select: { id: true, ownerUserId: true, runtimeUserId: true, autoReplyEnabled: true, instructions: true, welcomeMessage: true },
     });
+
+    if (bots.length === 0) console.info("[SALLAM_BOT] dispatch found no active bot members");
 
     for (const bot of bots) {
       if (!bot.runtimeUserId || bot.runtimeUserId === input.senderId) continue;
@@ -66,7 +69,11 @@ export function createBotMessageDispatcher(
           console.warn("[SALLAM_BOT] webhook delivery failed", String(error));
         }
       }
-      if (autoReply && conversation.type === "DIRECT" && conversation.encryptionMode === "PLAINTEXT"
+      if (!autoReply) console.error("[SALLAM_BOT] AI handler is not configured");
+      else if (conversation.type !== "DIRECT") console.info("[SALLAM_BOT] AI reply skipped: conversation is not DIRECT");
+      else if (conversation.encryptionMode !== "PLAINTEXT") console.info("[SALLAM_BOT] AI reply skipped: conversation is encrypted");
+      else if (!bot.autoReplyEnabled) console.info("[SALLAM_BOT] AI reply skipped: owner has disabled auto-reply");
+      else if (autoReply && conversation.type === "DIRECT" && conversation.encryptionMode === "PLAINTEXT"
         && bot.autoReplyEnabled && bot.runtimeUserId && bot.runtimeUserId !== input.senderId) {
         try {
           await autoReply({
