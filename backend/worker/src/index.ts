@@ -842,15 +842,22 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       }
       const chatService = new ChatService(prisma, runtime.botRuntimeUserId);
       const isAdd = url.pathname.endsWith("/addChatMember");
-      const result = isAdd
-        ? await chatService.addGroupMember(chatId, userId)
-        : await chatService.removeGroupMember(chatId, userId);
-      if (ctx) ctx.waitUntil(publishRealtime(env, result.memberIds, {
-        event: "conversation_updated",
-        conversationId: result.conversationId,
-        ...(isAdd ? { addedUserId: result.addedUserId } : { removedUserId: result.removedUserId }),
-      }));
-      return json({ success: true, data: isAdd ? { ok: true } : { ok: true }, error: null });
+      if (isAdd) {
+        const result = await chatService.addGroupMember(chatId, userId);
+        if (ctx) ctx.waitUntil(publishRealtime(env, result.memberIds, {
+          event: "conversation_updated",
+          conversationId: result.conversationId,
+          addedUserId: result.addedUserId,
+        }));
+      } else {
+        const result = await chatService.removeGroupMember(chatId, userId);
+        if (ctx) ctx.waitUntil(publishRealtime(env, result.memberIds, {
+          event: "conversation_updated",
+          conversationId: result.conversationId,
+          removedUserId: result.removedUserId,
+        }));
+      }
+      return json({ success: true, data: { ok: true }, error: null });
     }
     if (url.pathname === "/api/v1/bot-api/pinChatMessage" || url.pathname === "/api/v1/bot-api/unpinChatMessage") {
       const input = await readJsonBody(request);
