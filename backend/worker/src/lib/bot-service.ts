@@ -160,8 +160,24 @@ export class BotService {
 
   async delete(botId: string) {
     const bot = await this.ownedBot(botId);
-    await this.db.bot.delete({ where: { id: bot.id } });
-    return toView(bot);
+    const now = new Date();
+    await this.db.$transaction(async (tx) => {
+      if (bot.runtimeUserId) {
+        // Retain message history and sender identity, but detach the deleted bot
+        // from active chats so it cannot remain as an orphaned group participant.
+        await tx.conversationMember.updateMany({
+          where: { userId: bot.runtimeUserId, leftAt: null },
+          data: { leftAt: now },
+        });
+        await tx.user.updateMany({
+          where: { id: bot.runtimeUserId, isBot: true },
+          data: { isActive: false },
+        });
+      }
+      // BotUpdate rows cascade with Bot; the human owner and chat history do not.
+      await tx.bot.delete({ where: { id: bot.id } });
+    });
+    return toView({ ...bot, isActive: false });
   }
 
   async regenerateToken(botId: string) {

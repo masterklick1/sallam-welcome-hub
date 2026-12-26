@@ -285,3 +285,53 @@ describe("BotService.update runtime profile synchronization", () => {
     });
   });
 });
+
+
+
+describe("BotService.delete runtime identity cleanup", () => {
+  it("deactivates and detaches only the bot principal while retaining its messages", async () => {
+    const runtimeUserId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f5";
+    const now = new Date("2026-12-26T00:00:00.000Z");
+    const memberUpdate = vi.fn().mockResolvedValue({ count: 2 });
+    const userUpdate = vi.fn().mockResolvedValue({ count: 1 });
+    const botDelete = vi.fn().mockResolvedValue({});
+    const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+      conversationMember: { updateMany: memberUpdate },
+      user: { updateMany: userUpdate },
+      bot: { delete: botDelete },
+    }));
+    const ownedBot = {
+      id: "bot-id",
+      ownerUserId: "owner-id",
+      runtimeUserId,
+      username: "helper_bot",
+      displayName: "Helper",
+      about: "",
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+      webhookUrl: null,
+      webhookLastStatus: null,
+      webhookLastError: null,
+      webhookLastDeliveryAt: null,
+    };
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue(ownedBot) },
+      $transaction: transaction,
+    } as never;
+
+    const result = await new BotService(db, "owner-id").delete("bot-id");
+
+    expect(result.is_active).toBe(false);
+    expect(transaction).toHaveBeenCalledOnce();
+    expect(memberUpdate).toHaveBeenCalledWith({
+      where: { userId: runtimeUserId, leftAt: null },
+      data: { leftAt: expect.any(Date) },
+    });
+    expect(userUpdate).toHaveBeenCalledWith({
+      where: { id: runtimeUserId, isBot: true },
+      data: { isActive: false },
+    });
+    expect(botDelete).toHaveBeenCalledWith({ where: { id: "bot-id" } });
+  });
+});
