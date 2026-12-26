@@ -57,7 +57,7 @@ export class BotRuntimeService {
       username: this.bot.username,
       first_name: this.bot.displayName,
       about: this.bot.about,
-      can_join_groups: true,
+      can_join_groups: false,
       can_read_all_group_messages: false,
       supports_inline_queries: false,
     };
