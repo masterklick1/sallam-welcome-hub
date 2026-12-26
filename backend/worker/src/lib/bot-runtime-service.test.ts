@@ -5,6 +5,7 @@ import { BotRuntimeService } from "./bot-runtime-service";
 const token = "sgo_bot_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijk";
 const bot = {
   id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f4",
+  runtimeUserId: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f5",
   username: "helper_bot",
   displayName: "Helper",
   about: "Test bot",
