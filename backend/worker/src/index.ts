@@ -721,7 +721,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
             ? messageRecord.createdAt
             : new Date().toISOString();
 
-        const webhookTargets = await createBotMessageDispatcher(
+        await createBotMessageDispatcher(
           prisma,
           isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED),
         )({
@@ -731,17 +731,6 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
           text: messageText,
           createdAt,
         });
-
-        if (ctx && webhookTargets.length) {
-          deferredDisconnect = true;
-          ctx.waitUntil(Promise.all(webhookTargets.map(async ({ botId, ownerUserId }) => {
-            try {
-              await new BotService(prisma, ownerUserId).deliverWebhook(botId);
-            } catch (error) {
-              console.warn("[SALLAM_BOT] incoming message webhook failed", String(error));
-            }
-          })).finally(() => prisma.$disconnect()));
-        }
       }, {
         conversationId: createdMessage.conversationId,
         ...(typeof (createdMessage.message as Record<string, unknown>).id === "string"
