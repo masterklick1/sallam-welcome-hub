@@ -55,6 +55,38 @@ export class BotRuntimeService {
     return this.bot.runtimeUserId;
   }
 
+  async getChat(chatIdValue: string | null) {
+    const chatId = chatIdValue?.trim() ?? "";
+    if (!/^[0-9a-f-]{36}$/i.test(chatId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "A valid chat_id is required.");
+    }
+    const conversation = await this.db.conversation.findFirst({
+      where: {
+        id: chatId,
+        members: { some: { userId: this.bot.runtimeUserId, leftAt: null } },
+      },
+      select: {
+        id: true,
+        type: true,
+        title: true,
+        description: true,
+        createdAt: true,
+        _count: { select: { members: { where: { leftAt: null } } } },
+      },
+    });
+    if (!conversation) throw new ApiError(404, "NOT_FOUND", "Chat not found.");
+    const isGroup = conversation.type === "GROUP";
+    return {
+      id: conversation.id,
+      type: isGroup ? "group" : "private",
+      ...(isGroup && conversation.title ? { title: conversation.title } : {}),
+      ...(isGroup && conversation.description ? { description: conversation.description } : {}),
+      ...(isGroup ? { member_count: conversation._count.members } : {}),
+      ...(isGroup ? {} : { username: this.bot.username }),
+      created_at: conversation.createdAt.toISOString(),
+    };
+  }
+
   getMe() {
     return {
       id: this.bot.id,
