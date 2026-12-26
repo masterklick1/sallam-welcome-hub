@@ -338,11 +338,21 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
                 <textarea value={botInstructions} onChange={(e) => setBotInstructions(e.target.value)} maxLength={4000} rows={5} placeholder="Опиши роль бота, стиль общения и правила ответов." className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm font-normal w-full resize-y" />
                 <span className="font-normal text-gray-500">{botInstructions.length}/4000</span>
               </label>
-              <label className="flex items-start gap-3 rounded-xl border border-white/40 dark:border-white/10 p-3 text-sm">
-                <input type="checkbox" checked={autoReplyEnabled} onChange={(e) => setAutoReplyEnabled(e.target.checked)} className="mt-0.5 h-4 w-4 accent-brand" />
+              <label className={`flex items-start gap-3 rounded-xl border border-white/40 dark:border-white/10 p-3 text-sm ${selectedBotReady ? '' : 'opacity-60'}`}>
+                <input
+                  type="checkbox"
+                  checked={autoReplyEnabled}
+                  disabled={!selectedBotReady}
+                  onChange={(e) => setAutoReplyEnabled(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-brand"
+                />
                 <span className="grid gap-1">
-                  <span className="font-medium text-gray-800 dark:text-gray-100">Автоматические ответы</span>
-                  <span className="text-xs font-normal text-gray-500">Пока исполнитель автоматических ответов не подключён. Переключатель сохраняет настройку, но сам по себе не запускает ответы.</span>
+                  <span className="font-medium text-gray-800 dark:text-gray-100">Автоматические ответы ИИ</span>
+                  <span className="text-xs font-normal text-gray-500">
+                    {selectedBotReady
+                      ? 'Когда настройка включена, бот отвечает на новые сообщения в личных чатах. Ответы генерируются по инструкциям выше. В группах и E2EE-чатах автоматические ответы отключены.'
+                      : 'Настройка станет доступна после завершения создания бота.'}
+                  </span>
                 </span>
               </label>
             </div>
