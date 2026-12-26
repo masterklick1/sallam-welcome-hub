@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Bot, BookOpen, Check, Copy, ExternalLink, Info, KeyRound, Plus, RefreshCw, Save, Send, ShieldOff, Trash2, Webhook } from 'lucide-react'
+import { ArrowLeft, Bot, BookOpen, Copy, Info, KeyRound, Plus, RefreshCw, Save, Send, ShieldOff, Trash2, Webhook } from 'lucide-react'
 import { useChatStore } from '@/store/chatStore'
 import { useAuthStore } from '@/store/auth'
 import { t as translateNow, useT } from '@/lib/i18n'
@@ -239,5 +239,4 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
       </div>
     </div>
   )
-}
 }
