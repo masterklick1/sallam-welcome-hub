@@ -526,6 +526,10 @@ describe("SALLAM bot webhook configuration", () => {
     const runtime = await BotRuntimeService.authenticate(state.db, `Bearer ${token}`);
     await expect(runtime.setWebhook({ url: "http://hooks.example.test/sallam", secret_token: secret })).rejects.toMatchObject({ status: 422 });
     await expect(runtime.setWebhook({ url: "https://hooks.example.test/sallam", secret_token: "short" })).rejects.toMatchObject({ status: 422 });
+    await expect(runtime.setWebhook({
+      url: "https://hooks.example.test/" + "a".repeat(2048),
+      secret_token: secret,
+    })).rejects.toMatchObject({ status: 422 });
     expect(state.transaction).not.toHaveBeenCalled();
   });
 });
