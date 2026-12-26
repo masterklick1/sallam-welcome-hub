@@ -30,7 +30,7 @@ function setup(options: { sender?: boolean; conversation?: boolean; bots?: Array
 }
 
 describe("createBotMessageDispatcher", () => {
-  it("creates an ordered bot update and starts webhook delivery when configured", async () => {
+  it("creates an ordered bot update and delivers its configured webhook", async () => {
     const state = setup();
     const dispatch = createBotMessageDispatcher(state.db, true, state.createService);
 
@@ -95,4 +95,6 @@ describe("createBotMessageDispatcher", () => {
     await dispatch({ ...input, text: "x".repeat(4001) });
     expect(state.userFindFirst).not.toHaveBeenCalled();
   });
+
+
 });
