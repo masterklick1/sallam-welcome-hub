@@ -10,7 +10,7 @@ export type BotMessageDispatchInput = {
 };
 
 type BotServiceFactory = (db: PrismaClient, ownerUserId: string) => Pick<BotService, "createUpdate" | "deliverWebhook">;
-type AutoReplyBot = { id: string; runtimeUserId: string | null; autoReplyEnabled: boolean; instructions: string; welcomeMessage: string };
+type AutoReplyBot = { id: string; runtimeUserId: string; autoReplyEnabled: boolean; instructions: string; welcomeMessage: string };
 type AutoReplyHandler = (bot: AutoReplyBot, input: BotMessageDispatchInput) => Promise<void>;
 
 /**
