@@ -65,6 +65,10 @@ Do not assume a default `isBot=false` is sufficient: all public discovery paths 
 6. Existing human chat, media, E2EE, device-link and call suites remain green.
 7. Prisma schema validation, generated client, migration idempotency and full backend/frontend CI.
 
+## CI requirements
+
+Backend CI must run for stacked pull requests targeting another feature branch as well as pull requests targeting `main`. Frontend CI is required only when frontend paths are changed in the pull request diff.
+
 ## Rollout
 
 Keep the feature behind a server-side bot-runtime capability flag until all isolation tests pass. Do not enable it by default, apply the migration, deploy, or merge without explicit approval.
