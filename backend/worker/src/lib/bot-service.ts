@@ -356,7 +356,7 @@ export class BotService {
 
     const completedAt = new Date();
     if (deliveryError === null && status !== null && status >= 200 && status < 300) {
-      await this.db.$transaction(async (tx) => {
+      const acknowledged = await this.db.$transaction(async (tx) => {
         const currentBot = await tx.bot.findFirst({
           where: { id: botId, ownerUserId: this.ownerUserId, isActive: true },
           select: { webhookUrl: true, webhookSecretHash: true },
@@ -389,8 +389,9 @@ export class BotService {
             webhookLastDeliveryAt: completedAt,
           },
         });
+        return configurationUnchanged;
       }, { maxWait: 5000, timeout: 8000 });
-      return true;
+      return acknowledged;
     }
 
     const baseDelayMs = Math.min(60_000 * (2 ** Math.min(claim.attempts - 1, 6)), 3_600_000);
