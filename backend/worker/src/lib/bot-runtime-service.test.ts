@@ -398,7 +398,7 @@ describe("SALLAM bot command menu", () => {
     ];
     await expect(runtime.setMyCommands(commands)).resolves.toBe(true);
     expect(update).toHaveBeenCalledWith({ where: { id: bot.id }, data: { commands } });
-    expect(runtime.getMyCommands()).toEqual([]);
+    expect(runtime.getMyCommands()).toEqual(commands);
   });
 
   it("rejects duplicate, malformed, and oversized command definitions", async () => {
@@ -429,5 +429,6 @@ describe("SALLAM bot command menu", () => {
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
     await expect(runtime.deleteMyCommands()).resolves.toBe(true);
     expect(update).toHaveBeenCalledWith({ where: { id: bot.id }, data: { commands: [] } });
+    expect(runtime.getMyCommands()).toEqual([]);
   });
 });
