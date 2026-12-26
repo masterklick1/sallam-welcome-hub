@@ -22,11 +22,13 @@ import { buildSallamIceServers } from "./lib/ice-servers";
 import { isHumanCallPair } from "./lib/call-identity";
 import { BotService } from "./lib/bot-service";
 import { BotRuntimeService } from "./lib/bot-runtime-service";
+import { isBotRuntimeEnabled } from "./lib/bot-feature";
 
 export interface Env {
   APP_ENV: string;
   ALLOWED_ORIGINS: string;
   DATABASE_URL?: string;
+  BOT_RUNTIME_ENABLED?: string;
   SALLAM_VERIFICATION_SECRET?: string;
   SALLAM_ACCESS_TOKEN_SECRET?: string;
   RESEND_API_KEY?: string;
@@ -778,6 +780,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
 }
 
 async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+  if (!isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) throw new ApiError(404, "NOT_FOUND", "Route not found.");
   if (!env.DATABASE_URL || !env.SALLAM_ACCESS_TOKEN_SECRET || env.SALLAM_ACCESS_TOKEN_SECRET.length < 32) {
     throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Bot management is not configured.");
   }
@@ -824,6 +827,7 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
 
 
 async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+  if (!isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) throw new ApiError(404, "NOT_FOUND", "Route not found.");
   if (!env.DATABASE_URL) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Bot runtime is not configured.");
   const url = new URL(request.url);
   const getMethods = ["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo", "/api/v1/bot-api/getChat", "/api/v1/bot-api/getChatMember", "/api/v1/bot-api/getChatAdministrators", "/api/v1/bot-api/getChatMemberCount", "/api/v1/bot-api/getChatHistory", "/api/v1/bot-api/getMyCommands"];
