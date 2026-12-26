@@ -9,3 +9,7 @@ ALTER TABLE "BotUpdate"
 
 CREATE INDEX IF NOT EXISTS "BotUpdate_botId_updateId_nextAttemptAt_deliveryLeaseExpiresAt_idx"
   ON "BotUpdate" ("botId", "updateId", "nextAttemptAt", "deliveryLeaseExpiresAt");
+ 
+-- Bot-token authentication performs a prefix lookup on every API request.
+CREATE INDEX IF NOT EXISTS "Bot_apiTokenPrefix_idx"
+  ON "Bot" ("apiTokenPrefix");
