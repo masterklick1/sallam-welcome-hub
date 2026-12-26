@@ -373,12 +373,15 @@ export class BotRuntimeService {
       const payload = typeof update.payload === "object" && update.payload !== null && !Array.isArray(update.payload)
         ? update.payload as Record<string, unknown>
         : {};
+      const payloadCreatedAt = typeof payload.created_at === "string" && payload.created_at.length <= 40
+        ? new Date(payload.created_at)
+        : null;
       return {
         ...payload,
         update_id: update.updateId,
         type: update.type,
-        created_at: typeof payload.created_at === "string" && payload.created_at.length <= 40
-          ? payload.created_at
+        created_at: payloadCreatedAt && Number.isFinite(payloadCreatedAt.getTime())
+          ? payloadCreatedAt.toISOString()
           : update.createdAt.toISOString(),
       };
     });
