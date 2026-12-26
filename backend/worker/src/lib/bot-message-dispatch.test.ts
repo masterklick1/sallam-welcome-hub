@@ -30,7 +30,7 @@ function setup(options: { sender?: boolean; conversation?: boolean; bots?: Array
 }
 
 describe("createBotMessageDispatcher", () => {
-  it("creates an ordered bot update and returns a webhook delivery target", async () => {
+  it("creates an ordered bot update and delivers its configured webhook", async () => {
     const state = setup();
     const dispatch = createBotMessageDispatcher(state.db, true, state.createService);
 
@@ -59,24 +59,23 @@ describe("createBotMessageDispatcher", () => {
       from_user_id: input.senderId,
       created_at: input.createdAt,
     }, "message");
-    expect(state.deliverWebhook).not.toHaveBeenCalled();
+    expect(state.deliverWebhook).toHaveBeenCalledWith("bot-id");
   });
 
   it("does not query or dispatch when the runtime is disabled", async () => {
     const state = setup();
-    const targets = await createBotMessageDispatcher(state.db, false, state.createService)(input);
-    expect(targets).toEqual([]);
+    await createBotMessageDispatcher(state.db, false, state.createService)(input);
     expect(state.userFindFirst).not.toHaveBeenCalled();
     expect(state.createUpdate).not.toHaveBeenCalled();
   });
 
   it("ignores inactive or bot-authored senders and conversations without a valid member context", async () => {
     const inactive = setup({ sender: false });
-    expect(await createBotMessageDispatcher(inactive.db, true, inactive.createService)(input)).toEqual([]);
+    await createBotMessageDispatcher(inactive.db, true, inactive.createService)(input);
     expect(inactive.conversationFindFirst).not.toHaveBeenCalled();
 
     const missingConversation = setup({ conversation: false });
-    expect(await createBotMessageDispatcher(missingConversation.db, true, missingConversation.createService)(input)).toEqual([]);
+    await createBotMessageDispatcher(missingConversation.db, true, missingConversation.createService)(input);
     expect(missingConversation.botFindMany).not.toHaveBeenCalled();
     expect(missingConversation.createUpdate).not.toHaveBeenCalled();
   });
@@ -84,9 +83,9 @@ describe("createBotMessageDispatcher", () => {
   it("does not invoke webhook delivery for bots configured for polling only", async () => {
     const state = setup();
     state.createUpdate.mockResolvedValue({ webhook: false });
-    const targets = await createBotMessageDispatcher(state.db, true, state.createService)(input);
+    await createBotMessageDispatcher(state.db, true, state.createService)(input);
     expect(state.createUpdate).toHaveBeenCalledOnce();
-    expect(targets).toEqual([]);
+    expect(state.deliverWebhook).not.toHaveBeenCalled();
   });
 
   it("ignores blank and oversized messages", async () => {
@@ -97,10 +96,5 @@ describe("createBotMessageDispatcher", () => {
     expect(state.userFindFirst).not.toHaveBeenCalled();
   });
 
-  it("returns webhook targets without executing network delivery in the dispatch path", async () => {
-    const state = setup();
-    const targets = await createBotMessageDispatcher(state.db, true, state.createService)(input);
-    expect(targets).toEqual([{ botId: "bot-id", ownerUserId: "bot-owner-id" }]);
-    expect(state.deliverWebhook).not.toHaveBeenCalled();
-  });
+
 });
