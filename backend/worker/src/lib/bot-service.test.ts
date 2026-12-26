@@ -507,6 +507,26 @@ describe("BotService leased webhook delivery", () => {
       vi.stubGlobal("fetch", originalFetch);
     }
   });
+  it("stores a sanitized error when webhook fetch throws", async () => {
+    const state = database();
+    const fetchMock = vi.fn().mockRejectedValue(
+      new Error("Fetch failed for https://hooks.example.test/sallam?token=private-value"),
+    );
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const delivered = await new BotService(state.db, ownerId).deliverPendingWebhook(botId);
+      expect(delivered).toBe(false);
+      expect(state.updatePending.mock.calls[1]![0].data.lastDeliveryError).toBe("Webhook network request failed.");
+      expect(state.updateBot).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ webhookLastError: "Webhook network request failed." }),
+      }));
+      expect(JSON.stringify(state.updateBot.mock.calls)).not.toContain("private-value");
+    } finally {
+      vi.stubGlobal("fetch", originalFetch);
+    }
+  });
+
   it("does not acknowledge an update if the webhook endpoint changed during delivery", async () => {
     const state = database();
     state.findBot.mockReset()
