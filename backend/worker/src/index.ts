@@ -746,11 +746,11 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
 }
 
 
-async function handleBotRuntime(request: Request, env: Env): Promise<Response> {
+async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   if (!env.DATABASE_URL) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Bot runtime is not configured.");
   const url = new URL(request.url);
   const getMethods = ["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo"];
-  const postMethods = ["/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook"];
+  const postMethods = ["/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage"];
   if ((getMethods.includes(url.pathname) && request.method !== "GET") ||
       (postMethods.includes(url.pathname) && request.method !== "POST")) {
     throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
@@ -758,6 +758,27 @@ async function handleBotRuntime(request: Request, env: Env): Promise<Response> {
   const prisma = createDatabase(env);
   try {
     const runtime = await BotRuntimeService.authenticate(prisma, request.headers.get("authorization"));
+    if (url.pathname === "/api/v1/bot-api/sendMessage") {
+      const input = await readJsonBody(request);
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Message details are invalid.");
+      }
+      if (!runtime.botRuntimeUserId) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+      const sender = await prisma.user.findFirst({
+        where: { id: runtime.botRuntimeUserId, isBot: true, isActive: true },
+        select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true },
+      });
+      if (!sender) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+      const service = new ChatService(prisma, sender.id);
+      const message = await service.sendMessage(input, { sender });
+      const duplicate = (message as { duplicate?: boolean }).duplicate === true;
+      if (!duplicate && typeof (input as Record<string, unknown>).conversationId === "string") {
+        ctx?.waitUntil(publishCreatedMessage(
+          env, sender.id, String((input as Record<string, unknown>).conversationId), message,
+        ).catch((error) => console.warn("[SALLAM_RT] bot message relay failed", String(error))));
+      }
+      return json({ success: true, data: message, error: null }, 201);
+    }
     if (url.pathname === "/api/v1/bot-api/getMe") {
       return json({ success: true, data: runtime.getMe(), error: null });
     }
