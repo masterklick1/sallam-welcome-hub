@@ -3,6 +3,7 @@ import {
   type RawQuery, type RealtimeSender,
 } from "./realtime-store";
 import { isTranslationLanguage, translateText, type TranslationAI } from "./translation";
+import { createBotMessageDispatcher } from "./bot-message-dispatch";
 import type { E2EECachedAccessSnapshot, E2EEEarlyDeliveryHooks, E2EEPreparedEnvelope } from "./e2ee-relay-service";
 
 type GatewayEnv = {
@@ -95,8 +96,8 @@ const WATCHER_PREFIX = "watcher:";
 const LAST_SEEN_KEY = "last-seen";
 
 const defaultDatabaseFactory: GatewayDatabaseFactory = async (env) => {
-  const [{ createDatabase }, { ChatService }, { E2EERelayService }, { MediaService }, { BotService }] = await Promise.all([
-    import("./database"), import("./chat-service"), import("./e2ee-relay-service"), import("./media-service"), import("./bot-service"),
+  const [{ createDatabase }, { ChatService }, { E2EERelayService }, { MediaService }] = await Promise.all([
+    import("./database"), import("./chat-service"), import("./e2ee-relay-service"), import("./media-service"),
   ]);
   const prisma = createDatabase(env);
   const e2ee = new E2EERelayService(prisma);
@@ -111,37 +112,7 @@ const defaultDatabaseFactory: GatewayDatabaseFactory = async (env) => {
         userId, sessionId, value, hooks, cachedAccess,
         env.SALLAM_MEDIA ? new MediaService(prisma, env.SALLAM_MEDIA, userId) : undefined,
       ),
-    dispatchBotMessage: async ({ senderId, conversationId, messageId, text, createdAt }) => {
-      if (env.BOT_RUNTIME_ENABLED !== "true" || !text.trim() || text.length > 4000) return;
-      const sender = await prisma.user.findFirst({
-        where: { id: senderId, isActive: true, isBot: false },
-        select: { id: true },
-      });
-      if (!sender) return;
-      const conversation = await prisma.conversation.findFirst({
-        where: {
-          id: conversationId,
-          type: { in: ["DIRECT", "GROUP"] },
-          members: { some: { userId: senderId, leftAt: null } },
-        },
-        select: { members: { where: { leftAt: null }, select: { userId: true } } },
-      });
-      const memberIds = conversation?.members.map((member) => member.userId) ?? [];
-      if (!conversation || memberIds.length < 2) return;
-      const bots = await prisma.bot.findMany({
-        where: { runtimeUserId: { in: memberIds }, isActive: true },
-        select: { id: true, ownerUserId: true, runtimeUserId: true },
-      });
-      for (const bot of bots) {
-        if (!bot.runtimeUserId || bot.runtimeUserId === senderId) continue;
-        const service = new BotService(prisma, bot.ownerUserId);
-        const update = await service.createUpdate(bot.id, {
-          chat_id: conversationId, text, message_id: messageId,
-          from_user_id: senderId, created_at: createdAt,
-        }, "message");
-        if (update.webhook) await service.deliverWebhook(bot.id);
-      }
-    },
+    dispatchBotMessage: createBotMessageDispatcher(prisma, env.BOT_RUNTIME_ENABLED === "true"),
   };
 };
 
