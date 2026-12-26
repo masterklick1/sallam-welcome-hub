@@ -1333,6 +1333,38 @@ async function handlePasswordReset(request: Request, env: Env): Promise<Response
     throw new ApiError(404, "NOT_FOUND", "Route not found.");
   } finally { await prisma.$disconnect(); }
 }
+async function dispatchPendingBotWebhooks(env: Env): Promise<void> {
+  if (!env.DATABASE_URL) return;
+  const prisma = createDatabase(env);
+  try {
+    const bots = await prisma.bot.findMany({
+      where: { isActive: true, webhookUrl: { not: null }, webhookSecretHash: { not: null } },
+      orderBy: { createdAt: "asc" },
+      take: 100,
+      select: { id: true, ownerUserId: true },
+    });
+    for (const bot of bots) {
+      const service = new BotService(prisma, bot.ownerUserId);
+      // Drain a bounded batch. Stop on the first failure so later update IDs
+      // cannot overtake the oldest pending update.
+      for (let delivered = 0; delivered < 25; delivered += 1) {
+        try {
+          const success = await service.deliverPendingWebhook(bot.id);
+          if (!success) break;
+        } catch (error) {
+          console.error("[SALLAM_BOT] scheduled webhook retry failed", {
+            botId: bot.id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          break;
+        }
+      }
+    }
+  } finally {
+    await prisma.$disconnect().catch(() => undefined);
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -1543,9 +1575,14 @@ export default {
     }
   },
 
-  /** Timer: erases disappearing messages whose lifetime ended, with their files. */
-  async scheduled(_controller: ScheduledController, env: Env, _ctx?: ExecutionContext): Promise<void> {
+  /** Scheduled webhook retries run every minute; existing retention purge stays on its 15-minute cron. */
+  async scheduled(controller: ScheduledController, env: Env, _ctx?: ExecutionContext): Promise<void> {
     if (!env.DATABASE_URL) return;
+    if (controller.cron === "* * * * *") {
+      await dispatchPendingBotWebhooks(env);
+      return;
+    }
+    if (controller.cron !== "*/15 * * * *") return;
     const prisma = createDatabase(env);
     try {
       const result = await purgeExpiredMessages(prisma, env.SALLAM_MEDIA);
