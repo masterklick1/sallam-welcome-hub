@@ -352,7 +352,11 @@ export class BotService {
       if (!response.ok) deliveryError = "Webhook returned HTTP " + response.status;
       await response.body?.cancel().catch(() => undefined);
     } catch (cause) {
-      deliveryError = cause instanceof Error ? cause.message.slice(0, 500) : "Webhook delivery failed.";
+      // Do not persist or expose raw fetch errors: runtimes may include the
+      // webhook URL (which can contain sensitive query parameters).
+      deliveryError = cause instanceof Error && cause.name === "TimeoutError"
+        ? "Webhook request timed out."
+        : "Webhook network request failed.";
     }
 
     const completedAt = new Date();
