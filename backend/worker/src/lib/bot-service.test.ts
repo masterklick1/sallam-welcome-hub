@@ -342,7 +342,7 @@ describe("BotService ordered webhook delivery", () => {
   const ownerId = "human-owner-id";
   const secretHash = "a".repeat(64);
 
-  function database(response: Response | Error) {
+  function database() {
     const pending = { updateId: 7, payload: { update_id: 7, type: "message", text: "hello" } };
     const queryRaw = vi.fn().mockResolvedValue([]);
     const findBot = vi.fn().mockResolvedValue({
@@ -361,7 +361,7 @@ describe("BotService ordered webhook delivery", () => {
   }
 
   it("sends the oldest queued update under a per-bot lock and removes it only after 2xx", async () => {
-    const state = database(new Response(null, { status: 204 }));
+    const state = database();
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
     const originalFetch = globalThis.fetch;
     vi.stubGlobal("fetch", fetchMock);
@@ -389,7 +389,7 @@ describe("BotService ordered webhook delivery", () => {
   });
 
   it("keeps a failed update queued for the scheduled retry", async () => {
-    const state = database(new Response("temporarily unavailable", { status: 503 }));
+    const state = database();
     const fetchMock = vi.fn().mockResolvedValue(new Response("temporarily unavailable", { status: 503 }));
     const originalFetch = globalThis.fetch;
     vi.stubGlobal("fetch", fetchMock);
