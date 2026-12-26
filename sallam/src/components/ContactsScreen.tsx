@@ -147,7 +147,7 @@ export default function ContactsScreen() {
         {!loading && visiblePeople && people.length > 0 && <>
           <h2 className="px-2 pb-2 pt-2 text-xs font-semibold uppercase tracking-wider opacity-60">Люди · {people.length}</h2>
           {people.map((person) => {
-            const name = ('alias' in person ? person.alias : null)?.trim() || person.displayName || person.username
+            const name = (person as SallamContact).alias?.trim() || person.displayName || person.username
             const initials = name.split(/\\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase()
             return <button key={person.id} type="button" className="sgo-tab-person" disabled={openingId !== null} onClick={() => void openPerson(person.id)}>
               <span className="sgo-tab-avatar">{initials || <UserRound size={20}/>}</span>
