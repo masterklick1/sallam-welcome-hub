@@ -251,6 +251,7 @@ export class BotRuntimeService {
       return { command, description };
     });
     await this.db.bot.update({ where: { id: this.bot.id }, data: { commands } });
+    this.bot.commands = commands;
     return true;
   }
 
@@ -260,6 +261,7 @@ export class BotRuntimeService {
 
   async deleteMyCommands() {
     await this.db.bot.update({ where: { id: this.bot.id }, data: { commands: [] } });
+    this.bot.commands = [];
     return true;
   }
 
