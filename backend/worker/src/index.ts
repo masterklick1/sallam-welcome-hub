@@ -1162,8 +1162,8 @@ export default {
       }
 
 
-      if (["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo", "/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook"].includes(url.pathname)) {
-        const response = await handleBotRuntime(request, env);
+      if (["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo", "/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage"].includes(url.pathname)) {
+        const response = await handleBotRuntime(request, env, ctx);
         const responseHeaders = new Headers(response.headers);
         cors.forEach((value, key) => responseHeaders.set(key, value));
         responseHeaders.set("x-request-id", id);
