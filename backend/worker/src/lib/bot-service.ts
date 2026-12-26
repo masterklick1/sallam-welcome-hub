@@ -419,8 +419,12 @@ export class BotService {
     return false;
   }
 
-  async deliverWebhook(botId: string, _url: string, _secretHash: string, _update: unknown) {
-    await this.deliverPendingWebhook(botId);
+  async deliverWebhook(botId: string) {
+    // Drain a small bounded batch immediately after a new update. If the oldest
+    // update is leased or in backoff, stop; the scheduled dispatcher retries it.
+    for (let delivered = 0; delivered < 10; delivered += 1) {
+      if (!(await this.deliverPendingWebhook(botId))) break;
+    }
   }
 
   private async ownedBot(botId: string) {
