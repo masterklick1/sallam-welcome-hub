@@ -87,6 +87,48 @@ export class BotRuntimeService {
     };
   }
 
+  async getChatAdministrators(chatIdValue: string | null) {
+    const chatId = chatIdValue?.trim() ?? "";
+    if (!/^[0-9a-f-]{36}$/i.test(chatId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "A valid chat_id is required.");
+    }
+    const membership = await this.db.conversationMember.findFirst({
+      where: {
+        conversationId: chatId,
+        userId: this.bot.runtimeUserId,
+        leftAt: null,
+      },
+      select: {
+        conversation: {
+          select: {
+            members: {
+              where: { leftAt: null, role: { in: ["OWNER", "ADMIN"] } },
+              orderBy: { joinedAt: "asc" },
+              select: {
+                role: true,
+                user: {
+                  select: { id: true, username: true, displayName: true, isBot: true, isActive: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!membership) throw new ApiError(404, "NOT_FOUND", "Chat not found.");
+    return membership.conversation.members
+      .filter((member) => member.user.isActive)
+      .map((member) => ({
+        status: member.role === "OWNER" ? "creator" : "administrator",
+        user: {
+          id: member.user.id,
+          is_bot: member.user.isBot,
+          username: member.user.username,
+          first_name: member.user.displayName,
+        },
+      }));
+  }
+
   async getChatMember(chatIdValue: string | null, userIdValue: string | null) {
     const chatId = chatIdValue?.trim() ?? "";
     const userId = userIdValue?.trim() ?? "";
