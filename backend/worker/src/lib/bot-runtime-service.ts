@@ -300,22 +300,26 @@ export class BotRuntimeService {
     }
     const secretDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
     const secretHash = Array.from(new Uint8Array(secretDigest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-    await this.db.bot.update({ where: { id: this.bot.id }, data: {
-      webhookUrl: parsed.toString(), webhookSecretHash: secretHash,
-      webhookLastError: null, webhookLastStatus: null, webhookLastDeliveryAt: null,
-    } });
-    if (input.drop_pending_updates === true) {
-      await this.db.botUpdate.deleteMany({ where: { botId: this.bot.id } });
-    }
+    await this.db.$transaction(async (tx) => {
+      await tx.bot.update({ where: { id: this.bot.id }, data: {
+        webhookUrl: parsed.toString(), webhookSecretHash: secretHash,
+        webhookLastError: null, webhookLastStatus: null, webhookLastDeliveryAt: null,
+      } });
+      if (input.drop_pending_updates === true) {
+        await tx.botUpdate.deleteMany({ where: { botId: this.bot.id } });
+      }
+    });
     return true;
   }
 
   async deleteWebhook(dropPendingUpdates: boolean) {
-    await this.db.bot.update({ where: { id: this.bot.id }, data: {
-      webhookUrl: null, webhookSecretHash: null, webhookLastStatus: null,
-      webhookLastError: null, webhookLastDeliveryAt: null,
-    } });
-    if (dropPendingUpdates) await this.db.botUpdate.deleteMany({ where: { botId: this.bot.id } });
+    await this.db.$transaction(async (tx) => {
+      await tx.bot.update({ where: { id: this.bot.id }, data: {
+        webhookUrl: null, webhookSecretHash: null, webhookLastStatus: null,
+        webhookLastError: null, webhookLastDeliveryAt: null,
+      } });
+      if (dropPendingUpdates) await tx.botUpdate.deleteMany({ where: { botId: this.bot.id } });
+    });
     return true;
   }
 
