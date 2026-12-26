@@ -51,6 +51,10 @@ export class BotRuntimeService {
     return new BotRuntimeService(db, bot);
   }
 
+  get botRuntimeUserId(): string {
+    return this.bot.runtimeUserId;
+  }
+
   getMe() {
     return {
       id: this.bot.id,
