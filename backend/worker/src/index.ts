@@ -22,6 +22,7 @@ import { buildSallamIceServers } from "./lib/ice-servers";
 import { isHumanCallPair } from "./lib/call-identity";
 import { BotService } from "./lib/bot-service";
 import { createBotMessageDispatcher } from "./lib/bot-message-dispatch";
+import { generateBotReply } from "./lib/bot-ai-reply";
 import { BotRuntimeService, isolateBotUpdateFailure, requireBotClientMessageId } from "./lib/bot-runtime-service";
 import { isBotRuntimeEnabled } from "./lib/bot-feature";
 
@@ -733,7 +734,28 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
           const botDb = createDatabase(env);
           try {
             await isolateBotUpdateFailure(
-              () => createBotMessageDispatcher(botDb, isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED))(dispatchInput),
+              () => createBotMessageDispatcher(
+                botDb,
+                isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED),
+                undefined,
+                async (bot, incoming) => {
+                  const reply = await generateBotReply(env.AI, {
+                    instructions: bot.instructions,
+                    welcomeMessage: bot.welcomeMessage,
+                  }, incoming.text);
+                  if (!reply) return;
+                  const clientMessageId = `bot-reply:${bot.id}:${incoming.messageId}`;
+                  const sent = await new ChatService(botDb, bot.runtimeUserId).sendMessage({
+                    conversationId: incoming.conversationId,
+                    clientMessageId,
+                    kind: "TEXT",
+                    text: reply,
+                  });
+                  if ((sent as { duplicate?: boolean }).duplicate !== true) {
+                    await publishCreatedMessage(env, bot.runtimeUserId, incoming.conversationId, sent);
+                  }
+                },
+              )(dispatchInput),
               { conversationId: dispatchInput.conversationId, ...(dispatchInput.messageId ? { messageId: dispatchInput.messageId } : {}) },
             );
           } finally {
