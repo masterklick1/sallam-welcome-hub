@@ -819,7 +819,7 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
 async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   if (!env.DATABASE_URL) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Bot runtime is not configured.");
   const url = new URL(request.url);
-  const getMethods = ["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo", "/api/v1/bot-api/getChat", "/api/v1/bot-api/getChatMember", "/api/v1/bot-api/getChatAdministrators", "/api/v1/bot-api/getChatMemberCount"];
+  const getMethods = ["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo", "/api/v1/bot-api/getChat", "/api/v1/bot-api/getChatMember", "/api/v1/bot-api/getChatAdministrators", "/api/v1/bot-api/getChatMemberCount", "/api/v1/bot-api/getChatHistory"];
   const postMethods = ["/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage", "/api/v1/bot-api/addChatMember", "/api/v1/bot-api/kickChatMember", "/api/v1/bot-api/promoteChatMember", "/api/v1/bot-api/demoteChatMember", "/api/v1/bot-api/setChatTitle", "/api/v1/bot-api/setChatDescription", "/api/v1/bot-api/editMessageText", "/api/v1/bot-api/deleteMessage"];
   if ((getMethods.includes(url.pathname) && request.method !== "GET") ||
       (postMethods.includes(url.pathname) && request.method !== "POST")) {
@@ -986,6 +986,18 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
         ).catch((error) => console.warn("[SALLAM_RT] bot message relay failed", String(error))));
       }
       return json({ success: true, data: message, error: null }, duplicate ? 200 : 201);
+    }
+    if (url.pathname === "/api/v1/bot-api/getChatHistory") {
+      if (!runtime.botRuntimeUserId) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+      const chatId = url.searchParams.get("chat_id") ?? "";
+      if (!/^[0-9a-f-]{36}$/i.test(chatId)) throw new ApiError(422, "VALIDATION_FAILED", "A valid chat_id is required.");
+      const beforeDate = url.searchParams.get("before_date");
+      if (beforeDate !== null && (beforeDate.length > 64 || Number.isNaN(Date.parse(beforeDate)))) {
+        throw new ApiError(422, "VALIDATION_FAILED", "before_date must be a valid date.");
+      }
+      const service = new ChatService(prisma, runtime.botRuntimeUserId);
+      const messages = await service.listMessages(chatId, beforeDate ?? undefined);
+      return json({ success: true, data: { messages, limit: 50 }, error: null });
     }
     if (url.pathname === "/api/v1/bot-api/getChatMemberCount") {
       return json({ success: true, data: { count: await runtime.getChatMemberCount(url.searchParams.get("chat_id")) }, error: null });
