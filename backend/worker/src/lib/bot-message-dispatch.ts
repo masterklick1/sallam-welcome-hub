@@ -24,13 +24,14 @@ export function createBotMessageDispatcher(
   autoReply?: AutoReplyHandler,
 ) {
   return async (input: BotMessageDispatchInput): Promise<void> => {
-    if (!enabled || !input.text.trim() || input.text.length > 4000) return;
+    if (!enabled) { console.error("[SALLAM_BOT] dispatch skipped: BOT_RUNTIME_ENABLED is not true"); return; }
+    if (!input.text.trim() || input.text.length > 4000) { console.warn("[SALLAM_BOT] dispatch skipped: invalid message length"); return; }
 
     const sender = await db.user.findFirst({
       where: { id: input.senderId, isActive: true, isBot: false },
       select: { id: true },
     });
-    if (!sender) return;
+    if (!sender) { console.warn("[SALLAM_BOT] dispatch skipped: sender is not an active human user"); return; }
 
     const conversation = await db.conversation.findFirst({
       where: {
@@ -41,7 +42,7 @@ export function createBotMessageDispatcher(
       select: { type: true, encryptionMode: true, members: { where: { leftAt: null }, select: { userId: true } } },
     });
     const memberIds = conversation?.members.map((member) => member.userId) ?? [];
-    if (!conversation || memberIds.length < 2) return;
+    if (!conversation || memberIds.length < 2) { console.warn("[SALLAM_BOT] dispatch skipped: conversation or membership not found"); return; }
 
     const bots = await db.bot.findMany({
       where: { runtimeUserId: { in: memberIds }, isActive: true },
