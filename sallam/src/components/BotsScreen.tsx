@@ -40,6 +40,8 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
   const [selectedBotId, setSelectedBotId] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [isSavingSettings, setIsSavingSettings] = useState(false)
+  const [settingsSaved, setSettingsSaved] = useState(false)
   const [tokenPreview, setTokenPreview] = useState<string | null>(null)
 
   const [newName, setNewName] = useState('')
@@ -74,6 +76,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
     setWelcomeMessage(selectedBot?.welcome_message ?? '')
     setBotInstructions(selectedBot?.instructions ?? '')
     setAutoReplyEnabled(selectedBot?.auto_reply_enabled ?? false)
+    setSettingsSaved(false)
     setWebhookUrl(selectedBot?.webhook_url ?? '')
     setWebhookSecret('')
   }, [selectedBot])
@@ -144,8 +147,10 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
   }
 
   async function handleSave() {
-    if (!userId || !selectedBot) return
+    if (!userId || !selectedBot || isSavingSettings) return
     setError(null)
+    setSettingsSaved(false)
+    setIsSavingSettings(true)
     try {
       const updated = await updateBot(userId, selectedBot.id, {
         display_name: editName,
@@ -156,8 +161,11 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
         auto_reply_enabled: autoReplyEnabled,
       })
       setBots((prev) => prev.map((bot) => (bot.id === updated.id ? updated : bot)))
+      setSettingsSaved(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : t('bots.err.save'))
+    } finally {
+      setIsSavingSettings(false)
     }
   }
 
@@ -338,16 +346,27 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
                 <textarea value={botInstructions} onChange={(e) => setBotInstructions(e.target.value)} maxLength={4000} rows={5} placeholder="Опиши роль бота, стиль общения и правила ответов." className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm font-normal w-full resize-y" />
                 <span className="font-normal text-gray-500">{botInstructions.length}/4000</span>
               </label>
-              <label className="flex items-start gap-3 rounded-xl border border-white/40 dark:border-white/10 p-3 text-sm">
-                <input type="checkbox" checked={autoReplyEnabled} onChange={(e) => setAutoReplyEnabled(e.target.checked)} className="mt-0.5 h-4 w-4 accent-brand" />
+              <label className={`flex items-start gap-3 rounded-xl border border-white/40 dark:border-white/10 p-3 text-sm ${selectedBotReady ? '' : 'opacity-60'}`}>
+                <input
+                  type="checkbox"
+                  checked={autoReplyEnabled}
+                  disabled={!selectedBotReady || isSavingSettings}
+                  onChange={(e) => { setAutoReplyEnabled(e.target.checked); setSettingsSaved(false) }}
+                  className="mt-0.5 h-4 w-4 accent-brand"
+                />
                 <span className="grid gap-1">
-                  <span className="font-medium text-gray-800 dark:text-gray-100">Автоматические ответы</span>
-                  <span className="text-xs font-normal text-gray-500">Пока исполнитель автоматических ответов не подключён. Переключатель сохраняет настройку, но сам по себе не запускает ответы.</span>
+                  <span className="font-medium text-gray-800 dark:text-gray-100">Автоматические ответы ИИ</span>
+                  <span className="text-xs font-normal text-gray-500">
+                    {selectedBotReady
+                      ? 'Бот отвечает на новые сообщения в личных чатах по инструкциям выше. Групповые и E2EE-чаты исключены.'
+                      : 'Настройка станет доступна после завершения создания бота.'}
+                  </span>
                 </span>
               </label>
             </div>
+            {settingsSaved ? <p role="status" className="text-xs text-emerald-600 dark:text-emerald-400">Настройки сохранены.</p> : null}
             <div className="flex flex-wrap gap-2">
-              <button onClick={() => void handleSave()} className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-brand text-white text-sm"><Save size={14} />{t('common.save')}</button>
+              <button onClick={() => void handleSave() disabled={isSavingSettings} className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-brand text-white text-sm disabled:opacity-60"><Save size={14} />{isSavingSettings ? 'Сохранение…' : t('common.save')}</button>
               <button onClick={() => void handleDeleteBot()} className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-rose-700 text-white text-sm"><Trash2 size={14} />{t('bots.delete')}</button>
             </div>
             <div className="rounded-xl border border-white/40 dark:border-white/10 p-3 space-y-2 text-xs text-gray-600 dark:text-gray-300">
