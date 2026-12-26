@@ -74,6 +74,41 @@ export class BotService {
     return { bot: toView(bot), api_token: apiToken };
   }
 
+  async openChat(botId: string) {
+    const bot = await this.ownedBot(botId);
+    if (!bot.isActive || !bot.runtimeUserId) {
+      throw new ApiError(409, "CONFLICT", "This bot does not have an active SALLAM identity.");
+    }
+    const runtimeUser = await this.db.user.findFirst({
+      where: { id: bot.runtimeUserId, isActive: true, isBot: true },
+      select: { id: true },
+    });
+    if (!runtimeUser) throw new ApiError(409, "CONFLICT", "This bot identity is unavailable.");
+
+    // Only the verified owner may open the private DIRECT conversation with
+    // this bot. Human user search and generic direct-chat policy stay unchanged.
+    const pairKey = [this.ownerUserId, runtimeUser.id].sort().join(":");
+    return this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${pairKey}, 0))::text AS locked`;
+      const existing = await tx.conversation.findFirst({
+        where: { type: "DIRECT", AND: [
+          { members: { some: { userId: this.ownerUserId, leftAt: null } } },
+          { members: { some: { userId: runtimeUser.id, leftAt: null } } },
+        ] },
+        select: { id: true },
+      });
+      if (existing) return { conversationId: existing.id, created: false };
+      const conversation = await tx.conversation.create({
+        data: { type: "DIRECT", members: { create: [
+          { userId: this.ownerUserId, role: "OWNER" },
+          { userId: runtimeUser.id, role: "MEMBER" },
+        ] } },
+        select: { id: true },
+      });
+      return { conversationId: conversation.id, created: true };
+    });
+  }
+
   async update(botId: string, value: unknown) {
     if (!record(value)) throw new ApiError(422, "VALIDATION_FAILED", "Bot details are invalid.");
     const current = await this.ownedBot(botId);
