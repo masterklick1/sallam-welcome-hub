@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { hashOpaqueToken } from "./auth-crypto";
-import { BotRuntimeService, requireBotClientMessageId } from "./bot-runtime-service";
+import { BotRuntimeService, isolateBotUpdateFailure, requireBotClientMessageId } from "./bot-runtime-service";
 
 const token = "sgo_bot_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijk";
 const bot = {
@@ -566,4 +566,21 @@ describe("Bot API sendMessage idempotency key validation", () => {
       );
     },
   );
+});
+
+
+describe("bot update failure isolation", () => {
+  it("does not propagate a bot update failure into the already-saved user message request", async () => {
+    const error = new Error("bot update storage unavailable");
+    const task = vi.fn().mockRejectedValue(error);
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await expect(isolateBotUpdateFailure(task, {
+      conversationId: "conversation-id", messageId: "message-id",
+    })).resolves.toBeUndefined();
+    expect(task).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledWith("[SALLAM_BOT] incoming update creation failed", {
+      conversationId: "conversation-id", messageId: "message-id", error: error.message,
+    });
+    log.mockRestore();
+  });
 });

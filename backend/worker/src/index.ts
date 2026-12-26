@@ -21,7 +21,7 @@ import { isTranslationLanguage, translateText, type TranslationAI } from "./lib/
 import { buildSallamIceServers } from "./lib/ice-servers";
 import { isHumanCallPair } from "./lib/call-identity";
 import { BotService } from "./lib/bot-service";
-import { BotRuntimeService, requireBotClientMessageId } from "./lib/bot-runtime-service";
+import { BotRuntimeService, isolateBotUpdateFailure, requireBotClientMessageId } from "./lib/bot-runtime-service";
 import { isBotRuntimeEnabled } from "./lib/bot-feature";
 
 export interface Env {
@@ -710,6 +710,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       ctx?.waitUntil(publishCreatedMessage(env, session.userId, createdMessage.conversationId, createdMessage.message)
         .catch((error) => console.warn("[SALLAM_RT] message relay failed", String(error))));
 
+      await isolateBotUpdateFailure(async () => {
       if (isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) {
       // Deliver updates to every active bot in this DIRECT or GROUP conversation.
       // Ordinary human conversations keep their existing path.
@@ -766,6 +767,12 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
         }
       }
       }
+      }, {
+        conversationId: createdMessage.conversationId,
+        ...(typeof (createdMessage.message as Record<string, unknown>).id === "string"
+          ? { messageId: (createdMessage.message as Record<string, unknown>).id as string }
+          : {}),
+      });
     }
     if (realtimePayload && realtimeRecipients.length) {
       ctx?.waitUntil(publishRealtime(env, realtimeRecipients, realtimePayload));
