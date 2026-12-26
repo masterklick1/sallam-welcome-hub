@@ -507,6 +507,7 @@ model Bot {
   runtimeUser           User?       @relation("BotRuntimeUser", fields: [runtimeUserId], references: [id], onDelete: SetNull)
   updates               BotUpdate[]
 
+  @@index([apiTokenPrefix])
   @@index([ownerUserId, createdAt])
 }
 
