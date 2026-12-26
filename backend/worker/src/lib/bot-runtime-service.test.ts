@@ -133,3 +133,65 @@ describe("SALLAM bot runtime getChat", () => {
     expect(findFirst).not.toHaveBeenCalled();
   });
 });
+
+
+describe("SALLAM bot runtime getChatMember", () => {
+  it("returns only a member's public profile and role inside the bot's chat", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const findFirst = vi.fn().mockResolvedValue({
+      conversation: { members: [{
+        role: "ADMIN",
+        joinedAt: new Date("2026-02-01T00:00:00Z"),
+        leftAt: null,
+        user: { id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f7", username: "moderator", displayName: "Moderator", isBot: false, isActive: true },
+      }] },
+    });
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      conversationMember: { findFirst },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    const result = await runtime.getChatMember(
+      "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6",
+      "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f7",
+    );
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        conversationId: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6",
+        userId: bot.runtimeUserId,
+        leftAt: null,
+      }),
+    }));
+    expect(result).toMatchObject({
+      status: "administrator",
+      user: { username: "moderator", first_name: "Moderator", is_bot: false },
+    });
+    expect(JSON.stringify(result)).not.toContain("email");
+  });
+
+  it("does not reveal membership in chats the bot has not joined", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      conversationMember: { findFirst },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.getChatMember(
+      "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6",
+      "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f7",
+    )).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("rejects malformed chat or user IDs before database access", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const findFirst = vi.fn();
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      conversationMember: { findFirst },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.getChatMember("bad", "also-bad")).rejects.toMatchObject({ status: 422 });
+    expect(findFirst).not.toHaveBeenCalled();
+  });
+});
