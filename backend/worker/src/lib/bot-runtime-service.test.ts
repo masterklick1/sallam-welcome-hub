@@ -80,3 +80,56 @@ describe("SALLAM bot runtime polling", () => {
     await expect(runtime.getUpdates(null, "101")).rejects.toThrow();
   });
 });
+
+
+describe("SALLAM bot runtime getChat", () => {
+  it("returns only metadata for a chat where the bot is an active member", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const findFirst = vi.fn().mockResolvedValue({
+      id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6",
+      type: "GROUP",
+      title: "Announcements",
+      description: "Updates",
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+      _count: { members: 12 },
+    });
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      conversation: { findFirst },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    const chat = await runtime.getChat("7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6");
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6",
+        members: { some: { userId: bot.runtimeUserId, leftAt: null } },
+      },
+    }));
+    expect(chat).toMatchObject({
+      type: "group", title: "Announcements", description: "Updates", member_count: 12,
+    });
+  });
+
+  it("does not reveal chats the bot has not joined", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      conversation: { findFirst: vi.fn().mockResolvedValue(null) },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.getChat("7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6"))
+      .rejects.toMatchObject({ status: 404 });
+  });
+
+  it("rejects malformed chat IDs without querying the database", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const findFirst = vi.fn();
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      conversation: { findFirst },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.getChat("not-a-uuid")).rejects.toMatchObject({ status: 422 });
+    expect(findFirst).not.toHaveBeenCalled();
+  });
+});
