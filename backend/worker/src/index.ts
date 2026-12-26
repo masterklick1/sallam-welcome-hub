@@ -991,13 +991,20 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       if (!runtime.botRuntimeUserId) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
       const chatId = url.searchParams.get("chat_id") ?? "";
       if (!/^[0-9a-f-]{36}$/i.test(chatId)) throw new ApiError(422, "VALIDATION_FAILED", "A valid chat_id is required.");
-      const beforeDate = url.searchParams.get("before_date");
-      if (beforeDate !== null && (beforeDate.length > 64 || Number.isNaN(Date.parse(beforeDate)))) {
-        throw new ApiError(422, "VALIDATION_FAILED", "before_date must be a valid date.");
+      const cursor = url.searchParams.get("cursor");
+      if (cursor !== null && cursor.length > 200) {
+        throw new ApiError(422, "VALIDATION_FAILED", "cursor is invalid.");
       }
       const service = new ChatService(prisma, runtime.botRuntimeUserId);
-      const messages = await service.listMessages(chatId, beforeDate ?? undefined);
-      return json({ success: true, data: { messages, limit: 50 }, error: null });
+      const history = await service.syncMessages(chatId, cursor ?? undefined);
+      return json({ success: true, data: {
+        messages: history.messages,
+        has_more: history.hasMore,
+        next_cursor: history.nextCursor,
+        reaction_updates: history.reactionUpdates,
+        receipt_updates: history.receiptUpdates,
+        limit: 100,
+      }, error: null });
     }
     if (url.pathname === "/api/v1/bot-api/getChatMemberCount") {
       return json({ success: true, data: { count: await runtime.getChatMemberCount(url.searchParams.get("chat_id")) }, error: null });
