@@ -1337,20 +1337,31 @@ async function dispatchPendingBotWebhooks(env: Env): Promise<void> {
   if (!env.DATABASE_URL) return;
   const prisma = createDatabase(env);
   try {
-    const bots = await prisma.bot.findMany({
-      where: {
-        isActive: true,
-        webhookUrl: { not: null },
-        webhookSecretHash: { not: null },
-        updates: { some: {} },
-      },
-      // Rotate through the backlog so the first page cannot starve later bots.
-      orderBy: [{ webhookLastDeliveryAt: "asc" }, { createdAt: "asc" }],
-      take: 100,
-      select: { id: true, ownerUserId: true },
-    });
-    // Bound concurrency across bots. Each bot still sends only its oldest
-    // pending update, protected by its own advisory lock.
+    // Select only bots whose oldest update is due and whose lease has expired.
+    // This prevents a backoff-delayed bot at the top of the scan from starving
+    // other bots when the bounded batch limit is reached.
+    const bots = await prisma.$queryRaw<Array<{ id: string; ownerUserId: string }>>`
+      SELECT b."id", b."ownerUserId"
+      FROM "Bot" b
+      WHERE b."isActive" = TRUE
+        AND b."webhookUrl" IS NOT NULL
+        AND b."webhookSecretHash" IS NOT NULL
+        AND EXISTS (
+          SELECT 1
+          FROM "BotUpdate" u
+          WHERE u."botId" = b."id"
+            AND u."updateId" = (
+              SELECT MIN(first_update."updateId")
+              FROM "BotUpdate" first_update
+              WHERE first_update."botId" = b."id"
+            )
+            AND (u."nextAttemptAt" IS NULL OR u."nextAttemptAt" <= NOW())
+            AND (u."deliveryLeaseExpiresAt" IS NULL OR u."deliveryLeaseExpiresAt" <= NOW())
+        )
+      ORDER BY COALESCE(b."webhookLastDeliveryAt", b."createdAt") ASC, b."createdAt" ASC
+      LIMIT 100
+    `;
+    // Bounded concurrency across bots; each bot claims only one update per tick.
     for (let index = 0; index < bots.length; index += 10) {
       const batch = bots.slice(index, index + 10);
       await Promise.all(batch.map(async (bot) => {
