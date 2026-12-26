@@ -196,6 +196,12 @@ export class AuthService {
         select: { id: true },
       });
       return { userId: old.userId, sessionId: session.id, refreshToken };
+    }, {
+      // Refresh requests can arrive in bursts from multiple app tabs/devices.
+      // Give Prisma's transaction queue time to acquire a connection instead
+      // of failing the refresh immediately under brief database contention.
+      maxWait: 10_000,
+      timeout: 15_000,
     });
 
     if (!rotated) throw new ApiError(401, "INVALID_REFRESH_TOKEN", "Refresh token is invalid or expired.");
