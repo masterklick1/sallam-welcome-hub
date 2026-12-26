@@ -10,6 +10,8 @@ export type BotMessageDispatchInput = {
 };
 
 type BotServiceFactory = (db: PrismaClient, ownerUserId: string) => Pick<BotService, "createUpdate" | "deliverWebhook">;
+type AutoReplyBot = { id: string; runtimeUserId: string; autoReplyEnabled: boolean; instructions: string; welcomeMessage: string };
+type AutoReplyHandler = (bot: AutoReplyBot, input: BotMessageDispatchInput) => Promise<void>;
 
 /**
  * Routes a newly persisted plaintext chat message to active bot members.
@@ -19,6 +21,7 @@ export function createBotMessageDispatcher(
   db: PrismaClient,
   enabled: boolean,
   createService: BotServiceFactory = (client, ownerUserId) => new BotService(client, ownerUserId),
+  autoReply?: AutoReplyHandler,
 ) {
   return async (input: BotMessageDispatchInput): Promise<void> => {
     if (!enabled || !input.text.trim() || input.text.length > 4000) return;
@@ -35,14 +38,14 @@ export function createBotMessageDispatcher(
         type: { in: ["DIRECT", "GROUP"] },
         members: { some: { userId: input.senderId, leftAt: null } },
       },
-      select: { members: { where: { leftAt: null }, select: { userId: true } } },
+      select: { type: true, encryptionMode: true, members: { where: { leftAt: null }, select: { userId: true } } },
     });
     const memberIds = conversation?.members.map((member) => member.userId) ?? [];
     if (!conversation || memberIds.length < 2) return;
 
     const bots = await db.bot.findMany({
       where: { runtimeUserId: { in: memberIds }, isActive: true },
-      select: { id: true, ownerUserId: true, runtimeUserId: true },
+      select: { id: true, ownerUserId: true, runtimeUserId: true, autoReplyEnabled: true, instructions: true, welcomeMessage: true },
     });
 
     for (const bot of bots) {
@@ -55,7 +58,28 @@ export function createBotMessageDispatcher(
         from_user_id: input.senderId,
         created_at: input.createdAt,
       }, "message");
-      if (update.webhook) await service.deliverWebhook(bot.id);
+      if (update.webhook) {
+        try {
+          await service.deliverWebhook(bot.id);
+        } catch (error) {
+          // External webhook failures must not suppress the in-app AI reply.
+          console.warn("[SALLAM_BOT] webhook delivery failed", String(error));
+        }
+      }
+      if (autoReply && conversation.type === "DIRECT" && conversation.encryptionMode === "PLAINTEXT"
+        && bot.autoReplyEnabled && bot.runtimeUserId && bot.runtimeUserId !== input.senderId) {
+        try {
+          await autoReply({
+            id: bot.id,
+            runtimeUserId: bot.runtimeUserId,
+            autoReplyEnabled: bot.autoReplyEnabled,
+            instructions: bot.instructions ?? "",
+            welcomeMessage: bot.welcomeMessage ?? "",
+          }, input);
+        } catch (error) {
+          console.warn("[SALLAM_BOT] automatic reply failed", String(error));
+        }
+      }
     }
   };
 }
