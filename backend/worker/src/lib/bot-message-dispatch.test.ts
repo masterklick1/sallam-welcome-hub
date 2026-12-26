@@ -142,7 +142,7 @@ describe("createBotMessageDispatcher", () => {
       where: { id: "bot-runtime-id", isActive: true, isBot: false },
       select: { id: true },
     });
-    expect(state.conversationFindFirst).not.toHaveBeenCalled();
+    expect(state.conversationFindFirst).toHaveBeenCalledOnce();
     expect(state.botFindMany).not.toHaveBeenCalled();
     expect(state.createUpdate).not.toHaveBeenCalled();
   });
