@@ -21,7 +21,7 @@ import { isTranslationLanguage, translateText, type TranslationAI } from "./lib/
 import { buildSallamIceServers } from "./lib/ice-servers";
 import { isHumanCallPair } from "./lib/call-identity";
 import { BotService } from "./lib/bot-service";
-import { BotRuntimeService } from "./lib/bot-runtime-service";
+import { BotRuntimeService, requireBotClientMessageId } from "./lib/bot-runtime-service";
 import { isBotRuntimeEnabled } from "./lib/bot-feature";
 
 export interface Env {
@@ -979,9 +979,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       if (!conversationId || !text.trim() || text.length > 4000) {
         throw new ApiError(422, "VALIDATION_FAILED", "chat_id and text (1–4000 characters) are required.");
       }
-      const clientMessageId = typeof botInput.client_message_id === "string"
-        ? botInput.client_message_id
-        : crypto.randomUUID();
+      const clientMessageId = requireBotClientMessageId(botInput.client_message_id);
       const service = new ChatService(prisma, sender.id);
       const message = await service.sendMessage({
         conversationId, clientMessageId, text, kind: "TEXT",

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { hashOpaqueToken } from "./auth-crypto";
-import { BotRuntimeService } from "./bot-runtime-service";
+import { BotRuntimeService, requireBotClientMessageId } from "./bot-runtime-service";
 
 const token = "sgo_bot_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijk";
 const bot = {
@@ -543,4 +543,27 @@ describe("SALLAM bot webhook configuration", () => {
     })).rejects.toMatchObject({ status: 422 });
     expect(state.transaction).not.toHaveBeenCalled();
   });
+});
+
+
+describe("Bot API sendMessage idempotency key validation", () => {
+  it("accepts a stable client request ID", () => {
+    expect(requireBotClientMessageId("bot-request-123")).toBe("bot-request-123");
+    expect(requireBotClientMessageId("  bot.request:123  ")).toBe("bot.request:123");
+  });
+
+  it("rejects a missing client request ID instead of generating a new one", () => {
+    expect(() => requireBotClientMessageId(undefined)).toThrow(
+      expect.objectContaining({ status: 422, code: "VALIDATION_FAILED" }),
+    );
+  });
+
+  it.each(["", "short", "contains spaces", "bad/id", "x".repeat(129)])(
+    "rejects an invalid client request ID: %s",
+    (value) => {
+      expect(() => requireBotClientMessageId(value)).toThrow(
+        expect.objectContaining({ status: 422, code: "VALIDATION_FAILED" }),
+      );
+    },
+  );
 });
