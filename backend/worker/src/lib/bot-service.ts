@@ -254,9 +254,12 @@ export class BotService {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${botId}, 0))`;
       const bot = await tx.bot.findFirst({
         where: { id: botId, ownerUserId: this.ownerUserId, isActive: true },
-        select: { id: true, webhookUrl: true, webhookSecretHash: true },
+        select: { id: true, webhookUrl: true, webhookSecretHash: true, webhookLastError: true, webhookLastDeliveryAt: true },
       });
       if (!bot?.webhookUrl || !bot.webhookSecretHash) return false;
+      // A failed attempt is retried by the minute cron, not on every new chat message.
+      if (bot.webhookLastError && bot.webhookLastDeliveryAt &&
+          Date.now() - bot.webhookLastDeliveryAt.getTime() < 60_000) return false;
 
       const pending = await tx.botUpdate.findFirst({
         where: { botId },
