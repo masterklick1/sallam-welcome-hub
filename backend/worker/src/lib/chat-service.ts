@@ -115,6 +115,7 @@ export class ChatService {
         ownerId: this.userId,
         target: {
           isActive: true,
+          // Bot principals are not discoverable through human user search.
           isBot: false,
           NOT: {
             OR: [
