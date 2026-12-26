@@ -87,6 +87,57 @@ export class BotRuntimeService {
     };
   }
 
+  async getChatMember(chatIdValue: string | null, userIdValue: string | null) {
+    const chatId = chatIdValue?.trim() ?? "";
+    const userId = userIdValue?.trim() ?? "";
+    if (!/^[0-9a-f-]{36}$/i.test(chatId) || !/^[0-9a-f-]{36}$/i.test(userId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Valid chat_id and user_id are required.");
+    }
+    const membership = await this.db.conversationMember.findFirst({
+      where: {
+        conversationId: chatId,
+        userId: this.bot.runtimeUserId,
+        leftAt: null,
+        conversation: { members: { some: { userId: this.bot.runtimeUserId, leftAt: null } } },
+      },
+      select: {
+        conversation: {
+          select: {
+            members: {
+              where: { userId },
+              take: 1,
+              select: {
+                role: true,
+                joinedAt: true,
+                leftAt: true,
+                user: {
+                  select: { id: true, username: true, displayName: true, isBot: true, isActive: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!membership) throw new ApiError(404, "NOT_FOUND", "Chat not found.");
+    const target = membership.conversation.members[0];
+    if (!target) throw new ApiError(404, "NOT_FOUND", "Chat member not found.");
+    const status = target.leftAt || !target.user.isActive
+      ? "left"
+      : target.role === "OWNER" ? "creator"
+        : target.role === "ADMIN" ? "administrator" : "member";
+    return {
+      status,
+      user: {
+        id: target.user.id,
+        is_bot: target.user.isBot,
+        username: target.user.username,
+        first_name: target.user.displayName,
+      },
+      ...(status !== "left" ? { joined_at: Math.floor(target.joinedAt.getTime() / 1000) } : {}),
+    };
+  }
+
   getMe() {
     return {
       id: this.bot.id,
