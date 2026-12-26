@@ -131,4 +131,18 @@ describe("createBotMessageDispatcher", () => {
     expect(autoReply).not.toHaveBeenCalled();
   });
 
+
+  it("continues the in-app AI reply when external webhook delivery fails", async () => {
+    const state = setup();
+    state.deliverWebhook.mockRejectedValue(new Error("webhook endpoint unavailable"));
+    const autoReply = vi.fn().mockResolvedValue(undefined);
+
+    await expect(
+      createBotMessageDispatcher(state.db, true, state.createService, autoReply)(input),
+    ).resolves.toBeUndefined();
+
+    expect(state.deliverWebhook).toHaveBeenCalledWith("bot-id");
+    expect(autoReply).toHaveBeenCalledOnce();
+  });
+
 });

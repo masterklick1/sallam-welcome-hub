@@ -58,7 +58,14 @@ export function createBotMessageDispatcher(
         from_user_id: input.senderId,
         created_at: input.createdAt,
       }, "message");
-      if (update.webhook) await service.deliverWebhook(bot.id);
+      if (update.webhook) {
+        try {
+          await service.deliverWebhook(bot.id);
+        } catch (error) {
+          // A failing external webhook must not suppress the in-app AI reply.
+          console.warn("[SALLAM_BOT] webhook delivery failed", String(error));
+        }
+      }
       if (autoReply && conversation.type === "DIRECT" && conversation.encryptionMode === "PLAINTEXT"
         && bot.autoReplyEnabled && bot.runtimeUserId && bot.runtimeUserId !== input.senderId) {
         try {
