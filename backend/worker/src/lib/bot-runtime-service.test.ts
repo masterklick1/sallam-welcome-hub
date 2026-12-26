@@ -24,7 +24,7 @@ describe("SALLAM bot runtime polling", () => {
   it("authenticates the exact bot token and returns only public bot metadata", async () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
     expect(runtime.getMe()).toMatchObject({
@@ -35,8 +35,23 @@ describe("SALLAM bot runtime polling", () => {
     expect(JSON.stringify(runtime.getMe())).not.toContain(token);
   });
 
+  it("authenticates the correct token when lookup prefixes collide", async () => {
+    const wrongToken = token.slice(0, 16) + "Z" + token.slice(17);
+    const candidates = [
+      { ...bot, apiTokenHash: await hashOpaqueToken(wrongToken) },
+      { ...bot, apiTokenHash: await hashOpaqueToken(token) },
+    ];
+    const findMany = vi.fn().mockResolvedValue(candidates);
+    const db = { bot: { findMany } } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    expect(runtime.getMe()).toMatchObject({ id: bot.id, username: bot.username });
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { apiTokenPrefix: token.slice(0, 16), isActive: true, apiTokenRevokedAt: null },
+    }));
+  });
+
   it("rejects missing, malformed, and incorrect tokens", async () => {
-    const db = { bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) } } as never;
+    const db = { bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) } } as never;
     await expect(BotRuntimeService.authenticate(db, null)).rejects.toThrow();
     await expect(BotRuntimeService.authenticate(db, "Bearer sgo_bot_short")).rejects.toThrow();
     bot.apiTokenHash = await hashOpaqueToken(token);
@@ -55,7 +70,7 @@ describe("SALLAM bot runtime polling", () => {
       },
     ]);
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
       botUpdate: { deleteMany, findMany },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
@@ -77,7 +92,7 @@ describe("SALLAM bot runtime polling", () => {
   it("does not allow polling while a webhook is configured", async () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     bot.webhookUrl = "https://example.com/hook";
-    const db = { bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) } } as never;
+    const db = { bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) } } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
     await expect(runtime.getUpdates(null, null)).rejects.toThrow("Disable the webhook");
     bot.webhookUrl = null;
@@ -85,7 +100,7 @@ describe("SALLAM bot runtime polling", () => {
 
   it("validates offset and limit before querying", async () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
-    const db = { bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) } } as never;
+    const db = { bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) } } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
     await expect(runtime.getUpdates("-1", "100")).rejects.toThrow();
     await expect(runtime.getUpdates(null, "101")).rejects.toThrow();
@@ -105,7 +120,7 @@ describe("SALLAM bot runtime getChat", () => {
       _count: { members: 12 },
     });
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
       conversation: { findFirst },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
@@ -124,7 +139,7 @@ describe("SALLAM bot runtime getChat", () => {
   it("does not reveal chats the bot has not joined", async () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
       conversation: { findFirst: vi.fn().mockResolvedValue(null) },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
@@ -136,7 +151,7 @@ describe("SALLAM bot runtime getChat", () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const findFirst = vi.fn();
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
       conversation: { findFirst },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
@@ -158,7 +173,7 @@ describe("SALLAM bot runtime getChatMember", () => {
       }] },
     });
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
       conversationMember: { findFirst },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
@@ -184,7 +199,7 @@ describe("SALLAM bot runtime getChatMember", () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const findFirst = vi.fn().mockResolvedValue(null);
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
       conversationMember: { findFirst },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
@@ -198,7 +213,7 @@ describe("SALLAM bot runtime getChatMember", () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const findFirst = vi.fn();
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
       conversationMember: { findFirst },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
@@ -218,7 +233,7 @@ describe("SALLAM bot runtime getChatAdministrators", () => {
       ] },
     });
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
       conversationMember: { findFirst },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
@@ -240,7 +255,7 @@ describe("SALLAM bot runtime getChatAdministrators", () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const findFirst = vi.fn().mockResolvedValue(null);
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
       conversationMember: { findFirst },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
@@ -252,7 +267,7 @@ describe("SALLAM bot runtime getChatAdministrators", () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const findFirst = vi.fn();
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
       conversationMember: { findFirst },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
@@ -269,7 +284,7 @@ describe("SALLAM bot runtime getChatMemberCount", () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const count = vi.fn().mockResolvedValue(18);
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
       conversationMember: { count, findFirst: vi.fn() },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
@@ -287,7 +302,7 @@ describe("SALLAM bot runtime getChatMemberCount", () => {
   it("returns zero for an empty chat where the bot remains a member", async () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
       conversationMember: {
         count: vi.fn().mockResolvedValue(0),
         findFirst: vi.fn().mockResolvedValue({ id: "membership-id" }),
@@ -300,7 +315,7 @@ describe("SALLAM bot runtime getChatMemberCount", () => {
   it("does not reveal counts for chats the bot has not joined", async () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
       conversationMember: {
         count: vi.fn().mockResolvedValue(0),
         findFirst: vi.fn().mockResolvedValue(null),
@@ -314,7 +329,7 @@ describe("SALLAM bot runtime getChatMemberCount", () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const count = vi.fn();
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
       conversationMember: { count, findFirst: vi.fn() },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
@@ -331,7 +346,7 @@ describe("SALLAM bot runtime chat management permissions", () => {
     for (const role of ["OWNER", "ADMIN"]) {
       bot.apiTokenHash = await hashOpaqueToken(token);
       const db = {
-        bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+        bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
         conversationMember: { findFirst: vi.fn().mockResolvedValue({ role }) },
       } as never;
       const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
@@ -342,7 +357,7 @@ describe("SALLAM bot runtime chat management permissions", () => {
   it("denies a regular member from managing pinned messages", async () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
       conversationMember: { findFirst: vi.fn().mockResolvedValue({ role: "MEMBER" }) },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
@@ -352,7 +367,7 @@ describe("SALLAM bot runtime chat management permissions", () => {
   it("does not disclose a chat where the bot is not an active member", async () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
       conversationMember: { findFirst: vi.fn().mockResolvedValue(null) },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
@@ -368,7 +383,7 @@ describe("SALLAM bot runtime update filters", () => {
       { updateId: 12, type: "message", payload: { chat_id: "chat-1", text: "hello" }, createdAt: new Date("2026-01-01T00:00:00Z") },
     ]);
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot, webhookUrl: null }) },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot, webhookUrl: null }]) },
       botUpdate: { findMany },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
@@ -384,7 +399,7 @@ describe("SALLAM bot runtime update filters", () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const findMany = vi.fn();
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot, webhookUrl: null }) },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot, webhookUrl: null }]) },
       botUpdate: { findMany },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
@@ -400,7 +415,7 @@ describe("SALLAM bot command menu", () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const update = vi.fn().mockResolvedValue({});
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot, commands: [] }), update },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot, commands: [] }]), update },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
     const commands = [
@@ -416,7 +431,7 @@ describe("SALLAM bot command menu", () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const update = vi.fn();
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot, commands: [] }), update },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot, commands: [] }]), update },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
     await expect(runtime.setMyCommands([
@@ -435,7 +450,7 @@ describe("SALLAM bot command menu", () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const update = vi.fn().mockResolvedValue({});
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot, commands: [] }), update },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot, commands: [] }]), update },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
     await expect(runtime.deleteMyCommands()).resolves.toBe(true);
@@ -454,7 +469,7 @@ describe("SALLAM bot webhook configuration", () => {
     const tx = { bot: { update }, botUpdate: { deleteMany } };
     const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback(tx));
     const db = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot, webhookUrl: null }) },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot, webhookUrl: null }]) },
       $transaction: transaction,
     } as never;
     return { db, update, deleteMany, transaction };
