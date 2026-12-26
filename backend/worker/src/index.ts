@@ -829,7 +829,6 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
   try {
     const runtime = await BotRuntimeService.authenticate(prisma, request.headers.get("authorization"));
     if (url.pathname === "/api/v1/bot-api/pinChatMessage" || url.pathname === "/api/v1/bot-api/unpinChatMessage") {
-      await runtime.assertCanManageChat(typeof (await request.clone().json().catch(() => ({})) as Record<string, unknown>).chat_id === "string" ? (await request.clone().json().catch(() => ({})) as Record<string, unknown>).chat_id as string : null);
       const input = await readJsonBody(request);
       if (typeof input !== "object" || input === null || Array.isArray(input)) {
         throw new ApiError(422, "VALIDATION_FAILED", "Chat details are invalid.");
@@ -837,6 +836,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       if (!runtime.botRuntimeUserId) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
       const botInput = input as Record<string, unknown>;
       const chatId = typeof botInput.chat_id === "string" ? botInput.chat_id : "";
+      await runtime.assertCanManageChat(chatId);
       if (!/^[0-9a-f-]{36}$/i.test(chatId)) {
         throw new ApiError(422, "VALIDATION_FAILED", "A valid chat_id is required.");
       }
