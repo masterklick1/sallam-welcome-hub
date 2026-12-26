@@ -385,7 +385,19 @@ describe("BotService leased webhook delivery", () => {
     const state = database();
     const fetchMock = vi.fn().mockImplementation(async (_url, init) => {
       expect(state.isInTransaction()).toBe(false);
-      expect(new Headers(init.headers).get("x-sallam-update-id")).toBe("7");
+      const headers = new Headers(init.headers);
+      expect(headers.get("x-sallam-update-id")).toBe("7");
+      expect(headers.get("x-sallam-bot-id")).toBe(botId);
+      const key = await crypto.subtle.importKey(
+        "raw",
+        new TextEncoder().encode(secretHash),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"],
+      );
+      const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(init.body as string));
+      const expectedHex = Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      expect(headers.get("x-sallam-signature")).toBe("sha256=" + expectedHex);
       return new Response(null, { status: 204 });
     });
     const originalFetch = globalThis.fetch;
