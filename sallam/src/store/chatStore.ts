@@ -2594,7 +2594,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             ...state.messages,
             [activeChatId]: serverAcceptedMessage && sentMessageId
               ? (state.messages[activeChatId] || []).map((message) => message.id === optimisticId
-                ? { ...message, id: sentMessageId, deliveryStatus: 'SENT' as const }
+                ? { ...message, id: sentMessageId!, deliveryStatus: 'SENT' as const }
                 : message)
               : localAttachment
                 ? (state.messages[activeChatId] || []).map((message) => message.id === optimisticId
