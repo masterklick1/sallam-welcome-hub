@@ -223,7 +223,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
     if (!userId || !selectedBot) return
     setError(null)
     try {
-      const chatId = selectedBot.tinode_topic?.trim() || 'manual-test-chat'
+      const chatId = `bot:${selectedBot.id}`
       await createTestUpdate(userId, selectedBot.id, {
         chat_id: chatId,
         text: `Manual test at ${new Date().toISOString()}`,
@@ -378,7 +378,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
                   {provisionStatusLabel(selectedBot.provision_status)}
                 </span>
               </div>
-              <div>Tinode topic: {selectedBot.tinode_topic || '—'}</div>
+              <div>SALLAM bot ID: {selectedBot.id}</div>
               {selectedBot.provision_status === 'pending' ? <div>{t('bots.autoRefresh')}</div> : null}
               {selectedBot.provision_error ? <div>{t('bots.error', { text: selectedBot.provision_error })}</div> : null}
             </div>

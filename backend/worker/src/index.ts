@@ -19,11 +19,14 @@ import { AccountSecurityService } from "./lib/account-security-service";
 import { newDeviceNotice } from "./lib/security-notice";
 import { isTranslationLanguage, translateText, type TranslationAI } from "./lib/translation";
 import { buildSallamIceServers } from "./lib/ice-servers";
+import { BotService } from "./lib/bot-service";
+import { isBotRuntimeEnabled } from "./lib/bot-feature";
 
 export interface Env {
   APP_ENV: string;
   ALLOWED_ORIGINS: string;
   DATABASE_URL?: string;
+  BOT_RUNTIME_ENABLED?: string;
   SALLAM_VERIFICATION_SECRET?: string;
   SALLAM_ACCESS_TOKEN_SECRET?: string;
   RESEND_API_KEY?: string;
@@ -697,6 +700,52 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     return json({ success: true, data, error: null });
   } finally { await prisma.$disconnect(); }
 }
+
+async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+  if (!isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) throw new ApiError(404, "NOT_FOUND", "Route not found.");
+  if (!env.DATABASE_URL || !env.SALLAM_ACCESS_TOKEN_SECRET || env.SALLAM_ACCESS_TOKEN_SECRET.length < 32) {
+    throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Bot management is not configured.");
+  }
+  const path = new URL(request.url).pathname;
+  const isRead = request.method === "GET" && path === "/api/v1/bots";
+  const body = request.method === "POST" || request.method === "PATCH" ? await readJsonBody(request) : null;
+  const prisma = createDatabase(env);
+  let deferred = false;
+  try {
+    const auth = new AuthService(prisma, env.SALLAM_ACCESS_TOKEN_SECRET);
+    const session = await auth.authenticate(request.headers.get("authorization"));
+    const service = new BotService(prisma, session.userId);
+    let data: unknown;
+    let status = 200;
+    if (isRead) data = await service.list();
+    else if (path === "/api/v1/bots" && request.method === "POST") { data = await service.create(body); status = 201; }
+    else {
+      const match = path.match(/^\/api\/v1\/bots\/([0-9a-f-]{36})(?:\/(tokens\/(?:regenerate|revoke)|webhook|updates\/(?:test|incoming)))?$/i);
+      if (!match) throw new ApiError(404, "NOT_FOUND", "Route not found.");
+      const botId = match[1]!;
+      const action = match[2] || "";
+      if (!action && request.method === "PATCH") data = await service.update(botId, body);
+      else if (!action && request.method === "DELETE") data = await service.delete(botId);
+      else if (action === "tokens/regenerate" && request.method === "POST") data = await service.regenerateToken(botId);
+      else if (action === "tokens/revoke" && request.method === "POST") data = await service.revokeToken(botId);
+      else if (action === "webhook" && request.method === "POST") data = await service.setWebhook(botId, body);
+      else if (action === "webhook" && request.method === "DELETE") data = await service.deleteWebhook(botId);
+      else if ((action === "updates/test" || action === "updates/incoming") && request.method === "POST") {
+        const result = await service.createUpdate(botId, body, action === "updates/test" ? "test" : "message");
+        const { webhook, ...publicUpdate } = result;
+        data = publicUpdate;
+        if (ctx && webhook) {
+          deferred = true;
+          ctx.waitUntil(service.deliverWebhook(botId, webhook.url, webhook.secretHash, publicUpdate)
+            .catch((error) => console.error("[SALLAM_BOT] webhook task failed", String(error)))
+            .finally(() => prisma.$disconnect()));
+        }
+      } else throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
+    }
+    return json({ success: true, data, error: null }, status);
+  } finally { if (!deferred) await prisma.$disconnect(); }
+}
+
 async function handleRegistration(request: Request, env: Env): Promise<Response> {
   if (request.method !== "POST") {
     throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
@@ -1054,6 +1103,14 @@ export default {
         cors.forEach((value, key) => responseHeaders.set(key, value));
         responseHeaders.set("x-request-id", id);
         responseHeaders.set("Cache-Control", "no-store");
+        return new Response(response.body, { status: response.status, headers: responseHeaders });
+      }
+
+      if (url.pathname === "/api/v1/bots" || /^\/api\/v1\/bots\/[0-9a-f-]{36}(?:\/(?:tokens\/(?:regenerate|revoke)|webhook|updates\/(?:test|incoming)))?$/i.test(url.pathname)) {
+        const response = await handleBots(request, env, ctx);
+        const responseHeaders = new Headers(response.headers);
+        cors.forEach((value, key) => responseHeaders.set(key, value));
+        responseHeaders.set("x-request-id", id);
         return new Response(response.body, { status: response.status, headers: responseHeaders });
       }
 

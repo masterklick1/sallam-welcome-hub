@@ -25,6 +25,7 @@
   ],
   "vars": {
     "APP_ENV": "production",
+    "BOT_RUNTIME_ENABLED": "false",
     "ALLOWED_ORIGINS": "https://sallam-go.lovable.app,http://localhost:5173"
   }
 }

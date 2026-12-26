@@ -1,0 +1,160 @@
+import type { PrismaClient } from "../generated/prisma/client";
+import { ApiError } from "./api-error";
+import { generateOpaqueToken, hashOpaqueToken } from "./auth-crypto";
+
+type Db = PrismaClient;
+type BotView = {
+  id: string; owner_user_id: string; username: string; display_name: string; about: string;
+  is_active: boolean; created_at: string; updated_at: string; webhook_url?: string;
+  webhook_last_status?: number; webhook_last_error?: string; webhook_last_delivery_at?: string;
+  provision_status: "ready";
+};
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const text = (value: unknown, max: number) => typeof value === "string" ? value.trim().slice(0, max) : "";
+const sha256 = async (value: string) => {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+};
+const toView = (bot: any): BotView => ({
+  id: bot.id, owner_user_id: bot.ownerUserId, username: bot.username, display_name: bot.displayName,
+  about: bot.about, is_active: bot.isActive, created_at: bot.createdAt.toISOString(),
+  updated_at: bot.updatedAt.toISOString(), ...(bot.webhookUrl ? { webhook_url: bot.webhookUrl } : {}),
+  ...(bot.webhookLastStatus !== null ? { webhook_last_status: bot.webhookLastStatus } : {}),
+  ...(bot.webhookLastError ? { webhook_last_error: bot.webhookLastError } : {}),
+  ...(bot.webhookLastDeliveryAt ? { webhook_last_delivery_at: bot.webhookLastDeliveryAt.toISOString() } : {}),
+  provision_status: "ready",
+});
+
+export class BotService {
+  constructor(private readonly db: Db, private readonly ownerUserId: string) {}
+
+  async list() {
+    const bots = await this.db.bot.findMany({ where: { ownerUserId: this.ownerUserId }, orderBy: { createdAt: "desc" } });
+    return bots.map(toView);
+  }
+
+  async create(value: unknown) {
+    if (!record(value)) throw new ApiError(422, "VALIDATION_FAILED", "Bot details are invalid.");
+    const displayName = text(value.display_name, 80);
+    const username = text(value.username, 32).toLowerCase();
+    const about = text(value.about, 500);
+    if (!displayName || !/^[a-z][a-z0-9_]{4,31}$/.test(username)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Bot name or username is invalid. Username must contain 5–32 letters, digits or underscores.");
+    }
+    if (await this.db.bot.findUnique({ where: { username }, select: { id: true } })) {
+      throw new ApiError(409, "CONFLICT", "This bot username is already taken.");
+    }
+    const apiToken = "sgo_bot_" + generateOpaqueToken();
+    const bot = await this.db.bot.create({ data: {
+      ownerUserId: this.ownerUserId, username, displayName, about,
+      apiTokenHash: await hashOpaqueToken(apiToken), apiTokenPrefix: apiToken.slice(0, 16),
+    } });
+    return { bot: toView(bot), api_token: apiToken };
+  }
+
+  async update(botId: string, value: unknown) {
+    if (!record(value)) throw new ApiError(422, "VALIDATION_FAILED", "Bot details are invalid.");
+    const current = await this.ownedBot(botId);
+    const data: { displayName?: string; username?: string; about?: string } = {};
+    if ("display_name" in value) {
+      const displayName = text(value.display_name, 80);
+      if (!displayName) throw new ApiError(422, "VALIDATION_FAILED", "Bot name is required.");
+      data.displayName = displayName;
+    }
+    if ("username" in value) {
+      const username = text(value.username, 32).toLowerCase();
+      if (!/^[a-z][a-z0-9_]{4,31}$/.test(username)) throw new ApiError(422, "VALIDATION_FAILED", "Bot username is invalid.");
+      const conflict = await this.db.bot.findFirst({ where: { username, id: { not: current.id } }, select: { id: true } });
+      if (conflict) throw new ApiError(409, "CONFLICT", "This bot username is already taken.");
+      data.username = username;
+    }
+    if ("about" in value) data.about = text(value.about, 500);
+    if (!Object.keys(data).length) throw new ApiError(422, "VALIDATION_FAILED", "No supported bot fields were supplied.");
+    return toView(await this.db.bot.update({ where: { id: current.id }, data }));
+  }
+
+  async delete(botId: string) {
+    const bot = await this.ownedBot(botId);
+    await this.db.bot.delete({ where: { id: bot.id } });
+    return toView(bot);
+  }
+
+  async regenerateToken(botId: string) {
+    const bot = await this.ownedBot(botId);
+    const apiToken = "sgo_bot_" + generateOpaqueToken();
+    const updated = await this.db.bot.update({ where: { id: bot.id }, data: {
+      apiTokenHash: await hashOpaqueToken(apiToken), apiTokenPrefix: apiToken.slice(0, 16), apiTokenRevokedAt: null,
+    } });
+    return { bot: toView(updated), api_token: apiToken };
+  }
+
+  async revokeToken(botId: string) {
+    const bot = await this.ownedBot(botId);
+    return toView(await this.db.bot.update({ where: { id: bot.id }, data: {
+      apiTokenHash: null, apiTokenPrefix: null, apiTokenRevokedAt: new Date(),
+    } }));
+  }
+
+  async setWebhook(botId: string, value: unknown) {
+    if (!record(value)) throw new ApiError(422, "VALIDATION_FAILED", "Webhook details are invalid.");
+    const url = text(value.url, 2048);
+    const secret = typeof value.secret === "string" ? value.secret : "";
+    let parsed: URL;
+    try { parsed = new URL(url); } catch { throw new ApiError(422, "VALIDATION_FAILED", "Webhook URL is invalid."); }
+    if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password ||
+        parsed.hostname === "localhost" || parsed.hostname.endsWith(".localhost") || parsed.hostname.endsWith(".local") ||
+        parsed.hostname.endsWith(".internal") || parsed.hostname === "metadata.google.internal" ||
+        /^\d{1,3}(?:\.\d{1,3}){3}$/.test(parsed.hostname) || parsed.hostname.includes(":") ||
+        !secret || secret.length < 16 || secret.length > 256) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Webhook must use HTTPS and a secret of 16–256 characters.");
+    }
+    const bot = await this.ownedBot(botId);
+    return toView(await this.db.bot.update({ where: { id: bot.id }, data: { webhookUrl: url, webhookSecretHash: await sha256(secret), webhookLastError: null } }));
+  }
+
+  async deleteWebhook(botId: string) {
+    const bot = await this.ownedBot(botId);
+    return toView(await this.db.bot.update({ where: { id: bot.id }, data: {
+      webhookUrl: null, webhookSecretHash: null, webhookLastStatus: null, webhookLastError: null, webhookLastDeliveryAt: null,
+    } }));
+  }
+
+  async createUpdate(botId: string, value: unknown, type: "message" | "test") {
+    if (!record(value)) throw new ApiError(422, "VALIDATION_FAILED", "Update payload is invalid.");
+    const chatId = text(value.chat_id, 128);
+    const message = text(value.text, 4000);
+    if (!chatId || !message) throw new ApiError(422, "VALIDATION_FAILED", "Chat ID and message text are required.");
+    const bot = await this.ownedBot(botId);
+    const allocated = await this.db.bot.update({ where: { id: bot.id }, data: { nextUpdateId: { increment: 1 } }, select: { nextUpdateId: true } });
+    const updateId = allocated.nextUpdateId - 1;
+    const payload = { update_id: updateId, type, chat_id: chatId, text: message, created_at: new Date().toISOString() };
+    const saved = await this.db.botUpdate.create({ data: { botId: bot.id, updateId, type, payload } });
+    return { update_id: saved.updateId, type: saved.type, payload: saved.payload, created_at: saved.createdAt.toISOString(), webhook: bot.webhookUrl && bot.webhookSecretHash ? { url: bot.webhookUrl, secretHash: bot.webhookSecretHash } : null };
+  }
+
+  async deliverWebhook(botId: string, url: string, secretHash: string, update: unknown) {
+    const body = JSON.stringify(update);
+    let status = 0;
+    let error: string | null = null;
+    try {
+      const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secretHash), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+      const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
+      const hex = Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-sallam-signature": "sha256=" + hex }, body, redirect: "error", signal: AbortSignal.timeout(8000) });
+      status = response.status;
+      if (!response.ok) error = "Webhook returned HTTP " + response.status;
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message.slice(0, 500) : "Webhook delivery failed.";
+    }
+    await this.db.bot.updateMany({ where: { id: botId, ownerUserId: this.ownerUserId }, data: {
+      webhookLastStatus: status || null, webhookLastError: error, webhookLastDeliveryAt: new Date(),
+    } });
+  }
+
+  private async ownedBot(botId: string) {
+    const bot = await this.db.bot.findFirst({ where: { id: botId, ownerUserId: this.ownerUserId } });
+    if (!bot) throw new ApiError(404, "NOT_FOUND", "Bot not found.");
+    return bot;
+  }
+}

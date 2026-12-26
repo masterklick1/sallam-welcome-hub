@@ -110,6 +110,7 @@ model User {
   hiddenMessages    MessageHidden[]       @relation("HiddenMessageUser")
   callsMade         Call[]                @relation("CallCaller")
   callsReceived     Call[]                @relation("CallCallee")
+  bots              Bot[]
 
   @@index([createdAt])
 }
@@ -476,4 +477,42 @@ model E2EEEnvelope {
   @@index([recipientDeviceId, acknowledgedAt, createdAt])
   @@index([conversationId, createdAt])
   @@index([messageId])
+}
+
+
+model Bot {
+  id                    String      @id @default(uuid()) @db.Uuid
+  ownerUserId           String      @db.Uuid
+  username              String      @unique @db.VarChar(32)
+  displayName           String      @db.VarChar(80)
+  about                 String      @default("") @db.VarChar(500)
+  isActive              Boolean     @default(true)
+  apiTokenHash          String?     @unique
+  apiTokenPrefix        String?     @db.VarChar(16)
+  apiTokenRevokedAt     DateTime?
+  webhookUrl            String?     @db.VarChar(2048)
+  webhookSecretHash     String?
+  webhookLastStatus     Int?
+  webhookLastError      String?     @db.VarChar(500)
+  webhookLastDeliveryAt DateTime?
+  nextUpdateId          Int         @default(1)
+  createdAt             DateTime    @default(now())
+  updatedAt             DateTime    @updatedAt
+  owner                 User        @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  updates               BotUpdate[]
+
+  @@index([ownerUserId, createdAt])
+}
+
+model BotUpdate {
+  id        String   @id @default(uuid()) @db.Uuid
+  botId     String   @db.Uuid
+  updateId  Int
+  type      String   @db.VarChar(32)
+  payload   Json
+  createdAt DateTime @default(now())
+  bot       Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@unique([botId, updateId])
+  @@index([botId, createdAt])
 }

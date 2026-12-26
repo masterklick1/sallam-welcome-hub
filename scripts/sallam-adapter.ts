@@ -11,9 +11,7 @@ export function protectLegacySource(code: string, id: string): string {
       .replace('export function getTinode(): Tinode {', "export function getTinode(): Tinode {\n  throw new Error('Сервис SALLAM ещё не подключён. Старый сервер отключён.');")
       .replace('if (!ref) return undefined', 'if (!ref || !ref.startsWith("data:")) return undefined')
   }
-  if (id.endsWith('/sallam/src/lib/bot-api.ts')) {
-    return code.replace('function buildHeaders(ownerUserId: string): HeadersInit {', "function buildHeaders(ownerUserId: string): HeadersInit {\n  throw new Error('API ботов SALLAM ещё не подключён.');")
-  }
+  // Bot management now uses the authenticated first-party SALLAM Worker API.
   if (id.endsWith('/sallam/src/lib/email-auth.ts')) {
     return code.replace('const response = await fetch(url, {', "throw new Error('API регистрации SALLAM ещё не подключён.');\n    const response = await fetch(url, {")
   }
