@@ -311,3 +311,40 @@ describe("SALLAM bot runtime getChatMemberCount", () => {
     expect(count).not.toHaveBeenCalled();
   });
 });
+
+
+describe("SALLAM bot runtime chat management permissions", () => {
+  const chatId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6";
+
+  it("allows an owner or administrator to manage pinned messages", async () => {
+    for (const role of ["OWNER", "ADMIN"]) {
+      bot.apiTokenHash = await hashOpaqueToken(token);
+      const db = {
+        bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+        conversationMember: { findFirst: vi.fn().mockResolvedValue({ role }) },
+      } as never;
+      const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+      await expect(runtime.assertCanManageChat(chatId)).resolves.toBeUndefined();
+    }
+  });
+
+  it("denies a regular member from managing pinned messages", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      conversationMember: { findFirst: vi.fn().mockResolvedValue({ role: "MEMBER" }) },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.assertCanManageChat(chatId)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("does not disclose a chat where the bot is not an active member", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot }) },
+      conversationMember: { findFirst: vi.fn().mockResolvedValue(null) },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.assertCanManageChat(chatId)).rejects.toMatchObject({ status: 404 });
+  });
+});
