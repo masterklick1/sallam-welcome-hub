@@ -348,3 +348,37 @@ describe("SALLAM bot runtime chat management permissions", () => {
     await expect(runtime.assertCanManageChat(chatId)).rejects.toMatchObject({ status: 404 });
   });
 });
+
+
+describe("SALLAM bot runtime update filters", () => {
+  it("filters polling updates by allowed update types", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const findMany = vi.fn().mockResolvedValue([
+      { updateId: 12, type: "message", payload: { chat_id: "chat-1", text: "hello" }, createdAt: new Date("2026-01-01T00:00:00Z") },
+    ]);
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot, webhookUrl: null }) },
+      botUpdate: { findMany },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await runtime.getUpdates(null, "10", JSON.stringify(["message"]));
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { botId: bot.id, type: { in: ["message"] } },
+      orderBy: { updateId: "asc" },
+      take: 10,
+    }));
+  });
+
+  it("rejects malformed allowed update filters", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const findMany = vi.fn();
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot, webhookUrl: null }) },
+      botUpdate: { findMany },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.getUpdates(null, null, "not-json")).rejects.toMatchObject({ status: 422 });
+    await expect(runtime.getUpdates(null, null, JSON.stringify(["message", 42]))).rejects.toMatchObject({ status: 422 });
+    expect(findMany).not.toHaveBeenCalled();
+  });
+});
