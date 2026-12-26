@@ -819,7 +819,7 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
 async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   if (!env.DATABASE_URL) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Bot runtime is not configured.");
   const url = new URL(request.url);
-  const getMethods = ["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo"];
+  const getMethods = ["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo", "/api/v1/bot-api/getChat"];
   const postMethods = ["/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage"];
   if ((getMethods.includes(url.pathname) && request.method !== "GET") ||
       (postMethods.includes(url.pathname) && request.method !== "POST")) {
@@ -860,6 +860,9 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
         ).catch((error) => console.warn("[SALLAM_RT] bot message relay failed", String(error))));
       }
       return json({ success: true, data: message, error: null }, duplicate ? 200 : 201);
+    }
+    if (url.pathname === "/api/v1/bot-api/getChat") {
+      return json({ success: true, data: await runtime.getChat(url.searchParams.get("chat_id")), error: null });
     }
     if (url.pathname === "/api/v1/bot-api/getMe") {
       return json({ success: true, data: runtime.getMe(), error: null });
