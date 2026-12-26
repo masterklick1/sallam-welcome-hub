@@ -201,7 +201,17 @@ export class BotService {
     const bot = await this.ownedBot(botId);
     const allocated = await this.db.bot.update({ where: { id: bot.id }, data: { nextUpdateId: { increment: 1 } }, select: { nextUpdateId: true } });
     const updateId = allocated.nextUpdateId - 1;
-    const payload = { update_id: updateId, type, chat_id: chatId, text: message, created_at: new Date().toISOString() };
+    const payload = {
+      update_id: updateId,
+      type,
+      chat_id: chatId,
+      text: message,
+      ...(typeof value.message_id === "string" && value.message_id.length <= 64 ? { message_id: value.message_id } : {}),
+      ...(typeof value.from_user_id === "string" && value.from_user_id.length <= 64 ? { from_user_id: value.from_user_id } : {}),
+      created_at: typeof value.created_at === "string" && value.created_at.length <= 40
+        ? value.created_at
+        : new Date().toISOString(),
+    };
     const saved = await this.db.botUpdate.create({ data: { botId: bot.id, updateId, type, payload } });
     return { update_id: saved.updateId, type: saved.type, payload: saved.payload, created_at: saved.createdAt.toISOString(), webhook: bot.webhookUrl && bot.webhookSecretHash ? { url: bot.webhookUrl, secretHash: bot.webhookSecretHash } : null };
   }
