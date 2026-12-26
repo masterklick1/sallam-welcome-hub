@@ -769,15 +769,27 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
         select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true },
       });
       if (!sender) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+      const botInput = input as Record<string, unknown>;
+      const conversationId = typeof botInput.chat_id === "string" ? botInput.chat_id : "";
+      const text = typeof botInput.text === "string" ? botInput.text : "";
+      if (!conversationId || !text.trim() || text.length > 4000) {
+        throw new ApiError(422, "VALIDATION_FAILED", "chat_id and text (1–4000 characters) are required.");
+      }
+      const clientMessageId = typeof botInput.client_message_id === "string"
+        ? botInput.client_message_id
+        : crypto.randomUUID();
       const service = new ChatService(prisma, sender.id);
-      const message = await service.sendMessage(input, { sender });
+      const message = await service.sendMessage({
+        conversationId, clientMessageId, text, kind: "TEXT",
+        ...(typeof botInput.reply_to_message_id === "string" ? { replyToId: botInput.reply_to_message_id } : {}),
+      }, { sender });
       const duplicate = (message as { duplicate?: boolean }).duplicate === true;
-      if (!duplicate && typeof (input as Record<string, unknown>).conversationId === "string") {
+      if (!duplicate) {
         ctx?.waitUntil(publishCreatedMessage(
-          env, sender.id, String((input as Record<string, unknown>).conversationId), message,
+          env, sender.id, conversationId, message,
         ).catch((error) => console.warn("[SALLAM_RT] bot message relay failed", String(error))));
       }
-      return json({ success: true, data: message, error: null }, 201);
+      return json({ success: true, data: message, error: null }, duplicate ? 200 : 201);
     }
     if (url.pathname === "/api/v1/bot-api/getMe") {
       return json({ success: true, data: runtime.getMe(), error: null });
