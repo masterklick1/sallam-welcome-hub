@@ -6,6 +6,9 @@ export interface BotRecord {
   username: string
   display_name: string
   about: string
+  welcome_message: string
+  instructions: string
+  auto_reply_enabled: boolean
   is_active: boolean
   created_at: string
   updated_at: string
@@ -45,7 +48,7 @@ export function listBots(_ownerUserId?: string): Promise<BotRecord[]> {
 export function createBot(_ownerUserId: string, input: { display_name: string; username: string; about?: string }): Promise<{ bot: BotRecord; api_token: string }> {
   return call('/api/v1/bots', 'POST', input)
 }
-export function updateBot(_ownerUserId: string, botId: string, input: { display_name?: string; username?: string; about?: string }): Promise<BotRecord> {
+export function updateBot(_ownerUserId: string, botId: string, input: { display_name?: string; username?: string; about?: string; welcome_message?: string; instructions?: string; auto_reply_enabled?: boolean }): Promise<BotRecord> {
   return call(`/api/v1/bots/${encodeURIComponent(botId)}`, 'PATCH', input)
 }
 export function deleteBot(_ownerUserId: string, botId: string): Promise<BotRecord> {
