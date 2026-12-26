@@ -46,7 +46,18 @@ describe("SALLAM bot runtime polling", () => {
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
     expect(runtime.getMe()).toMatchObject({ id: bot.id, username: bot.username });
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { apiTokenPrefix: token.slice(0, 16), isActive: true, apiTokenRevokedAt: null, apiTokenHash: { not: null } },
+      where: { apiTokenPrefix: token.slice(0, 16), isActive: true, apiTokenRevokedAt: null, apiTokenHash: { not: null }, owner: { is: { isActive: true, isBot: false } } },
+    }));
+  });
+
+  it("rejects bot tokens when the owning human account is inactive", async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const db = { bot: { findMany } } as never;
+    await expect(BotRuntimeService.authenticate(db, `Bearer ${token}`)).rejects.toMatchObject({ status: 401 });
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        owner: { is: { isActive: true, isBot: false } },
+      }),
     }));
   });
 
