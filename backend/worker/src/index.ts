@@ -1338,27 +1338,31 @@ async function dispatchPendingBotWebhooks(env: Env): Promise<void> {
   const prisma = createDatabase(env);
   try {
     const bots = await prisma.bot.findMany({
-      where: { isActive: true, webhookUrl: { not: null }, webhookSecretHash: { not: null } },
-      orderBy: { createdAt: "asc" },
+      where: {
+        isActive: true,
+        webhookUrl: { not: null },
+        webhookSecretHash: { not: null },
+        updates: { some: {} },
+      },
+      // Rotate through the backlog so the first page cannot starve later bots.
+      orderBy: [{ webhookLastDeliveryAt: "asc" }, { createdAt: "asc" }],
       take: 100,
       select: { id: true, ownerUserId: true },
     });
-    for (const bot of bots) {
-      const service = new BotService(prisma, bot.ownerUserId);
-      // Drain a bounded batch. Stop on the first failure so later update IDs
-      // cannot overtake the oldest pending update.
-      for (let delivered = 0; delivered < 25; delivered += 1) {
+    // Bound concurrency across bots. Each bot still sends only its oldest
+    // pending update, protected by its own advisory lock.
+    for (let index = 0; index < bots.length; index += 10) {
+      const batch = bots.slice(index, index + 10);
+      await Promise.all(batch.map(async (bot) => {
         try {
-          const success = await service.deliverPendingWebhook(bot.id);
-          if (!success) break;
+          await new BotService(prisma, bot.ownerUserId).deliverPendingWebhook(bot.id);
         } catch (error) {
           console.error("[SALLAM_BOT] scheduled webhook retry failed", {
             botId: bot.id,
             error: error instanceof Error ? error.message : String(error),
           });
-          break;
         }
-      }
+      }));
     }
   } finally {
     await prisma.$disconnect().catch(() => undefined);
