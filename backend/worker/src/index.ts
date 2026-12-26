@@ -704,7 +704,13 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       // Ordinary human conversations keep their existing path.
       const messageRecord = createdMessage.message as Record<string, unknown>;
       const messageText = typeof messageRecord.text === "string" ? messageRecord.text : "";
-      if (messageText.trim() && messageText.length <= 4000) {
+      const sender = await prisma.user.findFirst({
+        where: { id: session.userId, isActive: true, isBot: false },
+        select: { id: true },
+      });
+      // Do not relay bot-authored messages to other bots by default: this prevents
+      // bot-to-bot reply loops in group conversations.
+      if (sender && messageText.trim() && messageText.length <= 4000) {
         const conversation = await prisma.conversation.findFirst({
           where: {
             id: createdMessage.conversationId,
