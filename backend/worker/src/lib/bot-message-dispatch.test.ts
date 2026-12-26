@@ -145,4 +145,32 @@ describe("createBotMessageDispatcher", () => {
     expect(autoReply).toHaveBeenCalledOnce();
   });
 
+
+  it("keeps normal bot update delivery when AI generation fails", async () => {
+    const state = setup();
+    const autoReply = vi.fn().mockRejectedValue(new Error("AI unavailable"));
+
+    await expect(
+      createBotMessageDispatcher(state.db, true, state.createService, autoReply)(input),
+    ).resolves.toBeUndefined();
+
+    expect(state.createUpdate).toHaveBeenCalledOnce();
+    expect(state.deliverWebhook).toHaveBeenCalledWith("bot-id");
+    expect(autoReply).toHaveBeenCalledOnce();
+  });
+
+  it("keeps normal bot update delivery when AI generation times out", async () => {
+    const state = setup();
+    const autoReply = vi.fn().mockImplementation(
+      () => new Promise<void>((_, reject) => setTimeout(() => reject(new Error("timeout")), 5)),
+    );
+
+    await expect(
+      createBotMessageDispatcher(state.db, true, state.createService, autoReply)(input),
+    ).resolves.toBeUndefined();
+
+    expect(state.createUpdate).toHaveBeenCalledOnce();
+    expect(state.deliverWebhook).toHaveBeenCalledWith("bot-id");
+  });
+
 });
