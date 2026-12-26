@@ -335,3 +335,76 @@ describe("BotService.delete runtime identity cleanup", () => {
     expect(botDelete).toHaveBeenCalledWith({ where: { id: "bot-id" } });
   });
 });
+
+
+describe("BotService ordered webhook delivery", () => {
+  const botId = "9e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f4";
+  const ownerId = "human-owner-id";
+  const secretHash = "a".repeat(64);
+
+  function database(response: Response | Error) {
+    const pending = { updateId: 7, payload: { update_id: 7, type: "message", text: "hello" } };
+    const queryRaw = vi.fn().mockResolvedValue([]);
+    const findBot = vi.fn().mockResolvedValue({
+      id: botId, webhookUrl: "https://hooks.example.test/sallam", webhookSecretHash: secretHash,
+    });
+    const findPending = vi.fn().mockResolvedValue(pending);
+    const deletePending = vi.fn().mockResolvedValue({ count: 1 });
+    const updateStatus = vi.fn().mockResolvedValue({ count: 1 });
+    const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+      $queryRaw: queryRaw,
+      bot: { findFirst: findBot, updateMany: updateStatus },
+      botUpdate: { findFirst: findPending, deleteMany: deletePending },
+    }));
+    const db = { $transaction: transaction } as never;
+    return { db, queryRaw, findBot, findPending, deletePending, updateStatus, transaction, pending };
+  }
+
+  it("sends the oldest queued update under a per-bot lock and removes it only after 2xx", async () => {
+    const state = database(new Response(null, { status: 204 }));
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const delivered = await new BotService(state.db, ownerId).deliverPendingWebhook(botId);
+      expect(delivered).toBe(true);
+      expect(state.queryRaw).toHaveBeenCalledOnce();
+      expect(state.findPending).toHaveBeenCalledWith({
+        where: { botId },
+        orderBy: { updateId: "asc" },
+        select: { updateId: true, payload: true },
+      });
+      expect(fetchMock).toHaveBeenCalledWith(
+        "https://hooks.example.test/sallam",
+        expect.objectContaining({ method: "POST", redirect: "error" }),
+      );
+      expect(state.deletePending).toHaveBeenCalledWith({ where: { botId, updateId: 7 } });
+      expect(state.updateStatus).toHaveBeenCalledWith(expect.objectContaining({
+        where: { id: botId, ownerUserId: ownerId },
+        data: expect.objectContaining({ webhookLastStatus: 204, webhookLastError: null }),
+      }));
+    } finally {
+      vi.stubGlobal("fetch", originalFetch);
+    }
+  });
+
+  it("keeps a failed update queued for the scheduled retry", async () => {
+    const state = database(new Response("temporarily unavailable", { status: 503 }));
+    const fetchMock = vi.fn().mockResolvedValue(new Response("temporarily unavailable", { status: 503 }));
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const delivered = await new BotService(state.db, ownerId).deliverPendingWebhook(botId);
+      expect(delivered).toBe(false);
+      expect(state.deletePending).not.toHaveBeenCalled();
+      expect(state.updateStatus).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({
+          webhookLastStatus: 503,
+          webhookLastError: "Webhook returned HTTP 503",
+        }),
+      }));
+    } finally {
+      vi.stubGlobal("fetch", originalFetch);
+    }
+  });
+});
