@@ -46,10 +46,31 @@ export class BotService {
       throw new ApiError(409, "CONFLICT", "This bot username is already taken.");
     }
     const apiToken = "sgo_bot_" + generateOpaqueToken();
-    const bot = await this.db.bot.create({ data: {
-      ownerUserId: this.ownerUserId, username, displayName, about,
-      apiTokenHash: await hashOpaqueToken(apiToken), apiTokenPrefix: apiToken.slice(0, 16),
-    } });
+    // Allocate a first-class, non-login sender identity in the same transaction
+    // as the Bot record. Message.senderId remains the existing User foreign key.
+    const tokenHash = await hashOpaqueToken(apiToken);
+    const bot = await this.db.$transaction(async (tx) => {
+      const allocated = await tx.$queryRaw<Array<{ value: string }>>`SELECT nextval('sallam_go_number_seq')::text AS value`;
+      const sequenceValue = allocated[0]?.value;
+      if (!sequenceValue || !/^[0-9]{9}$/.test(sequenceValue)) {
+        throw new ApiError(500, "INTERNAL_ERROR", "SALLAM-Go number sequence is unavailable.");
+      }
+      const runtimeUser = await tx.user.create({
+        data: {
+          username: "bot_" + crypto.randomUUID().replace(/-/g, "").slice(0, 27),
+          displayName,
+          sallamGoNumber: `+999${sequenceValue}`,
+          passwordHash: "bot-principal$" + generateOpaqueToken(),
+          isBot: true,
+          isActive: true,
+        },
+        select: { id: true },
+      });
+      return tx.bot.create({ data: {
+        ownerUserId: this.ownerUserId, runtimeUserId: runtimeUser.id, username, displayName, about,
+        apiTokenHash: tokenHash, apiTokenPrefix: apiToken.slice(0, 16),
+      } });
+    });
     return { bot: toView(bot), api_token: apiToken };
   }
 
