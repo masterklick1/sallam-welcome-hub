@@ -226,10 +226,7 @@ export class BotService {
     const message = text(value.text, 4000);
     if (!chatId || !message) throw new ApiError(422, "VALIDATION_FAILED", "Chat ID and message text are required.");
     const bot = await this.ownedBot(botId);
-    const allocated = await this.db.bot.update({ where: { id: bot.id }, data: { nextUpdateId: { increment: 1 } }, select: { nextUpdateId: true } });
-    const updateId = allocated.nextUpdateId - 1;
-    const payload = {
-      update_id: updateId,
+    const payloadBase = {
       type,
       chat_id: chatId,
       text: message,
@@ -239,81 +236,188 @@ export class BotService {
         ? value.created_at
         : new Date().toISOString(),
     };
-    const saved = await this.db.botUpdate.create({ data: { botId: bot.id, updateId, type, payload } });
-    return { update_id: saved.updateId, type: saved.type, payload: saved.payload, created_at: saved.createdAt.toISOString(), webhook: bot.webhookUrl && bot.webhookSecretHash ? { url: bot.webhookUrl, secretHash: bot.webhookSecretHash } : null };
+
+    // Allocate the monotonic update ID and persist its payload in the same
+    // transaction. The Bot row update serializes concurrent producers so a
+    // later update cannot become visible before an earlier one is inserted.
+    const saved = await this.db.$transaction(async (tx) => {
+      const allocated = await tx.bot.update({
+        where: { id: bot.id },
+        data: { nextUpdateId: { increment: 1 } },
+        select: { nextUpdateId: true },
+      });
+      const updateId = allocated.nextUpdateId - 1;
+      const payload = { update_id: updateId, ...payloadBase };
+      return tx.botUpdate.create({
+        data: { botId: bot.id, updateId, type, payload },
+      });
+    });
+
+    return {
+      update_id: saved.updateId,
+      type: saved.type,
+      payload: saved.payload,
+      created_at: saved.createdAt.toISOString(),
+      webhook: bot.webhookUrl && bot.webhookSecretHash
+        ? { url: bot.webhookUrl, secretHash: bot.webhookSecretHash }
+        : null,
+    };
   }
 
   /**
-   * Serializes webhook delivery per bot and always sends the oldest pending
-   * update first. Failed deliveries stay in BotUpdate for the scheduled retry.
-   * The transaction-scoped advisory lock prevents concurrent requests and the
-   * scheduled dispatcher from delivering later updates out of order.
+   * Claims only the oldest pending update in a short transaction, then sends
+   * it outside the transaction. A lease prevents concurrent dispatchers from
+   * delivering the same update; expiry recovers work after a Worker crash.
+   * Failed attempts use per-update exponential backoff and remain pollable.
    */
   async deliverPendingWebhook(botId: string): Promise<boolean> {
-    return this.db.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${botId}, 0))`;
+    const leaseToken = crypto.randomUUID();
+    const now = new Date();
+    const claim = await this.db.$transaction(async (tx) => {
       const bot = await tx.bot.findFirst({
         where: { id: botId, ownerUserId: this.ownerUserId, isActive: true },
-        select: { id: true, webhookUrl: true, webhookSecretHash: true, webhookLastError: true, webhookLastDeliveryAt: true },
+        select: { id: true, webhookUrl: true, webhookSecretHash: true },
       });
-      if (!bot?.webhookUrl || !bot.webhookSecretHash) return false;
-      // A failed attempt is retried by the minute cron, not on every new chat message.
-      if (bot.webhookLastError && bot.webhookLastDeliveryAt &&
-          Date.now() - bot.webhookLastDeliveryAt.getTime() < 60_000) return false;
+      if (!bot?.webhookUrl || !bot.webhookSecretHash) return null;
 
       const pending = await tx.botUpdate.findFirst({
         where: { botId },
         orderBy: { updateId: "asc" },
-        select: { updateId: true, payload: true },
+        select: {
+          id: true,
+          updateId: true,
+          payload: true,
+          deliveryAttempts: true,
+          nextAttemptAt: true,
+          deliveryLeaseExpiresAt: true,
+        },
       });
-      if (!pending) return false;
+      if (!pending) return null;
+      if (pending.nextAttemptAt && pending.nextAttemptAt.getTime() > now.getTime()) return null;
+      if (pending.deliveryLeaseExpiresAt && pending.deliveryLeaseExpiresAt.getTime() > now.getTime()) return null;
 
-      const body = JSON.stringify(pending.payload);
-      let status = 0;
-      let error: string | null = null;
-      try {
-        const key = await crypto.subtle.importKey(
-          "raw",
-          new TextEncoder().encode(bot.webhookSecretHash),
-          { name: "HMAC", hash: "SHA-256" },
-          false,
-          ["sign"],
-        );
-        const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
-        const hex = Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, "0")).join("");
-        const response = await fetch(bot.webhookUrl, {
-          method: "POST",
-          headers: { "content-type": "application/json", "x-sallam-signature": "sha256=" + hex },
-          body,
-          redirect: "error",
-          signal: AbortSignal.timeout(8000),
+      const claimed = await tx.botUpdate.updateMany({
+        where: {
+          id: pending.id,
+          AND: [
+            { OR: [{ deliveryLeaseExpiresAt: null }, { deliveryLeaseExpiresAt: { lte: now } }] },
+            { OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] },
+          ],
+        },
+        data: {
+          deliveryLeaseToken: leaseToken,
+          deliveryLeaseExpiresAt: new Date(now.getTime() + 30_000),
+          deliveryAttempts: { increment: 1 },
+        },
+      });
+      if (claimed.count !== 1) return null;
+      return {
+        updateId: pending.updateId,
+        payload: pending.payload,
+        attempts: pending.deliveryAttempts + 1,
+        webhookUrl: bot.webhookUrl,
+        webhookSecretHash: bot.webhookSecretHash,
+      };
+    }, { maxWait: 5000, timeout: 8000 });
+
+    if (!claim) return false;
+
+    const body = JSON.stringify(claim.payload);
+    let status: number | null = null;
+    let deliveryError: string | null = null;
+    try {
+      const key = await crypto.subtle.importKey(
+        "raw",
+        new TextEncoder().encode(claim.webhookSecretHash),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"],
+      );
+      const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
+      const hex = Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      const response = await fetch(claim.webhookUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-sallam-signature": "sha256=" + hex,
+          "x-sallam-bot-id": botId,
+          "x-sallam-update-id": String(claim.updateId),
+        },
+        body,
+        redirect: "error",
+        signal: AbortSignal.timeout(8000),
+      });
+      status = response.status;
+      if (!response.ok) deliveryError = "Webhook returned HTTP " + response.status;
+      await response.body?.cancel().catch(() => undefined);
+    } catch (cause) {
+      deliveryError = cause instanceof Error ? cause.message.slice(0, 500) : "Webhook delivery failed.";
+    }
+
+    const completedAt = new Date();
+    if (deliveryError === null && status !== null && status >= 200 && status < 300) {
+      await this.db.$transaction(async (tx) => {
+        const currentBot = await tx.bot.findFirst({
+          where: { id: botId, ownerUserId: this.ownerUserId, isActive: true },
+          select: { webhookUrl: true, webhookSecretHash: true },
         });
-        status = response.status;
-        if (!response.ok) {
-          error = "Webhook returned HTTP " + response.status;
-          await response.body?.cancel().catch(() => undefined);
+        const configurationUnchanged =
+          currentBot?.webhookUrl === claim.webhookUrl &&
+          currentBot.webhookSecretHash === claim.webhookSecretHash;
+        if (configurationUnchanged) {
+          await tx.botUpdate.deleteMany({
+            where: { botId, updateId: claim.updateId, deliveryLeaseToken: leaseToken },
+          });
         } else {
-          await response.body?.cancel().catch(() => undefined);
-          await tx.botUpdate.deleteMany({ where: { botId, updateId: pending.updateId } });
+          // The endpoint changed while the request was in flight. Keep the
+          // update for the new endpoint; delivery is at-least-once by design.
+          await tx.botUpdate.updateMany({
+            where: { botId, updateId: claim.updateId, deliveryLeaseToken: leaseToken },
+            data: {
+              deliveryLeaseToken: null,
+              deliveryLeaseExpiresAt: null,
+              nextAttemptAt: completedAt,
+              lastDeliveryError: "Webhook configuration changed during delivery.",
+            },
+          });
         }
-      } catch (cause) {
-        error = cause instanceof Error ? cause.message.slice(0, 500) : "Webhook delivery failed.";
-      }
+        await tx.bot.updateMany({
+          where: { id: botId, ownerUserId: this.ownerUserId },
+          data: {
+            webhookLastStatus: status,
+            webhookLastError: configurationUnchanged ? null : "Webhook configuration changed during delivery.",
+            webhookLastDeliveryAt: completedAt,
+          },
+        });
+      }, { maxWait: 5000, timeout: 8000 });
+      return true;
+    }
 
+    const baseDelayMs = Math.min(60_000 * (2 ** Math.min(claim.attempts - 1, 6)), 3_600_000);
+    const retryAt = new Date(completedAt.getTime() + baseDelayMs);
+    const safeError = deliveryError ?? "Webhook delivery failed.";
+    await this.db.$transaction(async (tx) => {
+      await tx.botUpdate.updateMany({
+        where: { botId, updateId: claim.updateId, deliveryLeaseToken: leaseToken },
+        data: {
+          deliveryLeaseToken: null,
+          deliveryLeaseExpiresAt: null,
+          nextAttemptAt: retryAt,
+          lastDeliveryError: safeError,
+        },
+      });
       await tx.bot.updateMany({
         where: { id: botId, ownerUserId: this.ownerUserId },
         data: {
-          webhookLastStatus: status || null,
-          webhookLastError: error,
-          webhookLastDeliveryAt: new Date(),
+          webhookLastStatus: status,
+          webhookLastError: safeError,
+          webhookLastDeliveryAt: completedAt,
         },
       });
-      return status >= 200 && status < 300 && error === null;
-    }, { maxWait: 5000, timeout: 15000 });
+    }, { maxWait: 5000, timeout: 8000 });
+    return false;
   }
 
-  // Keep the existing call signature during the staged rollout; delivery is
-  // now taken from the persisted queue, never from an untrusted caller payload.
   async deliverWebhook(botId: string, _url: string, _secretHash: string, _update: unknown) {
     await this.deliverPendingWebhook(botId);
   }
