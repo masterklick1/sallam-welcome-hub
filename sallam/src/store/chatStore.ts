@@ -4,7 +4,7 @@ import { decodeSallamStickerPayload, encodeSallamStickerPayload } from '@/lib/sa
 import type { Chat, Message, Reaction, StickerPack } from '@/types'
 import { contactDisplayName, draftyToMarkdown, getAvatarUrl, getTinode, createImageDrafty, uploadFile, getFileUrl } from '@/lib/tinode-client'
 import type { TinodeContact, TinodeMessage } from '@/lib/tinode-client'
-import { createIncomingUpdate, listBots, type BotRecord } from '@/lib/bot-api'
+import { listBots, openBotChat, type BotRecord } from '@/lib/bot-api'
 import { createSallamGroup, getSallamGroupDetails, updateSallamGroup, uploadSallamGroupAvatar, downloadSallamGroupAvatar, downloadSallamUserAvatar, addSallamGroupMember, removeSallamGroupMember, changeSallamGroupMemberRole, regenerateSallamGroupInvite, transferSallamGroupOwnership, deleteSallamGroup, createSallamDirectConversation, listSallamConversations, listSallamMessages, syncSallamMessages, markSallamConversationRead, setSallamReaction, hideSallamMessage, readSallamSession, searchSallamUsers, sendSallamMessage, editSallamMessage, deleteSallamMessage, uploadSallamFile, discardSallamUpload, pinSallamConversationMessage, unpinSallamConversationMessage, acceptSallamConversationE2EE, disableSallamConversationE2EE, declineSallamConversationE2EE } from '@/lib/sallam-api'
 import type { SallamMessage, SallamE2EEAcceptance, TranslationLanguage } from '@/lib/sallam-api'
 import { mapSallamConversationToChat, mapSallamMessageToMessage, mapSallamReactions } from '@/lib/sallam-chat-adapter'
@@ -687,6 +687,7 @@ interface ChatState {
   setSearchQuery: (query: string) => void
   searchUsers: (query: string) => Promise<void>
   openSallamUserChat: (userId: string) => Promise<void>
+  openSallamBotChat: (botId: string) => Promise<void>
   updateGroupProfile: (groupId: string, profile: { name?: string; description?: string; groupType?: GroupType }) => Promise<void>
   toggleMute: (chatId: string) => void
   togglePin: (chatId: string) => void
@@ -1181,6 +1182,34 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (requestId === searchRequestSequence) {
       set({ searchResults: merged, searchError, isSearching: false })
     }
+  },
+
+  openSallamBotChat: async (botId) => {
+    const session = readSallamSession()
+    if (!session?.accessToken || !session.userId) throw new Error(t('err.signInToChat'))
+    const existing = get().chats.find((chat) => chat.botId === botId && get().sallamConversationIds.includes(chat.id))
+    if (existing) {
+      set({ activeChatId: existing.id, view: 'chat', searchQuery: '', searchResults: [] })
+      if (!get().messages[existing.id]?.length) void get().loadSallamMessages(existing.id)
+      return
+    }
+    const opened = await openBotChat(session.userId, botId)
+    const conversations = await listSallamConversations()
+    const conversation = conversations.find((item) => item.id === opened.conversationId)
+    if (!conversation) throw new Error(t('err.chatLoad'))
+    const botVisual = get().searchResults.find((chat) => chat.botId === botId)
+      || get().chats.find((chat) => chat.botId === botId)
+    const mapped = mapSallamConversationToChat(conversation, session.userId)
+    const chat = botVisual ? mergeBotVisual(mapped, botVisual) : { ...mapped, botId, isBot: true }
+    set((state) => ({
+      chats: sortChatsByPinnedAndTime([chat, ...state.chats.filter((item) => item.id !== chat.id && item.botId !== botId)]),
+      sallamConversationIds: state.sallamConversationIds.includes(chat.id) ? state.sallamConversationIds : [...state.sallamConversationIds, chat.id],
+      activeChatId: chat.id,
+      view: 'chat',
+      searchQuery: '',
+      searchResults: [],
+    }))
+    await get().loadSallamMessages(chat.id)
   },
 
   openSallamUserChat: async (userId) => {
@@ -2571,44 +2600,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const nowTs = new Date()
     const activeChat = get().chats.find((chat) => chat.id === activeChatId)
 
-    if (activeChat?.botId) {
-      if (!safeText) return
-      const botId = activeChat.botId
-      const ownerUserId = readSallamSession()?.userId
-      if (!botId || !ownerUserId) return
-
-      const optimisticMsg: Message = {
-        id: `msg_${Date.now()}`,
-        chatId: activeChatId,
-        senderId: CURRENT_USER_ID,
-        senderName: t('common.you'),
-        text: safeText,
-        ts: nowTs,
-        read: false,
-      }
-
-      set((state) => {
-        const chatMessages = state.messages[activeChatId] || []
-        return {
-          messages: { ...state.messages, [activeChatId]: [...chatMessages, optimisticMsg] },
-          chats: state.chats.map((chat) =>
-            chat.id === activeChatId
-              ? { ...chat, lastMessage: toChatPreviewText(safeText), lastMessageTs: nowTs }
-              : chat,
-          ),
-        }
-      })
-
-      try {
-        await createIncomingUpdate(ownerUserId, botId, {
-          chat_id: activeChatId,
-          text: safeText,
-        })
-      } catch (err) {
-        console.error('Bot message send failed:', err)
-      }
-      return
-    }
 
     const tn = getTinode()
     const topic = tn.getTopic(activeChatId)
