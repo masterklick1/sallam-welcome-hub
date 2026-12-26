@@ -443,3 +443,74 @@ describe("SALLAM bot command menu", () => {
     expect(runtime.getMyCommands()).toEqual([]);
   });
 });
+
+
+describe("SALLAM bot webhook configuration", () => {
+  const secret = "0123456789abcdef0123456789abcdef";
+
+  function makeDatabase() {
+    const update = vi.fn().mockResolvedValue({});
+    const deleteMany = vi.fn().mockResolvedValue({ count: 3 });
+    const tx = { bot: { update }, botUpdate: { deleteMany } };
+    const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback(tx));
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({ ...bot, webhookUrl: null }) },
+      $transaction: transaction,
+    } as never;
+    return { db, update, deleteMany, transaction };
+  }
+
+  it("stores only the secret hash and atomically drops pending updates when requested", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const state = makeDatabase();
+    const runtime = await BotRuntimeService.authenticate(state.db, `Bearer ${token}`);
+    await expect(runtime.setWebhook({
+      url: "https://hooks.example.test/sallam",
+      secret_token: secret,
+      drop_pending_updates: true,
+    })).resolves.toBe(true);
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+    const expectedHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    expect(state.transaction).toHaveBeenCalledOnce();
+    expect(state.update).toHaveBeenCalledWith({
+      where: { id: bot.id },
+      data: expect.objectContaining({
+        webhookUrl: "https://hooks.example.test/sallam",
+        webhookSecretHash: expectedHash,
+        webhookLastError: null,
+        webhookLastStatus: null,
+        webhookLastDeliveryAt: null,
+      }),
+    });
+    expect(state.deleteMany).toHaveBeenCalledWith({ where: { botId: bot.id } });
+    expect(JSON.stringify(state.update.mock.calls)).not.toContain(secret);
+  });
+
+  it("atomically disables webhook and optionally drops pending updates", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const state = makeDatabase();
+    const runtime = await BotRuntimeService.authenticate(state.db, `Bearer ${token}`);
+    await expect(runtime.deleteWebhook(true)).resolves.toBe(true);
+    expect(state.transaction).toHaveBeenCalledOnce();
+    expect(state.update).toHaveBeenCalledWith({
+      where: { id: bot.id },
+      data: {
+        webhookUrl: null,
+        webhookSecretHash: null,
+        webhookLastStatus: null,
+        webhookLastError: null,
+        webhookLastDeliveryAt: null,
+      },
+    });
+    expect(state.deleteMany).toHaveBeenCalledWith({ where: { botId: bot.id } });
+  });
+
+  it("rejects insecure endpoints and weak webhook secrets before any database write", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const state = makeDatabase();
+    const runtime = await BotRuntimeService.authenticate(state.db, `Bearer ${token}`);
+    await expect(runtime.setWebhook({ url: "http://hooks.example.test/sallam", secret_token: secret })).rejects.toMatchObject({ status: 422 });
+    await expect(runtime.setWebhook({ url: "https://hooks.example.test/sallam", secret_token: "short" })).rejects.toMatchObject({ status: 422 });
+    expect(state.transaction).not.toHaveBeenCalled();
+  });
+});
