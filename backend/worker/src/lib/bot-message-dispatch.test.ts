@@ -133,7 +133,7 @@ describe("createBotMessageDispatcher", () => {
 
 
   it("does not process bot-authored messages, preventing auto-reply loops", async () => {
-    const state = setup();
+    const state = setup({ sender: false });
     await createBotMessageDispatcher(state.db, true, state.createService, vi.fn())({
       ...input,
       senderId: "bot-runtime-id",
@@ -142,7 +142,7 @@ describe("createBotMessageDispatcher", () => {
       where: { id: "bot-runtime-id", isActive: true, isBot: false },
       select: { id: true },
     });
-    expect(state.conversationFindFirst).toHaveBeenCalledOnce();
+    expect(state.conversationFindFirst).not.toHaveBeenCalled();
     expect(state.botFindMany).not.toHaveBeenCalled();
     expect(state.createUpdate).not.toHaveBeenCalled();
   });
