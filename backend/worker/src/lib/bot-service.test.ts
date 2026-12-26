@@ -409,7 +409,7 @@ describe("BotService leased webhook delivery", () => {
         "https://hooks.example.test/sallam",
         expect.objectContaining({ method: "POST", redirect: "error" }),
       );
-      const leaseToken = state.updatePending.mock.calls[0][0].data.deliveryLeaseToken;
+      const leaseToken = state.updatePending.mock.calls[0]![0].data.deliveryLeaseToken;
       expect(state.deletePending).toHaveBeenCalledWith({
         where: { botId, updateId: 7, deliveryLeaseToken: leaseToken },
       });
@@ -434,7 +434,7 @@ describe("BotService leased webhook delivery", () => {
       const delivered = await new BotService(state.db, ownerId).deliverPendingWebhook(botId);
       expect(delivered).toBe(false);
       expect(state.deletePending).not.toHaveBeenCalled();
-      const release = state.updatePending.mock.calls[1][0];
+      const release = state.updatePending.mock.calls[1]![0];
       expect(release.where).toEqual({ botId, updateId: 7, deliveryLeaseToken: expect.any(String) });
       expect(release.data.deliveryLeaseToken).toBeNull();
       expect(release.data.deliveryLeaseExpiresAt).toBeNull();
@@ -512,7 +512,7 @@ describe("BotService leased webhook delivery", () => {
       expect(delivered).toBe(false);
       expect(state.deletePending).not.toHaveBeenCalled();
       expect(state.updatePending).toHaveBeenCalledTimes(2);
-      expect(state.updatePending.mock.calls[1][0].data).toMatchObject({
+      expect(state.updatePending.mock.calls[1]![0].data).toMatchObject({
         deliveryLeaseToken: null,
         deliveryLeaseExpiresAt: null,
         lastDeliveryError: "Webhook configuration changed during delivery.",
@@ -530,7 +530,7 @@ describe("BotService leased webhook delivery", () => {
     try {
       const before = Date.now();
       await new BotService(state.db, ownerId).deliverPendingWebhook(botId);
-      const retryAt = state.updatePending.mock.calls[1][0].data.nextAttemptAt.getTime();
+      const retryAt = state.updatePending.mock.calls[1]![0].data.nextAttemptAt.getTime();
       expect(retryAt).toBeGreaterThanOrEqual(before + 119_000);
       expect(retryAt).toBeLessThanOrEqual(before + 122_000);
     } finally {
