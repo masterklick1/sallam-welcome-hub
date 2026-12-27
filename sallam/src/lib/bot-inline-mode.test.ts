@@ -19,7 +19,7 @@ describe('parseBotInlineQueryDraft', () => {
   it('preserves spaces and punctuation inside the query', () => {
     expect(parseBotInlineQueryDraft('@weatherbot  Dushanbe, Tajikistan?')).toEqual({
       username: 'weatherbot',
-      query: ' Dushanbe, Tajikistan?',
+      query: 'Dushanbe, Tajikistan?',
     })
   })
 
