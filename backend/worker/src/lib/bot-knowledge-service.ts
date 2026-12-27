@@ -1,10 +1,12 @@
 import type { PrismaClient } from "../generated/prisma/client";
 import { ApiError } from "./api-error";
 import { chunkBotKnowledgeText } from "./bot-knowledge-chunking";
+import { extractDocxText } from "./bot-knowledge-extract";
 
 const MAX_DOCUMENT_BYTES = 1024 * 1024;
 const MAX_DOCUMENTS_PER_BOT = 50;
-const ALLOWED_TEXT_TYPES = new Set(["text/plain"]);
+const TXT_MIME = "text/plain";
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 type Db = PrismaClient;
 
 function safeFileName(value: string): string {
@@ -100,14 +102,17 @@ export class BotKnowledgeService {
   async upload(botId: string, file: File) {
     const bot = await this.ownedBot(botId);
     if (!(file instanceof File) || file.size <= 0) {
-      throw new ApiError(422, "VALIDATION_FAILED", "A non-empty text file is required.");
+      throw new ApiError(422, "VALIDATION_FAILED", "A non-empty TXT or DOCX file is required.");
     }
     if (file.size > MAX_DOCUMENT_BYTES) {
       throw new ApiError(413, "PAYLOAD_TOO_LARGE", "Knowledge text files are limited to 1 MB.");
     }
     const mimeType = file.type.toLowerCase().split(";")[0] ?? "";
-    if (!ALLOWED_TEXT_TYPES.has(mimeType) || !file.name.toLowerCase().endsWith(".txt")) {
-      throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Only UTF-8 .txt knowledge files are supported in this upload stage.");
+    const extension = file.name.toLowerCase().split(".").pop();
+    const isTxt = extension === "txt" && (!mimeType || mimeType === TXT_MIME);
+    const isDocx = extension === "docx" && (!mimeType || mimeType === DOCX_MIME);
+    if (!isTxt && !isDocx) {
+      throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Only UTF-8 .txt and .docx knowledge files are supported.");
     }
     const count = await this.db.botKnowledgeDocument.count({ where: { botId: bot.id } });
     if (count >= MAX_DOCUMENTS_PER_BOT) {
@@ -117,9 +122,11 @@ export class BotKnowledgeService {
     const bytes = new Uint8Array(await file.arrayBuffer());
     let extractedText: string;
     try {
-      extractedText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    } catch {
-      throw new ApiError(422, "VALIDATION_FAILED", "The text file must use valid UTF-8 encoding.");
+      extractedText = isDocx
+        ? await extractDocxText(bytes)
+        : new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch (error) {
+      throw new ApiError(422, "VALIDATION_FAILED", error instanceof Error ? error.message : "The document could not be read.");
     }
     const chunks = chunkBotKnowledgeText(extractedText);
     if (!chunks.length) throw new ApiError(422, "VALIDATION_FAILED", "The text file does not contain readable text.");
@@ -128,7 +135,7 @@ export class BotKnowledgeService {
     const fileName = safeFileName(file.name);
     const storageKey = `bot-knowledge/${bot.id}/${id}`;
     await this.bucket.put(storageKey, bytes, {
-      httpMetadata: { contentType: "text/plain; charset=utf-8", cacheControl: "private, no-store" },
+      httpMetadata: { contentType: isDocx ? DOCX_MIME : "text/plain; charset=utf-8", cacheControl: "private, no-store" },
       customMetadata: { botId: bot.id, ownerUserId: this.ownerUserId, documentId: id, fileName },
     });
 
@@ -139,7 +146,7 @@ export class BotKnowledgeService {
           botId: bot.id,
           storageKey,
           fileName,
-          mimeType: "text/plain",
+          mimeType: isDocx ? DOCX_MIME : TXT_MIME,
           sizeBytes: bytes.byteLength,
           status: "READY",
           chunks: { create: chunks.map((content, chunkIndex) => ({ botId: bot.id, chunkIndex, content })) },
