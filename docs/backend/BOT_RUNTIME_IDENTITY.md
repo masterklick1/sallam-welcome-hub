@@ -123,7 +123,7 @@ When a human taps a callback-data button, the authenticated client posts `{ "mes
 
 The Bot API now supports:
 
-- `POST /api/v1/bot-api/answerCallbackQuery` with `callback_query_id`, optional `text` (up to 200 characters), and optional `show_alert` boolean. Callback query IDs are scoped to the authenticated bot, expire after 15 minutes, and may be answered repeatedly without changing the original answer. Unknown or expired IDs return 404.
+- `POST /api/v1/bot-api/answerCallbackQuery` with `callback_query_id`, optional `text` (up to 200 characters), and optional `show_alert` boolean. Callback query IDs are scoped to the authenticated bot, expire after 15 minutes, and may be answered repeatedly without changing the original answer. The first answer is relayed in realtime to the person who tapped the button; `show_alert` opens an alert and `text` is shown in the chat. Unknown or expired IDs return 404.
 - `POST /api/v1/bot-api/editMessageReplyMarkup` with `message_id` and `reply_markup`. It can replace the inline keyboard or remove it by passing `null` (or an empty `inline_keyboard`). Only the authenticated bot's own, active, plaintext text messages can be changed. The existing keyboard validation rules still apply.
 
-Callback query receipts are stored separately from the delivery queue so answering still works after webhook acknowledgement or polling offset cleanup. Expired receipts are pruned opportunistically when a new callback query is created. These additions do not alter ordinary human message writes or E2EE behavior.
+Callback query receipts are stored separately from the delivery queue so answering still works after webhook acknowledgement or polling offset cleanup. Repeated answers are idempotent and do not send duplicate realtime notices. Expired receipts are pruned opportunistically when a new callback query is created. These additions do not alter ordinary human message writes or E2EE behavior.
