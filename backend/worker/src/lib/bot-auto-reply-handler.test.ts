@@ -22,7 +22,7 @@ describe("createBotAutoReplyHandler", () => {
     const publish = vi.fn().mockResolvedValue(undefined);
     await createBotAutoReplyHandler({ generate, send, publish })(bot, incoming);
 
-    expect(generate).toHaveBeenCalledWith(bot, "Hi");
+    expect(generate).toHaveBeenCalledWith(bot, "Hi", []);
     expect(send).toHaveBeenCalledWith(bot, {
       conversationId: "direct-123",
       clientMessageId: "bot-reply:bot-123:message-123",
