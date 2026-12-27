@@ -889,7 +889,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
   if (!isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) throw new ApiError(404, "NOT_FOUND", "Route not found.");
   if (!env.DATABASE_URL) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Bot runtime is not configured.");
   const url = new URL(request.url);
-  const getMethods = ["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo", "/api/v1/bot-api/getChat", "/api/v1/bot-api/getChatMember", "/api/v1/bot-api/getChatAdministrators", "/api/v1/bot-api/getChatMemberCount", "/api/v1/bot-api/getChatHistory", "/api/v1/bot-api/getMyCommands"];
+  const getMethods = ["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo", "/api/v1/bot-api/getChat", "/api/v1/bot-api/getChatMember", "/api/v1/bot-api/getChatAdministrators", "/api/v1/bot-api/getChatMemberCount", "/api/v1/bot-api/getChatHistory", "/api/v1/bot-api/getFile", "/api/v1/bot-api/downloadFile", "/api/v1/bot-api/getMyCommands"];
   const postMethods = ["/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/sendChatAction", "/api/v1/bot-api/sendPhoto", "/api/v1/bot-api/sendVideo", "/api/v1/bot-api/sendDocument", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage", "/api/v1/bot-api/addChatMember", "/api/v1/bot-api/kickChatMember", "/api/v1/bot-api/promoteChatMember", "/api/v1/bot-api/demoteChatMember", "/api/v1/bot-api/setChatTitle", "/api/v1/bot-api/setChatDescription", "/api/v1/bot-api/editMessageText", "/api/v1/bot-api/editMessageCaption", "/api/v1/bot-api/editMessageReplyMarkup", "/api/v1/bot-api/deleteMessage", "/api/v1/bot-api/answerCallbackQuery", "/api/v1/bot-api/setMyCommands", "/api/v1/bot-api/deleteMyCommands"];
   if ((getMethods.includes(url.pathname) && request.method !== "GET") ||
       (postMethods.includes(url.pathname) && request.method !== "POST")) {
@@ -1171,6 +1171,20 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
         receipt_updates: history.receiptUpdates,
         limit: 100,
       }, error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/getFile") {
+      return json({ success: true, data: await runtime.getFile(url.searchParams.get("file_id")), error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/downloadFile") {
+      const file = await runtime.getFile(url.searchParams.get("file_id"));
+      if (!env.SALLAM_MEDIA) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Private media storage is not configured.");
+      if (!runtime.botRuntimeUserId) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+      const botSender = await prisma.user.findFirst({
+        where: { id: runtime.botRuntimeUserId, isBot: true, isActive: true },
+        select: { id: true },
+      });
+      if (!botSender) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+      return new MediaService(prisma, env.SALLAM_MEDIA, botSender.id).download(file.file_id);
     }
     if (url.pathname === "/api/v1/bot-api/getChatMemberCount") {
       return json({ success: true, data: { count: await runtime.getChatMemberCount(url.searchParams.get("chat_id")) }, error: null });

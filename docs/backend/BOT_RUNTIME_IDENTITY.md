@@ -137,3 +137,12 @@ The Bot API also supports `POST /api/v1/bot-api/editMessageCaption` with `messag
 ## Chat actions
 
 The Bot API supports `POST /api/v1/bot-api/sendChatAction` with JSON `{ "chat_id": "...", "action": "typing" }`. The bot must be an active member of the target conversation. The Worker records the existing short-lived typing state through `ChatService`; it expires automatically after seven seconds. At this stage, `typing` is the only supported action. Upload/recording indicators are intentionally rejected until SALLAM has corresponding user-visible states. This method does not create a message, alter receipts, or change E2EE behavior.
+
+## Bot file retrieval
+
+Bots can inspect and download attachments from messages in conversations where they are active members:
+
+- `GET /api/v1/bot-api/getFile?file_id=...` returns `file_id`, `file_unique_id`, `file_name`, `mime_type`, `file_size`, and a relative `file_path`.
+- `GET /api/v1/bot-api/downloadFile?file_id=...` streams the original file bytes. Send the bot Bearer token with the request; the returned `file_path` is relative to the SALLAM API base URL.
+
+Both methods re-check that the attachment belongs to a non-deleted message in a plaintext conversation where the bot is still an active member. Unknown, deleted, foreign-chat, and E2EE attachments are not exposed. Download authorization is checked again when the bytes are streamed. No public or long-lived file URL is created.
