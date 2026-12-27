@@ -21,6 +21,7 @@ import { isTranslationLanguage, translateText, type TranslationAI } from "./lib/
 import { buildSallamIceServers } from "./lib/ice-servers";
 import { isHumanCallPair } from "./lib/call-identity";
 import { BotService } from "./lib/bot-service";
+import { BotKnowledgeService } from "./lib/bot-knowledge-service";
 import { createBotMessageDispatcher } from "./lib/bot-message-dispatch";
 import { generateBotReply } from "./lib/bot-ai-reply";
 import { createBotAutoReplyHandler } from "./lib/bot-auto-reply-handler";
@@ -778,7 +779,8 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
   const path = new URL(request.url).pathname;
   const isRead = request.method === "GET" && path === "/api/v1/bots";
   const isDiscover = request.method === "GET" && path === "/api/v1/bots/discover";
-  const body = request.method === "POST" || request.method === "PATCH" ? await readJsonBody(request) : null;
+  const isKnowledgeUpload = /^\/api\/v1\/bots\/[0-9a-f-]{36}\/knowledge$/i.test(path) && request.method === "POST";
+  const body = (request.method === "POST" || request.method === "PATCH") && !isKnowledgeUpload ? await readJsonBody(request) : null;
   const prisma = createDatabase(env);
   let deferred = false;
   try {
@@ -791,11 +793,25 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
     else if (isRead) data = await service.list();
     else if (path === "/api/v1/bots" && request.method === "POST") { data = await service.create(body); status = 201; }
     else {
-      const match = path.match(/^\/api\/v1\/bots\/([0-9a-f-]{36})(?:\/(tokens\/(?:regenerate|revoke)|webhook|chat|updates\/(?:test|incoming)))?$/i);
+      const match = path.match(/^\/api\/v1\/bots\/([0-9a-f-]{36})(?:\/(tokens\/(?:regenerate|revoke)|webhook|chat|updates\/(?:test|incoming)|knowledge(?:\/[0-9a-f-]{36})?))?$/i);
       if (!match) throw new ApiError(404, "NOT_FOUND", "Route not found.");
       const botId = match[1]!;
       const action = match[2] || "";
-      if (!action && request.method === "PATCH") data = await service.update(botId, body);
+      if (action === "knowledge" && request.method === "GET") {
+        if (!env.SALLAM_MEDIA) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Knowledge storage is not configured.");
+        data = await new BotKnowledgeService(prisma, env.SALLAM_MEDIA, session.userId).list(botId);
+      } else if (action === "knowledge" && request.method === "POST") {
+        if (!env.SALLAM_MEDIA) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Knowledge storage is not configured.");
+        let form: FormData;
+        try { form = await request.formData(); } catch { throw new ApiError(422, "VALIDATION_FAILED", "A multipart form with a file is required."); }
+        const file = form.get("file");
+        if (!(file instanceof File)) throw new ApiError(422, "VALIDATION_FAILED", "A file field is required.");
+        data = await new BotKnowledgeService(prisma, env.SALLAM_MEDIA, session.userId).upload(botId, file);
+        status = 201;
+      } else if (action?.startsWith("knowledge/") && request.method === "DELETE") {
+        if (!env.SALLAM_MEDIA) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Knowledge storage is not configured.");
+        data = await new BotKnowledgeService(prisma, env.SALLAM_MEDIA, session.userId).delete(botId, action.slice("knowledge/".length));
+      } else if (!action && request.method === "PATCH") data = await service.update(botId, body);
       else if (!action && request.method === "DELETE") data = await service.delete(botId);
       else if (action === "tokens/regenerate" && request.method === "POST") data = await service.regenerateToken(botId);
       else if (action === "tokens/revoke" && request.method === "POST") data = await service.revokeToken(botId);
@@ -1473,7 +1489,7 @@ export default {
         return new Response(response.body, { status: response.status, headers: responseHeaders });
       }
 
-      if (url.pathname === "/api/v1/bots" || url.pathname === "/api/v1/bots/discover" || /^\/api\/v1\/bots\/[0-9a-f-]{36}(?:\/(?:tokens\/(?:regenerate|revoke)|webhook|chat|updates\/(?:test|incoming)))?$/i.test(url.pathname)) {
+      if (url.pathname === "/api/v1/bots" || url.pathname === "/api/v1/bots/discover" || /^\/api\/v1\/bots\/[0-9a-f-]{36}(?:\/(?:tokens\/(?:regenerate|revoke)|webhook|chat|updates\/(?:test|incoming)|knowledge(?:\/[0-9a-f-]{36})?))?$/i.test(url.pathname)) {
         const response = await handleBots(request, env, ctx);
         const responseHeaders = new Headers(response.headers);
         cors.forEach((value, key) => responseHeaders.set(key, value));
