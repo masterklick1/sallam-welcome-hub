@@ -123,6 +123,7 @@ export function mapSallamMessageToMessage(message: SallamMessage, currentUserId:
             : (message.text?.trim() || (message.attachments?.length ? '' : message.kind === 'TEXT' ? '' : messageKindLabel(message.kind))),
     isEncrypted: message.encryptionVersion != null,
     isForwarded: message.isForwarded === true,
+    ...(message.reply_markup?.inline_keyboard ? { inlineKeyboard: message.reply_markup.inline_keyboard } : {}),
     edited: !!message.editedAt,
     deleted: !!message.deletedAt,
     attachments: message.deletedAt ? undefined : message.attachments?.map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),

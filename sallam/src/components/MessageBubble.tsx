@@ -5,7 +5,7 @@ import { Check, CheckCheck, Copy, Download, FileText, Archive, Table, Presentati
 import { useEffect, useRef, useState } from 'react'
 import type { Message, Reaction, ReactionType } from '@/types'
 import { useChatStore } from '@/store/chatStore'
-import { downloadSallamAttachment, joinSallamGroupByInvite, readSallamSession } from '@/lib/sallam-api'
+import { answerSallamBotCallback, downloadSallamAttachment, joinSallamGroupByInvite, readSallamSession } from '@/lib/sallam-api'
 import VoicePlayer from './VoicePlayer'
 import { translateSallamText, type TranslationLanguage } from '@/lib/sallam-api'
 import { detectLanguage } from '@/lib/language-detector'
@@ -258,6 +258,8 @@ export default function MessageBubble({
   const [translationBusy, setTranslationBusy] = useState(false)
   const [showOriginal, setShowOriginal] = useState(false)
   const [showReactionPicker, setShowReactionPicker] = useState(false)
+  const [callbackBusy, setCallbackBusy] = useState<string | null>(null)
+  const [callbackNotice, setCallbackNotice] = useState<string | null>(null)
   const [copiedCodeIndex, setCopiedCodeIndex] = useState<number | null>(null)
   const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>(() => {
     if (message.isEncrypted) return {}
@@ -723,6 +725,38 @@ export default function MessageBubble({
               </button>
             )}
           </>
+        )}
+
+        {/* Bot inline keyboard: callback actions go through the authenticated SALLAM API. */}
+        {!message.deleted && !message.isEncrypted && !!message.inlineKeyboard?.length && (
+          <div className="clear-both mt-2 grid gap-1.5" onClick={(event) => event.stopPropagation()}>
+            {message.inlineKeyboard.map((row, rowIndex) => (
+              <div key={rowIndex} className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${row.length}, minmax(0, 1fr))` }}>
+                {row.map((button, buttonIndex) => {
+                  const key = `${rowIndex}:${buttonIndex}`
+                  if (button.url) return (
+                    <a key={key} href={button.url} target="_blank" rel="noopener noreferrer" className="flex min-h-10 items-center justify-center rounded-lg border border-brand/25 bg-brand/5 px-2 py-2 text-center text-xs font-semibold text-brand hover:bg-brand/10">
+                      {button.text}
+                    </a>
+                  )
+                  return (
+                    <button key={key} type="button" disabled={callbackBusy === key} onClick={() => {
+                      if (!button.callback_data) return
+                      setCallbackBusy(key)
+                      setCallbackNotice(null)
+                      void answerSallamBotCallback(message.id, button.callback_data)
+                        .then(() => setCallbackNotice('Действие отправлено боту'))
+                        .catch((error) => setCallbackNotice(error instanceof Error ? error.message : 'Не удалось отправить действие'))
+                        .finally(() => setCallbackBusy(null))
+                    }} className="flex min-h-10 items-center justify-center rounded-lg border border-brand/25 bg-brand/5 px-2 py-2 text-center text-xs font-semibold text-brand hover:bg-brand/10 disabled:cursor-wait disabled:opacity-60">
+                      {callbackBusy === key ? <LoaderCircle size={14} className="animate-spin" /> : button.text}
+                    </button>
+                  )
+                })}
+              </div>
+            ))}
+            {callbackNotice && <p role="status" aria-live="polite" className="text-center text-[10px] text-gray-500 dark:text-gray-400">{callbackNotice}</p>}
+          </div>
         )}
 
         {/* Time + Read status */}

@@ -41,6 +41,7 @@ export interface Message {
   deleted?: boolean
   isEncrypted?: boolean
   isForwarded?: boolean
+  inlineKeyboard?: Array<Array<{ text: string; callback_data?: string; url?: string }>>
   expiresAt?: Date | null
   // Reply
   replyTo?: {

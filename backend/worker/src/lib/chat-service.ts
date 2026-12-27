@@ -695,10 +695,12 @@ export class ChatService {
         attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
         receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
         reactions: { select: { userId: true, emoji: true } },
+        botMarkup: { select: { replyMarkup: true } },
       },
     });
     return rows.reverse().map((message) => ({
       ...message,
+      ...(message.botMarkup ? { reply_markup: message.botMarkup.replyMarkup } : {}),
       replyTo: message.replyTo?.conversationId === conversationId ? message.replyTo : null,
       attachments: (message.attachments ?? []).map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
     }));
@@ -755,13 +757,16 @@ export class ChatService {
           sender: { select: { id: true, username: true, displayName: true } },
         } },
         attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
-        receipts: { where: { userId: this.userId }, select: { status: true, deliveredAt: true, readAt: true } },        reactions: { select: { userId: true, emoji: true } },
+        receipts: { where: { userId: this.userId }, select: { status: true, deliveredAt: true, readAt: true } },
+        reactions: { select: { userId: true, emoji: true } },
+        botMarkup: { select: { replyMarkup: true } },
       },
     });
     const hasMore = rows.length > 100;
     const messages = hasMore ? rows.slice(0, 100) : rows;
     const safeMessages = messages.map((message) => ({
       ...message,
+      ...(message.botMarkup ? { reply_markup: message.botMarkup.replyMarkup } : {}),
       replyTo: message.replyTo?.conversationId === conversationId ? message.replyTo : null,
       attachments: (message.attachments ?? []).map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
     }));
@@ -802,11 +807,13 @@ export class ChatService {
         attachments: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, width: true, height: true, durationMs: true } },
         receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
         reactions: { select: { userId: true, emoji: true } },
+        botMarkup: { select: { replyMarkup: true } },
       },
     });
     if (!message) return null;
     return {
       ...message,
+      ...(message.botMarkup ? { reply_markup: message.botMarkup.replyMarkup } : {}),
       replyTo: message.replyTo?.conversationId === conversationId ? message.replyTo : null,
       attachments: (message.attachments ?? []).map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
     };

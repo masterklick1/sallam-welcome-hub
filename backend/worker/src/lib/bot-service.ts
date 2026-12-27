@@ -258,6 +258,41 @@ export class BotService {
     } }));
   }
 
+  async createCallbackQuery(botId: string, input: {
+    chatId: string; messageId: string; fromUserId: string; data: string; createdAt?: string;
+  }) {
+    const bot = await this.ownedBot(botId);
+    const callbackQueryId = crypto.randomUUID();
+    const suppliedDate = input.createdAt ? new Date(input.createdAt) : new Date();
+    const createdAt = Number.isFinite(suppliedDate.getTime()) ? suppliedDate.toISOString() : new Date().toISOString();
+    const saved = await this.db.$transaction(async (tx) => {
+      const allocated = await tx.bot.update({
+        where: { id: bot.id },
+        data: { nextUpdateId: { increment: 1 } },
+        select: { nextUpdateId: true },
+      });
+      const updateId = allocated.nextUpdateId - 1;
+      const payload = {
+        update_id: updateId,
+        type: "callback_query",
+        callback_query: {
+          id: callbackQueryId,
+          from_user_id: input.fromUserId,
+          chat_id: input.chatId,
+          message_id: input.messageId,
+          data: input.data,
+          created_at: createdAt,
+        },
+      };
+      return tx.botUpdate.create({ data: { botId: bot.id, updateId, type: "callback_query", payload } });
+    });
+    return {
+      callback_query_id: callbackQueryId,
+      update_id: saved.updateId,
+      webhook: Boolean(bot.webhookUrl && bot.webhookSecretHash),
+    };
+  }
+
   async createUpdate(botId: string, value: unknown, type: "message" | "test") {
     if (!record(value)) throw new ApiError(422, "VALIDATION_FAILED", "Update payload is invalid.");
     const chatId = text(value.chat_id, 128);

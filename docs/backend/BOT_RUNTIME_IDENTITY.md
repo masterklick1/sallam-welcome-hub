@@ -99,3 +99,21 @@ The bot API exposes three authenticated multipart-free binary upload methods. Se
 Optional query parameters: `caption` (up to 4000 characters) and `reply_to_message_id`.
 
 All methods require the bot Bearer token and a stable `client_message_id`. Uploads use the existing private R2 staging and attachment commit flow, enforce the existing 20 MB limit and MIME/signature checks, and create messages through ChatService. Encrypted conversations remain unavailable to these plaintext Bot API methods; E2EE media transport is unchanged.
+
+
+## Inline keyboards and callback queries
+
+Bot-authored text messages may include an optional `reply_markup` object:
+
+```json
+{
+  "inline_keyboard": [[
+    { "text": "Confirm", "callback_data": "confirm:yes" },
+    { "text": "Documentation", "url": "https://example.com/docs" }
+  ]]
+}
+```
+
+The first implementation supports callback-data and HTTPS URL buttons only. It accepts 1–8 rows, 1–8 buttons per row, at most 64 buttons total, button labels up to 64 characters, and callback data up to 64 UTF-8 bytes. Unsupported fields, ambiguous actions, non-HTTPS links and oversized layouts are rejected. Keyboard markup is stored in a dedicated additive `BotMessageMarkup` row and returned as `reply_markup` in message sync and realtime payloads; it is not added to the human message write schema or E2EE transport.
+
+When a human taps a callback-data button, the authenticated client posts `{ "message_id": "...", "data": "..." }` to `POST /api/v1/bot-callbacks/answer`. The Worker verifies active conversation membership, plaintext mode, active bot ownership and that the exact callback data exists on that message's stored keyboard. It then queues a durable `callback_query` update for that bot; webhook delivery uses the existing leased retry pipeline, while polling clients receive it through `getUpdates`. URL buttons open directly and do not generate callback updates.
