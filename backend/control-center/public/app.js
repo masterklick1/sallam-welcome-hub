@@ -53,6 +53,8 @@ async function refreshPlatformStatus() {
     databaseHealth.textContent = "Неизвестно";
     platformDiagnostic.textContent = "Не удалось получить безопасный статус.";
     platformState.dataset.state = "unavailable";
+  } finally {
+    updateCheckedAt();
   }
 }
 
@@ -74,7 +76,6 @@ function updateCheckedAt() {
     notice.textContent = "Защищённый вход подтверждён. Production-операции останутся под подтверждением владельца.";
     controlHealth.textContent = "Работает · HTTP " + health.status;
     await refreshPlatformStatus();
-    updateCheckedAt();
   } catch {
     identity.textContent = "Нет подтверждённого доступа";
     identity.classList.add("error");
@@ -87,3 +88,8 @@ function updateCheckedAt() {
     if (databaseHealth) databaseHealth.textContent = "Неизвестно";
   }
 })();
+
+// Keep the visible dashboard fresh while the owner panel remains open.
+window.setInterval(() => {
+  if (document.visibilityState === "visible") refreshPlatformStatus();
+}, 60_000);
