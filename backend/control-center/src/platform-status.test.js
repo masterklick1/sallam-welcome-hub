@@ -17,6 +17,7 @@ test("reports healthy API and database without forwarding upstream payload", asy
   assert.equal(status.database, "connected");
   assert.equal("secretDiagnostic" in status, false);
   assert.equal("diagnosticCode" in status, false);
+  assert.equal("upstreamDiagnostics" in status, false);
 });
 
 test("reports the allowlisted missing-database configuration code", async () => {
@@ -70,6 +71,38 @@ test("reports degraded when the upstream readiness endpoint is not ready", async
   assert.equal(status.database, "unknown");
   assert.equal(status.httpStatus, 503);
   assert.equal(status.diagnosticCode, "READINESS_CHECK_FAILED");
+  assert.equal(status.upstreamDiagnostics.responseKind, "json_error");
+});
+
+test("exposes safe metadata for an upstream 404 without exposing its body", async () => {
+  const status = await readSallamPlatformStatus("https://sallam-api.example.workers.dev", async () =>
+    new Response("<html><body>private route details</body></html>", {
+      status: 404,
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cf-ray": "abc123-LHR",
+      },
+    })
+  );
+
+  assert.equal(status.status, "degraded");
+  assert.equal(status.httpStatus, 404);
+  assert.equal(status.upstreamDiagnostics.requestedHost, "sallam-api.example.workers.dev");
+  assert.equal(status.upstreamDiagnostics.requestedPath, "/ready");
+  assert.equal(status.upstreamDiagnostics.httpStatus, 404);
+  assert.equal(status.upstreamDiagnostics.contentType, "text/html");
+  assert.equal(status.upstreamDiagnostics.responseKind, "html");
+  assert.equal(status.upstreamDiagnostics.cfRay, "abc123-LHR");
+  assert.equal(JSON.stringify(status).includes("private route details"), false);
+});
+
+test("classifies a non-JSON 404 response without leaking its content", async () => {
+  const status = await readSallamPlatformStatus("https://sallam-api.example.workers.dev", async () =>
+    new Response("secret internal text", { status: 404, headers: { "content-type": "text/plain" } })
+  );
+
+  assert.equal(status.upstreamDiagnostics.responseKind, "text");
+  assert.equal(JSON.stringify(status).includes("secret internal text"), false);
 });
 
 test("fails closed for insecure or missing upstream configuration", async () => {

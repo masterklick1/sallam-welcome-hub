@@ -11,6 +11,39 @@ function safeDiagnosticCode(payload) {
     : "READINESS_CHECK_FAILED";
 }
 
+function classifyResponse(contentType, body) {
+  const mime = contentType.toLowerCase();
+  if (mime.includes("json")) {
+    try {
+      const payload = JSON.parse(body);
+      if (payload && typeof payload === "object") {
+        if (payload.success === true) return "json_success";
+        if (payload.success === false || payload.error) return "json_error";
+      }
+    } catch {
+      return "invalid_json";
+    }
+    return "json_other";
+  }
+  if (mime.includes("html") || /^\s*<!doctype html|^\s*<html/i.test(body)) return "html";
+  return body.trim() ? "text" : "empty";
+}
+
+function safeFinalUrl(response) {
+  if (!response.url) return null;
+  try {
+    const url = new URL(response.url);
+    return `${url.origin}${url.pathname}`;
+  } catch {
+    return null;
+  }
+}
+
+function safeCfRay(response) {
+  const value = response.headers.get("cf-ray");
+  return value && /^[a-zA-Z0-9-]{1,128}$/.test(value) ? value : null;
+}
+
 export async function readSallamPlatformStatus(apiBase, fetcher = fetch) {
   let healthUrl;
   try {
@@ -32,7 +65,13 @@ export async function readSallamPlatformStatus(apiBase, fetcher = fetch) {
       headers: { accept: "application/json" },
       signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
     });
-    const payload = await response.json().catch(() => null);
+    const body = await response.text();
+    let payload = null;
+    try {
+      payload = JSON.parse(body);
+    } catch {
+      // Keep upstream response bodies private; only a coarse classification is returned.
+    }
     const data = payload && typeof payload === "object" ? payload.data : null;
     const healthy = response.ok && data?.status === "ok" && data?.database === "connected";
 
@@ -40,7 +79,19 @@ export async function readSallamPlatformStatus(apiBase, fetcher = fetch) {
       service: "sallam-api",
       status: healthy ? "healthy" : "degraded",
       database: data?.database === "connected" ? "connected" : "unknown",
-      ...(healthy ? {} : { diagnosticCode: safeDiagnosticCode(payload) }),
+      ...(healthy ? {} : {
+        diagnosticCode: safeDiagnosticCode(payload),
+        upstreamDiagnostics: {
+          requestedHost: healthUrl.host,
+          requestedPath: healthUrl.pathname,
+          httpStatus: response.status,
+          redirected: response.redirected,
+          finalUrl: safeFinalUrl(response),
+          contentType: (response.headers.get("content-type") || "").split(";")[0].trim().slice(0, 80) || null,
+          responseKind: classifyResponse(response.headers.get("content-type") || "", body),
+          cfRay: safeCfRay(response),
+        },
+      }),
       httpStatus: response.status,
       checkedAt: new Date().toISOString(),
     };
