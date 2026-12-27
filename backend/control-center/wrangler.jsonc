@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sallam-control-center",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-27",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "vars": {
+    "APP_ENV": "production",
+    "OWNER_EMAIL": "masterklick1@gmail.com",
+    "SALLAM_API_BASE": "https://sallam-api.masterklick1.workers.dev"
+  },
+  "access": {
+    "dev": {
+      "aud": "sallam-control-center-local",
+      "identity": {
+        "email": "owner@example.invalid",
+        "name": "Local Test Owner"
+      }
+    }
+  }
+}

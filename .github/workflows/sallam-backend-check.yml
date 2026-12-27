@@ -6,6 +6,7 @@ on:
     # Path filters keep the backend suite scoped to backend/schema changes.
     paths:
       - "backend/worker/**"
+      - "backend/control-center/**"
       - "prisma/**"
       - ".github/workflows/sallam-backend-check.yml"
   push:
@@ -19,6 +20,25 @@ permissions:
   contents: read
 
 jobs:
+  control-center:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend/control-center
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.19.0"
+          cache: npm
+          cache-dependency-path: backend/control-center/package.json
+      - name: Install Control Center dependencies
+        run: npm install --no-audit --no-fund
+      - name: Run Control Center authorization tests
+        run: npm test
+      - name: Validate Control Center Worker bundle and static assets
+        run: npx wrangler deploy --dry-run --config wrangler.jsonc
+
   worker:
     runs-on: ubuntu-latest
     defaults:
