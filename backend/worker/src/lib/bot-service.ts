@@ -151,6 +151,32 @@ export class BotService {
     return Array.isArray(bot.commands) ? bot.commands : [];
   }
 
+  async getUpdateQueueStatus(botId: string) {
+    const bot = await this.ownedBot(botId);
+    const [pendingCount, oldest] = await Promise.all([
+      this.db.botUpdate.count({ where: { botId: bot.id } }),
+      this.db.botUpdate.findFirst({
+        where: { botId: bot.id },
+        orderBy: { updateId: "asc" },
+        select: { updateId: true, createdAt: true, deliveryAttempts: true, nextAttemptAt: true, lastDeliveryError: true },
+      }),
+    ]);
+    return {
+      mode: bot.webhookUrl ? "webhook" : "polling",
+      webhook_url: bot.webhookUrl ?? null,
+      pending_update_count: pendingCount,
+      oldest_pending: oldest ? {
+        update_id: oldest.updateId,
+        created_at: oldest.createdAt.toISOString(),
+        delivery_attempts: oldest.deliveryAttempts,
+        next_attempt_at: oldest.nextAttemptAt?.toISOString() ?? null,
+        last_error: oldest.lastDeliveryError,
+      } : null,
+      last_webhook_http_status: bot.webhookLastStatus,
+      last_webhook_error: bot.webhookLastError,
+      last_webhook_delivery_at: bot.webhookLastDeliveryAt?.toISOString() ?? null,
+    };
+  }
   async updateCommands(botId: string, value: unknown) {
     if (!record(value) || !Array.isArray(value.commands) || value.commands.length > 100) {
       throw new ApiError(422, "VALIDATION_FAILED", "commands must be an array with at most 100 entries.");
