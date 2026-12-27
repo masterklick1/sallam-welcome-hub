@@ -684,17 +684,18 @@ describe("SALLAM Bot API inline keyboard editing", () => {
 
   it("removes a keyboard when reply_markup is null", async () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
+    const deleteMany = vi.fn().mockResolvedValue({ count: 1 });
     const db = {
       bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
       message: { findFirst: vi.fn().mockResolvedValue({
         id: messageId, conversationId, senderId: bot.runtimeUserId, kind: "TEXT", text: "Choose",
         editedAt: null, deletedAt: null, createdAt: new Date(), updatedAt: new Date(),
       }) },
-      botMessageMarkup: { upsert: vi.fn(), deleteMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      botMessageMarkup: { upsert: vi.fn(), deleteMany },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
     await expect(runtime.editMessageReplyMarkup(messageId, null)).resolves.toMatchObject({ reply_markup: null });
-    expect(db.botMessageMarkup.deleteMany).toHaveBeenCalledWith({ where: { messageId, botId: bot.id } });
+    expect(deleteMany).toHaveBeenCalledWith({ where: { messageId, botId: bot.id } });
   });
 
   it("does not edit another sender's message", async () => {
