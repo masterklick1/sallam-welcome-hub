@@ -13,12 +13,12 @@
   "vars": {
     "APP_ENV": "production"
   },
-  "dev": {
-    "access": {
+  "access": {
+    "dev": {
       "aud": "sallam-control-center-local",
       "identity": {
-        "email": "masterklick1@gmail.com",
-        "name": "SALLAM Owner"
+        "email": "owner@example.invalid",
+        "name": "Local Test Owner"
       }
     }
   }
