@@ -38,16 +38,16 @@ async function inflateRaw(bytes: Uint8Array): Promise<Uint8Array> {
 
 function decodeXmlText(xml: string): string {
   return xml
-    .replace(/<w:tab\\b[^>]*\\/>/g, "\\t")
-    .replace(/<w:br\\b[^>]*\\/>/g, "\\n")
-    .replace(/<\\/w:p\\s*>/g, "\\n\\n")
+    .replace(/<w:tab\b[^>]*\/>/g, "\t")
+    .replace(/<w:br\b[^>]*\/>/g, "\n")
+    .replace(/<\/w:p\s*>/g, "\n\n")
     .replace(/<[^>]+>/g, "")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
     .replace(/&amp;/g, "&")
-    .replace(/&#(\\d+);/g, (_, value: string) => String.fromCodePoint(Number(value)))
+    .replace(/&#(\d+);/g, (_, value: string) => String.fromCodePoint(Number(value)))
     .replace(/&#x([0-9a-f]+);/gi, (_, value: string) => String.fromCodePoint(parseInt(value, 16)));
 }
 
