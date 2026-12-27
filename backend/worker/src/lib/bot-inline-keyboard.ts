@@ -30,9 +30,11 @@ export function normalizeInlineKeyboard(value: unknown): InlineKeyboardMarkup {
         throw new ApiError(422, "VALIDATION_FAILED", "Inline keyboard button contains unsupported fields.");
       }
       const text = typeof button.text === "string" ? button.text.trim() : "";
+      const hasCallbackData = Object.prototype.hasOwnProperty.call(button, "callback_data");
+      const hasUrl = Object.prototype.hasOwnProperty.call(button, "url");
       const callbackData = typeof button.callback_data === "string" ? button.callback_data : "";
       const rawUrl = typeof button.url === "string" ? button.url.trim() : "";
-      if (!text || text.length > 64 || Boolean(callbackData) === Boolean(rawUrl)) {
+      if (!text || text.length > 64 || hasCallbackData === hasUrl || (hasCallbackData && !callbackData) || (hasUrl && !rawUrl)) {
         throw new ApiError(422, "VALIDATION_FAILED", "Each button needs text and exactly one callback_data or HTTPS url.");
       }
       if (callbackData) {
