@@ -1,0 +1,93 @@
+# SALLAM — Continuation Handoff
+
+> Рабочий журнал для продолжения разработки в новом чате. Обновлять после каждого существенного шага: что проверено, что изменено, текущий статус, что осталось и точный следующий шаг. Не считать гипотезы подтверждёнными фактами.
+
+**Дата обновления:** 2026-12-27  
+**Основной репозиторий:** `masterklick1/sallam-welcome-hub`  
+**Основная ветка:** `main`  
+**Последний подтверждённый commit main:** `871251272f6412ad5fa9378d42d108023f11d58a`  
+**Cloudflare account:** SALLAM production account (ID хранится в рабочем контексте; секреты в документацию не записывать).
+
+## Правила работы — обязательно
+
+- Все изменения — небольшими изолированными PR; не коммитить напрямую в `main`.
+- Не сливать PR и не деплоить без разрешения пользователя.
+- Перед merge проверить актуальные head SHA, mergeability и все CI checks; не оставлять красные проверки.
+- После разрешённого merge проверить Cloudflare deployment workflows до заявления об успешном деплое.
+- DB migrations только additive/idempotent.
+- Сохранять существующие рабочие функции. Не трогать E2EE, привязку устройств, синхронизацию сообщений, Signal/crypto keys, кэш расшифрованных сообщений/медиа, WebRTC calls и media flow без отдельного запроса и подтверждённого дефекта.
+- Не просить пользователя запускать миграции или вручную деплоить Worker.
+- Никогда не просить прислать и не выводить `DATABASE_URL`, ключи, токены или другие секреты.
+- Lovable Publish клиентской части запускает пользователь; Cloudflare Worker деплоится GitHub Actions после merge.
+- После каждого существенного шага обновлять этот handoff через отдельный PR, не прямой записью в `main`.
+
+## Текущая задача: Control Center показывает API/БД как недоступные
+
+### Что уже внедрено и подтверждено
+
+Control Center: https://sallam-control-center.masterklick1.workers.dev
+
+- PR #259: исправлена авторизация через Cloudflare Access JWT; owner email настроен.
+- PR #260: readiness diagnostics.
+- PR #261: безопасная диагностика upstream 404.
+- PR #262: Service Binding `SALLAM_API` в `sallam-control-center` к `sallam-api`.
+- PR #263: live observability UI.
+- PR #264: отдельные проверки API `/health` и `/ready`.
+- PR #265: подписанные агрегированные метрики для Control Center. CI и оба Cloudflare deploy workflow были успешны. Секрет `CONTROL_CENTER_METRICS_SECRET` настроен в обоих Workers; его значение нигде не хранить и не раскрывать.
+- Пользователь подтвердил, что owner login работает, Control Center открывается и показывает статус платформы.
+
+### Текущие симптомы из production
+
+Последняя проверка Cloudflare Observability охватывала около 45 минут 2026-12-27:
+
+- `sallam-api` выдавал `Error: timeout exceeded when trying to connect` при запросах к PostgreSQL через Prisma adapter.
+- `sallam-control-center` получал HTTP 502 на `/api/metrics`; длительность около 10.9–11.3 секунд.
+- Ранее `/health` отвечал HTTP 200; это проверяет жизнь Worker, но не соединение с БД.
+- `/ready` выполнял DB check и отменялся примерно через 5 секунд.
+- Cron events Worker продолжали исполняться, что не доказывает постоянную доступность БД для HTTP-пути. Нужна дополнительная проверка; нельзя объявлять БД полностью недоступной или считать причину окончательно установленной.
+
+### Код, который уже осмотрен на main
+
+- `backend/worker/src/lib/database.ts`:
+  - `createDatabase()` создаёт новый `PrismaPg` adapter / `PrismaClient`.
+  - Pool: `max: 1`, `connectionTimeoutMillis: 10_000`, `idleTimeoutMillis: 60_000`.
+  - `createDatabaseCache()` и `createReusableDatabase()` существуют для повторного использования клиента, но обычные HTTP handlers продолжают вызывать `createDatabase()`.
+- `backend/worker/src/index.ts`:
+  - `/internal/control-center/metrics` создаёт отдельный Prisma client, вызывает `readControlCenterMetrics()`, затем disconnect.
+  - `/ready` также создаёт отдельный Prisma client, делает `SELECT 1`, затем disconnect.
+  - Cron-пути создают собственный client и disconnect в finally.
+- `backend/worker/src/lib/control-center-metrics.ts`:
+  - Выполняет 14 параллельных Prisma count-запросов (users/devices/conversations/messages/bots/calls).
+  - Возвращает только агрегированные числа; не читает текст сообщений, идентификаторы или E2EE данные.
+- `backend/worker/wrangler.jsonc`: Worker `sallam-api`, cron `* * * * *` и `*/15 * * * *`, DO binding `SALLAM_REALTIME`, R2 binding `SALLAM_MEDIA`.
+
+### Диагноз и гипотезы
+
+**Подтверждено:** запросы Control Center падают на этапе установления соединения PostgreSQL через Prisma adapter с сообщением `timeout exceeded when trying to connect`.
+
+**Не подтверждено:** что причина именно в создании нового пула на каждый запрос, параллельных count-запросах, connection limits Prisma Postgres или настройках сетевого доступа. Не менять код/секреты до проверки.
+
+### Следующие шаги
+
+1. Продолжить read-only диагностику: собрать свежие логи `sallam-api` и `sallam-control-center`, сопоставить request timestamps, path, wall time и ошибки.
+2. Изучить конфигурацию Prisma Postgres / datasource / connection string mode без вывода или копирования значения `DATABASE_URL`; определить, используется ли pooled endpoint или direct connection, если это возможно по безопасным метаданным.
+3. Сравнить HTTP DB lifecycle с cron и Durable Object lifecycle. Проверить, не закрывается ли/не создаётся ли слишком много пулов и нет ли concurrency/connection pressure.
+4. Не делать массовый рефакторинг database layer. Если причина подтверждена — предложить минимальный изолированный PR с тестами, сохранив прежний lifecycle всех критичных подсистем.
+5. После изменения проверить Worker CI и тесты. Не merge без явного разрешения пользователя; после разрешённого merge проверить Cloudflare deploy.
+6. Проверить Control Center после успешного deploy: `/health`, `/ready`, `/api/metrics` и реальные агрегированные значения.
+
+## Другие открытые задачи / PR
+
+- PR #255 — draft: аудит интерфейса управления ботами (`audit/bot-management-interface`). Это отдельная задача, не смешивать с DB connectivity.
+- Уточнять актуальный статус PR/CI через GitHub непосредственно перед действиями: этот файл не заменяет live-проверку.
+
+## Последний рабочий шаг (2026-12-27)
+
+- Повторно исследованы production telemetry и исходники Prisma/Worker.
+- Подтверждён PostgreSQL connection timeout; найдены новые Prisma clients на readiness и metrics paths и 14 параллельных count-запросов в метриках.
+- Никаких runtime изменений, миграций, секретов или production настроек на этом шаге не меняли.
+- Следующий шаг: безопасно выяснить фактический тип/режим PostgreSQL endpoint и сравнить connection lifecycle; затем выбрать минимальный фикс на основании доказательств.
+
+## Как продолжать в новом чате
+
+Сначала прочитать этот файл целиком и проверить текущий `main`, открытые PR и CI в GitHub. Продолжить с раздела «Следующие шаги» текущей задачи. Не просить пользователя повторять уже зафиксированный контекст. После каждого существенного действия обновить этот файл в отдельном PR.
