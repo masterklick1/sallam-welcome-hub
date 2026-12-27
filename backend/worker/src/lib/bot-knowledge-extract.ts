@@ -1,3 +1,5 @@
+import { extractText, getDocumentProxy } from "unpdf";
+
 const MAX_DOCX_UNCOMPRESSED_BYTES = 5 * 1024 * 1024;
 const MAX_DOCX_ENTRIES = 2048;
 const DOCX_DOCUMENT_PATH = "word/document.xml";
@@ -107,4 +109,47 @@ export async function extractDocxText(bytes: Uint8Array): Promise<string> {
   if (!documentBytes) throw new Error("DOCX document.xml was not found.");
   const xml = new TextDecoder("utf-8", { fatal: true }).decode(documentBytes);
   return decodeXmlText(xml).replace(/[\\t ]+\\n/g, "\\n").replace(/\\n{3,}/g, "\\n\\n").trim();
+}
+
+
+const MAX_PDF_PAGES = 100;
+const MAX_PDF_TEXT_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Extracts the Unicode text layer from a PDF in Cloudflare Workers.
+ * CMaps are fetched only when a PDF needs external character maps (commonly CJK PDFs).
+ * Scanned/image-only PDFs intentionally return no text and require a separate OCR stage.
+ */
+export async function extractPdfText(bytes: Uint8Array): Promise<string> {
+  if (bytes.byteLength < 8 || bytes.byteLength > 1024 * 1024) {
+    throw new Error("PDF file size is outside the supported range.");
+  }
+  if (new TextDecoder("ascii").decode(bytes.subarray(0, 5)) !== "%PDF-") {
+    throw new Error("The uploaded file is not a valid PDF.");
+  }
+
+  const input = new Uint8Array(bytes.byteLength);
+  input.set(bytes);
+  const pdf = await getDocumentProxy(input, {
+    useWorkerFetch: true,
+    cMapUrl: "https://unpkg.com/pdfjs-dist@6.5.438/cmaps/",
+    cMapPacked: true,
+  });
+
+  try {
+    if (pdf.numPages < 1 || pdf.numPages > MAX_PDF_PAGES) {
+      throw new Error("PDF documents are limited to 100 pages.");
+    }
+    const result = await extractText(pdf, { mergePages: true });
+    const text = result.text;
+    if (new TextEncoder().encode(text).byteLength > MAX_PDF_TEXT_BYTES) {
+      throw new Error("Extracted PDF text exceeds the 5 MB limit.");
+    }
+    if (!text.trim()) {
+      throw new Error("This PDF has no selectable text. Scanned PDFs require OCR and are not supported yet.");
+    }
+    return text.normalize("NFC");
+  } finally {
+    await pdf.loadingTask.destroy();
+  }
 }

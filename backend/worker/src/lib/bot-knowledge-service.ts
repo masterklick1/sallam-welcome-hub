@@ -1,12 +1,13 @@
 import type { PrismaClient } from "../generated/prisma/client";
 import { ApiError } from "./api-error";
 import { chunkBotKnowledgeText } from "./bot-knowledge-chunking";
-import { extractDocxText } from "./bot-knowledge-extract";
+import { extractDocxText, extractPdfText } from "./bot-knowledge-extract";
 
 const MAX_DOCUMENT_BYTES = 1024 * 1024;
 const MAX_DOCUMENTS_PER_BOT = 50;
 const TXT_MIME = "text/plain";
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const PDF_MIME = "application/pdf";
 type Db = PrismaClient;
 
 function safeFileName(value: string): string {
@@ -16,6 +17,26 @@ function safeFileName(value: string): string {
 
 const STOP_WORDS = new Set(["это", "как", "что", "для", "или", "при", "про", "the", "and", "for", "with", "that", "this", "from", "are", "was"]);
 
+const CJK_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/gu;
+
+/** Unicode-aware query terms; CJK text is split into overlapping bigrams. */
+export function tokenizeBotKnowledgeQuery(query: string): string[] {
+  const normalized = query.normalize("NFKC").toLocaleLowerCase();
+  const terms = new Set<string>();
+  for (const match of normalized.matchAll(CJK_RUN)) {
+    const chars = Array.from(match[0]);
+    if (chars.length === 1) terms.add(chars[0]!);
+    for (let index = 0; index < chars.length - 1; index++) {
+      terms.add(chars.slice(index, index + 2).join(""));
+    }
+  }
+  const withoutCjk = normalized.replace(CJK_RUN, " ");
+  for (const term of withoutCjk.match(/[\p{L}\p{N}]{2,}/gu) ?? []) {
+    if (!STOP_WORDS.has(term)) terms.add(term);
+  }
+  return [...terms].slice(0, 8);
+}
+
 export type BotKnowledgeSearchRow = { content: string; document: { fileName: string } };
 
 /** Selects a small set of relevant, ready chunks without ever crossing bot boundaries. */
@@ -24,12 +45,10 @@ export function rankBotKnowledgeChunks<T extends BotKnowledgeSearchRow>(
   query: string,
   limit = 4,
 ): T[] {
-  const terms = [...new Set(query.toLocaleLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])]
-    .filter((term) => !STOP_WORDS.has(term))
-    .slice(0, 8);
+  const terms = tokenizeBotKnowledgeQuery(query);
   if (!terms.length || !Number.isInteger(limit) || limit < 1) return [];
   return rows.map((row, index) => {
-    const haystack = row.content.toLocaleLowerCase();
+    const haystack = row.content.normalize("NFKC").toLocaleLowerCase();
     const score = terms.reduce((total, term) => total + (haystack.includes(term) ? 1 : 0), 0);
     return { row, index, score };
   }).filter((item) => item.score > 0)
@@ -43,9 +62,7 @@ export async function searchBotKnowledge(
   botId: string,
   query: string,
 ): Promise<string> {
-  const terms = [...new Set(query.toLocaleLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])]
-    .filter((term) => !STOP_WORDS.has(term))
-    .slice(0, 8);
+  const terms = tokenizeBotKnowledgeQuery(query);
   if (!terms.length) return "";
   const rows = await db.botKnowledgeChunk.findMany({
     where: {
@@ -102,7 +119,7 @@ export class BotKnowledgeService {
   async upload(botId: string, file: File) {
     const bot = await this.ownedBot(botId);
     if (!(file instanceof File) || file.size <= 0) {
-      throw new ApiError(422, "VALIDATION_FAILED", "A non-empty TXT or DOCX file is required.");
+      throw new ApiError(422, "VALIDATION_FAILED", "A non-empty TXT, DOCX, or PDF file is required.");
     }
     if (file.size > MAX_DOCUMENT_BYTES) {
       throw new ApiError(413, "PAYLOAD_TOO_LARGE", "Knowledge text files are limited to 1 MB.");
@@ -111,8 +128,9 @@ export class BotKnowledgeService {
     const extension = file.name.toLowerCase().split(".").pop();
     const isTxt = extension === "txt" && (!mimeType || mimeType === TXT_MIME);
     const isDocx = extension === "docx" && (!mimeType || mimeType === DOCX_MIME);
-    if (!isTxt && !isDocx) {
-      throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Only UTF-8 .txt and .docx knowledge files are supported.");
+    const isPdf = extension === "pdf" && (!mimeType || mimeType === PDF_MIME);
+    if (!isTxt && !isDocx && !isPdf) {
+      throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Only UTF-8 .txt, .docx, and text-based .pdf knowledge files are supported.");
     }
     const count = await this.db.botKnowledgeDocument.count({ where: { botId: bot.id } });
     if (count >= MAX_DOCUMENTS_PER_BOT) {
@@ -122,9 +140,11 @@ export class BotKnowledgeService {
     const bytes = new Uint8Array(await file.arrayBuffer());
     let extractedText: string;
     try {
-      extractedText = isDocx
-        ? await extractDocxText(bytes)
-        : new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      extractedText = isPdf
+        ? await extractPdfText(bytes)
+        : isDocx
+          ? await extractDocxText(bytes)
+          : new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     } catch (error) {
       throw new ApiError(422, "VALIDATION_FAILED", error instanceof Error ? error.message : "The document could not be read.");
     }
@@ -135,7 +155,7 @@ export class BotKnowledgeService {
     const fileName = safeFileName(file.name);
     const storageKey = `bot-knowledge/${bot.id}/${id}`;
     await this.bucket.put(storageKey, bytes, {
-      httpMetadata: { contentType: isDocx ? DOCX_MIME : "text/plain; charset=utf-8", cacheControl: "private, no-store" },
+      httpMetadata: { contentType: isPdf ? PDF_MIME : isDocx ? DOCX_MIME : "text/plain; charset=utf-8", cacheControl: "private, no-store" },
       customMetadata: { botId: bot.id, ownerUserId: this.ownerUserId, documentId: id, fileName },
     });
 
@@ -146,7 +166,7 @@ export class BotKnowledgeService {
           botId: bot.id,
           storageKey,
           fileName,
-          mimeType: isDocx ? DOCX_MIME : TXT_MIME,
+          mimeType: isPdf ? PDF_MIME : isDocx ? DOCX_MIME : TXT_MIME,
           sizeBytes: bytes.byteLength,
           status: "READY",
           chunks: { create: chunks.map((content, chunkIndex) => ({ botId: bot.id, chunkIndex, content })) },
