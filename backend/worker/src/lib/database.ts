@@ -5,6 +5,22 @@ export interface DatabaseEnv {
   DATABASE_URL?: string;
 }
 
+/**
+ * Exposes only the Prisma Postgres endpoint class for safe readiness diagnostics.
+ * Never return or log the connection URL, credentials, or query parameters.
+ */
+export function classifyDatabaseEndpoint(connectionString: string | undefined): "missing" | "invalid" | "prisma-pooled" | "prisma-direct" | "other" {
+  if (!connectionString) return "missing";
+  try {
+    const hostname = new URL(connectionString).hostname.toLowerCase();
+    if (hostname === "pooled.db.prisma.io") return "prisma-pooled";
+    if (hostname === "db.prisma.io") return "prisma-direct";
+    return "other";
+  } catch {
+    return "invalid";
+  }
+}
+
 export function createDatabase(env: DatabaseEnv): PrismaClient {
   if (!env.DATABASE_URL) {
     throw new Error("DATABASE_URL is not configured.");
