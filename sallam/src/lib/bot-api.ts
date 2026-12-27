@@ -1,5 +1,21 @@
 import { API_BASE, readSallamSession, refreshSallamSession } from '@/lib/sallam-api'
 
+export interface BotInlineArticle {
+  type: 'article'
+  id: string
+  title: string
+  description?: string
+  url?: string
+  input_message_content: { message_text: string }
+}
+
+export interface BotInlineQueryReceipt {
+  inline_query_id: string
+  update_id: number
+  expires_at: string
+  delivery: 'webhook' | 'polling'
+}
+
 export interface BotRecord {
   id: string
   owner_user_id: string
@@ -72,6 +88,10 @@ export function createTestUpdate(_ownerUserId: string, botId: string, input: { c
 }
 export function createIncomingUpdate(_ownerUserId: string, botId: string, input: { chat_id: string; text: string }): Promise<BotUpdate> {
   return call(`/api/v1/bots/${encodeURIComponent(botId)}/updates/incoming`, 'POST', input)
+}
+
+export function createBotInlineQuery(botId: string, query: string, offset = ''): Promise<BotInlineQueryReceipt> {
+  return call(`/api/v1/bots/${encodeURIComponent(botId)}/inline-query`, 'POST', { query, offset })
 }
 
 export function openBotChat(_ownerUserId: string, botId: string): Promise<{ conversationId: string; created: boolean }> {
