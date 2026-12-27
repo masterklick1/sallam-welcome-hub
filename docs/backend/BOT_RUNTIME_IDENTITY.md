@@ -127,3 +127,7 @@ The Bot API now supports:
 - `POST /api/v1/bot-api/editMessageReplyMarkup` with `message_id` and `reply_markup`. It can replace the inline keyboard or remove it by passing `null` (or an empty `inline_keyboard`). Only the authenticated bot's own, active, plaintext text messages can be changed. The existing keyboard validation rules still apply.
 
 Callback query receipts are stored separately from the delivery queue so answering still works after webhook acknowledgement or polling offset cleanup. Repeated answers are idempotent and do not send duplicate realtime notices. Expired receipts are pruned opportunistically when a new callback query is created. These additions do not alter ordinary human message writes or E2EE behavior.
+
+## Editing media captions
+
+The Bot API also supports `POST /api/v1/bot-api/editMessageCaption` with `message_id` and `caption` (a string up to 4000 characters). An empty string clears the caption. It only edits an active media message (photo, video, audio, voice, or document) authored by the authenticated bot, with an attachment in a plaintext conversation where the bot is still an active member. The attachment itself is not replaced or re-uploaded. E2EE messages and text-only messages cannot be edited through this method. Successful edits are relayed to active conversation members through the existing `message_updated` event.

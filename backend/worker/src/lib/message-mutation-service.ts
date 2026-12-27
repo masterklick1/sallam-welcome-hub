@@ -57,6 +57,57 @@ export class MessageMutationService {
     });
   }
 
+  /** Edits the caption of a bot-authored media message without changing its attachment. */
+  async editMessageCaption(messageIdValue: unknown, value: unknown) {
+    if (!isRecord(value) || Object.keys(value).some((key) => key !== "caption") ||
+        typeof value.caption !== "string" || value.caption.length > 4000) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Caption must be a string containing at most 4000 characters.");
+    }
+    const messageId = cleanString(messageIdValue, 64);
+    if (!/^[0-9a-f-]{36}$/i.test(messageId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Message ID is invalid.");
+    }
+    const message = await this.db.message.findFirst({
+      where: {
+        id: messageId,
+        senderId: this.userId,
+        deletedAt: null,
+        encryptionVersion: null,
+        kind: { in: ["IMAGE", "VIDEO", "AUDIO", "VOICE", "FILE"] },
+        attachments: { some: {} },
+        conversation: {
+          encryptionMode: "PLAINTEXT",
+          members: { some: { userId: this.userId, leftAt: null } },
+        },
+      },
+      select: { id: true, conversationId: true },
+    });
+    if (!message) throw new ApiError(404, "NOT_FOUND", "Message not found.");
+
+    const caption = value.caption.trim();
+    const editedAt = new Date();
+    const updated = await this.db.message.updateMany({
+      where: {
+        id: message.id,
+        senderId: this.userId,
+        deletedAt: null,
+        encryptionVersion: null,
+        kind: { in: ["IMAGE", "VIDEO", "AUDIO", "VOICE", "FILE"] },
+        attachments: { some: {} },
+        conversation: {
+          encryptionMode: "PLAINTEXT",
+          members: { some: { userId: this.userId, leftAt: null } },
+        },
+      },
+      data: { text: caption || null, editedAt },
+    });
+    if (updated.count !== 1) throw new ApiError(409, "CONFLICT", "Message changed. Refresh and try again.");
+    return this.db.message.findUnique({
+      where: { id: message.id },
+      select: { id: true, conversationId: true, senderId: true, kind: true, text: true, editedAt: true, deletedAt: true, createdAt: true, updatedAt: true },
+    });
+  }
+
   async deleteMessage(messageIdValue: unknown) {
     const message = await this.requireOwnedMessage(messageIdValue);
     const deletedAt = new Date();

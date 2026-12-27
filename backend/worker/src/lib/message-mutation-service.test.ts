@@ -30,6 +30,81 @@ describe("MessageMutationService", () => {
     });
   });
 
+  it("edits the caption of the sender's active plaintext media message", async () => {
+    const mediaMessage = { ...ownedMessage, kind: "IMAGE" };
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const updated = { ...mediaMessage, text: "Updated caption", editedAt: new Date() };
+    const db = {
+      message: {
+        findFirst: vi.fn().mockResolvedValue({ id: mediaMessage.id, conversationId: mediaMessage.conversationId }),
+        updateMany,
+        findUnique: vi.fn().mockResolvedValue(updated),
+      },
+    };
+    const service = new MessageMutationService(db as never, "sender-id");
+
+    await expect(service.editMessageCaption(mediaMessage.id, { caption: " Updated caption " })).resolves.toEqual(updated);
+    expect(db.message.findFirst).toHaveBeenCalledWith({
+      where: {
+        id: mediaMessage.id,
+        senderId: "sender-id",
+        deletedAt: null,
+        encryptionVersion: null,
+        kind: { in: ["IMAGE", "VIDEO", "AUDIO", "VOICE", "FILE"] },
+        attachments: { some: {} },
+        conversation: {
+          encryptionMode: "PLAINTEXT",
+          members: { some: { userId: "sender-id", leftAt: null } },
+        },
+      },
+      select: { id: true, conversationId: true },
+    });
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        id: mediaMessage.id,
+        senderId: "sender-id",
+        deletedAt: null,
+        encryptionVersion: null,
+        kind: { in: ["IMAGE", "VIDEO", "AUDIO", "VOICE", "FILE"] },
+        attachments: { some: {} },
+        conversation: {
+          encryptionMode: "PLAINTEXT",
+          members: { some: { userId: "sender-id", leftAt: null } },
+        },
+      },
+      data: { text: "Updated caption", editedAt: expect.any(Date) },
+    });
+  });
+
+  it("allows clearing a media caption and rejects invalid edits", async () => {
+    const mediaMessage = { ...ownedMessage, kind: "VIDEO" };
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const db = {
+      message: {
+        findFirst: vi.fn().mockResolvedValue({ id: mediaMessage.id, conversationId: mediaMessage.conversationId }),
+        updateMany,
+        findUnique: vi.fn().mockResolvedValue({ ...mediaMessage, text: null }),
+      },
+    };
+    const service = new MessageMutationService(db as never, "sender-id");
+
+    await expect(service.editMessageCaption(mediaMessage.id, { caption: "" })).resolves.toMatchObject({ text: null });
+    await expect(service.editMessageCaption(mediaMessage.id, { caption: "x".repeat(4001) }))
+      .rejects.toMatchObject({ status: 422, code: "VALIDATION_FAILED" });
+    await expect(service.editMessageCaption(mediaMessage.id, { caption: "ok", reply_markup: {} }))
+      .rejects.toMatchObject({ status: 422, code: "VALIDATION_FAILED" });
+    expect(updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not edit captions when the message is not an owned plaintext media message with an attachment", async () => {
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const updateMany = vi.fn();
+    const service = new MessageMutationService({ message: { findFirst, updateMany } } as never, "sender-id");
+
+    await expect(service.editMessageCaption(ownedMessage.id, { caption: "Nope" }))
+      .rejects.toMatchObject({ status: 404, code: "NOT_FOUND" });
+    expect(updateMany).not.toHaveBeenCalled();
+  });
   it("does not allow editing another user's message", async () => {
     const db = { message: { findFirst: vi.fn().mockResolvedValue(null) } };
     const service = new MessageMutationService(db as never, "not-the-sender");
