@@ -64,6 +64,16 @@ export function listBots(_ownerUserId?: string): Promise<BotRecord[]> {
 export function createBot(_ownerUserId: string, input: { display_name: string; username: string; about?: string }): Promise<{ bot: BotRecord; api_token: string }> {
   return call('/api/v1/bots', 'POST', input)
 }
+export interface BotCommand {
+  command: string
+  description: string
+}
+export function listBotCommands(botId: string): Promise<BotCommand[]> {
+  return call(`/api/v1/bots/${encodeURIComponent(botId)}/commands`, 'GET')
+}
+export function saveBotCommands(botId: string, commands: BotCommand[]): Promise<BotCommand[]> {
+  return call(`/api/v1/bots/${encodeURIComponent(botId)}/commands`, 'PUT', { commands })
+}
 export function updateBot(_ownerUserId: string, botId: string, input: { display_name?: string; username?: string; about?: string; welcome_message?: string; instructions?: string; auto_reply_enabled?: boolean }): Promise<BotRecord> {
   return call(`/api/v1/bots/${encodeURIComponent(botId)}`, 'PATCH', input)
 }
