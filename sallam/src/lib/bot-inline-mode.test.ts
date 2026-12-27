@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseBotInlineQueryDraft } from './bot-inline-mode'
+import { createBotInlineQueryThrottle, parseBotInlineQueryDraft } from './bot-inline-mode'
 
 describe('parseBotInlineQueryDraft', () => {
   it('parses a bot username and a multi-word query', () => {
@@ -32,8 +32,7 @@ describe('parseBotInlineQueryDraft', () => {
 
 
 describe('createBotInlineQueryThrottle', () => {
-  it('spaces sent requests beyond the server rolling-minute limit', async () => {
-    const { createBotInlineQueryThrottle } = await import('./bot-inline-mode')
+  it('spaces sent requests beyond the server rolling-minute limit', () => {
     const throttle = createBotInlineQueryThrottle(3100)
     expect(throttle.waitMs(10000)).toBe(0)
     throttle.markSent(10000)
@@ -41,8 +40,7 @@ describe('createBotInlineQueryThrottle', () => {
     expect(throttle.waitMs(13100)).toBe(0)
   })
 
-  it('does not reserve a slot when a pending query is cancelled', async () => {
-    const { createBotInlineQueryThrottle } = await import('./bot-inline-mode')
+  it('does not reserve a slot when a pending query is cancelled', () => {
     const throttle = createBotInlineQueryThrottle(3100)
     expect(throttle.waitMs(10000)).toBe(0)
     expect(throttle.waitMs(10001)).toBe(0)
