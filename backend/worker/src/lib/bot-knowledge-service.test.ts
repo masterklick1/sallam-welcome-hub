@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rankBotKnowledgeChunks } from "./bot-knowledge-service";
+import { rankBotKnowledgeChunks, tokenizeBotKnowledgeQuery } from "./bot-knowledge-service";
 
 describe("rankBotKnowledgeChunks", () => {
   const rows = [
@@ -16,6 +16,14 @@ describe("rankBotKnowledgeChunks", () => {
   it("returns no chunks for stopword-only or empty queries", () => {
     expect(rankBotKnowledgeChunks(rows, "что это для")).toEqual([]);
     expect(rankBotKnowledgeChunks(rows, "")).toEqual([]);
+  });
+
+  it("tokenizes Cyrillic, Arabic, Persian, and CJK queries without ASCII assumptions", () => {
+    expect(tokenizeBotKnowledgeQuery("Маълумоти Тоҷикистон")).toContain("тоҷикистон");
+    expect(tokenizeBotKnowledgeQuery("معلومات تاجیکستان").some((term) => term.includes("تاجیکستان"))).toBe(true);
+    expect(tokenizeBotKnowledgeQuery("你好世界")).toEqual(["你好", "好世", "世界"]);
+    expect(tokenizeBotKnowledgeQuery("こんにちは")).toContain("こん");
+    expect(tokenizeBotKnowledgeQuery("안녕하세요")).toContain("안녕");
   });
 
   it("does not return unrelated chunks", () => {
