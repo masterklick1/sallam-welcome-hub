@@ -117,3 +117,13 @@ Bot-authored text messages may include an optional `reply_markup` object:
 The first implementation supports callback-data and HTTPS URL buttons only. It accepts 1–8 rows, 1–8 buttons per row, at most 64 buttons total, button labels up to 64 characters, and callback data up to 64 UTF-8 bytes. Unsupported fields, ambiguous actions, non-HTTPS links and oversized layouts are rejected. Keyboard markup is stored in a dedicated additive `BotMessageMarkup` row and returned as `reply_markup` in message sync and realtime payloads; it is not added to the human message write schema or E2EE transport.
 
 When a human taps a callback-data button, the authenticated client posts `{ "message_id": "...", "data": "..." }` to `POST /api/v1/bot-callbacks/answer`. The Worker verifies active conversation membership, plaintext mode, active bot ownership and that the exact callback data exists on that message's stored keyboard. It then queues a durable `callback_query` update for that bot; webhook delivery uses the existing leased retry pipeline, while polling clients receive it through `getUpdates`. URL buttons open directly and do not generate callback updates.
+
+
+## Callback query answers and keyboard editing
+
+The Bot API now supports:
+
+- `POST /api/v1/bot-api/answerCallbackQuery` with `callback_query_id`, optional `text` (up to 200 characters), and optional `show_alert` boolean. Callback query IDs are scoped to the authenticated bot, expire after 15 minutes, and may be answered repeatedly without changing the original answer. The first answer is relayed in realtime to the person who tapped the button; `show_alert` opens an alert and `text` is shown in the chat. Unknown or expired IDs return 404.
+- `POST /api/v1/bot-api/editMessageReplyMarkup` with `message_id` and `reply_markup`. It can replace the inline keyboard or remove it by passing `null` (or an empty `inline_keyboard`). Only the authenticated bot's own, active, plaintext text messages can be changed. The existing keyboard validation rules still apply.
+
+Callback query receipts are stored separately from the delivery queue so answering still works after webhook acknowledgement or polling offset cleanup. Repeated answers are idempotent and do not send duplicate realtime notices. Expired receipts are pruned opportunistically when a new callback query is created. These additions do not alter ordinary human message writes or E2EE behavior.

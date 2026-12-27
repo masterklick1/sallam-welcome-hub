@@ -189,6 +189,7 @@ async function handleAuth(request: Request, env: Env, ctx?: ExecutionContext): P
 type RealtimePayload =
   | { event: "message_created" | "message_updated"; conversationId: string; message: unknown }
   | { event: "conversation_created"; conversationId: string }
+  | { event: "bot_callback_answered"; messageId: string; text: string | null; showAlert: boolean }
   | { event: "conversation_updated"; conversationId: string; disappearAfterSeconds?: number | null; encryptionMode?: "PLAINTEXT" | "E2EE"; pinnedMessageId?: string | null; title?: string | null; description?: string | null; avatarKey?: string | null; removedUserId?: string; deleted?: boolean }
   | { event: "receipts_updated"; conversationId: string; userId: string; readAt: string; receiptUpdates: Array<{ messageId: string; senderId: string; receipts: Array<{ userId: string; status: string; deliveredAt: Date | string | null; readAt: Date | string | null }> }> };
 type MessageReceiptView = { userId: string; status: string; deliveredAt: Date | string | null; readAt: Date | string | null };
@@ -887,7 +888,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
   if (!env.DATABASE_URL) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Bot runtime is not configured.");
   const url = new URL(request.url);
   const getMethods = ["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo", "/api/v1/bot-api/getChat", "/api/v1/bot-api/getChatMember", "/api/v1/bot-api/getChatAdministrators", "/api/v1/bot-api/getChatMemberCount", "/api/v1/bot-api/getChatHistory", "/api/v1/bot-api/getMyCommands"];
-  const postMethods = ["/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/sendPhoto", "/api/v1/bot-api/sendVideo", "/api/v1/bot-api/sendDocument", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage", "/api/v1/bot-api/addChatMember", "/api/v1/bot-api/kickChatMember", "/api/v1/bot-api/promoteChatMember", "/api/v1/bot-api/demoteChatMember", "/api/v1/bot-api/setChatTitle", "/api/v1/bot-api/setChatDescription", "/api/v1/bot-api/editMessageText", "/api/v1/bot-api/deleteMessage", "/api/v1/bot-api/setMyCommands", "/api/v1/bot-api/deleteMyCommands"];
+  const postMethods = ["/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/sendPhoto", "/api/v1/bot-api/sendVideo", "/api/v1/bot-api/sendDocument", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage", "/api/v1/bot-api/addChatMember", "/api/v1/bot-api/kickChatMember", "/api/v1/bot-api/promoteChatMember", "/api/v1/bot-api/demoteChatMember", "/api/v1/bot-api/setChatTitle", "/api/v1/bot-api/setChatDescription", "/api/v1/bot-api/editMessageText", "/api/v1/bot-api/editMessageReplyMarkup", "/api/v1/bot-api/deleteMessage", "/api/v1/bot-api/answerCallbackQuery", "/api/v1/bot-api/setMyCommands", "/api/v1/bot-api/deleteMyCommands"];
   if ((getMethods.includes(url.pathname) && request.method !== "GET") ||
       (postMethods.includes(url.pathname) && request.method !== "POST")) {
     throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
@@ -895,6 +896,23 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
   const prisma = createDatabase(env);
   try {
     const runtime = await BotRuntimeService.authenticate(prisma, request.headers.get("authorization"));
+    if (url.pathname === "/api/v1/bot-api/answerCallbackQuery") {
+      const input = await readJsonBody(request);
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Callback answer details are invalid.");
+      }
+      const callbackInput = input as Record<string, unknown>;
+      const result = await runtime.answerCallbackQuery(callbackInput.callback_query_id, callbackInput);
+      if (ctx && result.notify && result.requesterUserId) {
+        ctx.waitUntil(publishRealtime(env, [result.requesterUserId], {
+          event: "bot_callback_answered",
+          messageId: result.messageId,
+          text: result.text,
+          showAlert: result.showAlert,
+        }));
+      }
+      return json({ success: true, data: { ok: result.ok }, error: null });
+    }
     if (url.pathname === "/api/v1/bot-api/setChatTitle" || url.pathname === "/api/v1/bot-api/setChatDescription") {
       const input = await readJsonBody(request);
       if (typeof input !== "object" || input === null || Array.isArray(input)) {
@@ -996,7 +1014,9 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       }));
       return json({ success: true, data: pinData, error: null });
     }
-    if (url.pathname === "/api/v1/bot-api/editMessageText" || url.pathname === "/api/v1/bot-api/deleteMessage") {
+    if (url.pathname === "/api/v1/bot-api/editMessageText" ||
+        url.pathname === "/api/v1/bot-api/editMessageReplyMarkup" ||
+        url.pathname === "/api/v1/bot-api/deleteMessage") {
       const input = await readJsonBody(request);
       if (typeof input !== "object" || input === null || Array.isArray(input)) {
         throw new ApiError(422, "VALIDATION_FAILED", "Message details are invalid.");
@@ -1005,10 +1025,13 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       const botInput = input as Record<string, unknown>;
       const messageId = typeof botInput.message_id === "string" ? botInput.message_id : "";
       const service = new MessageMutationService(prisma, runtime.botRuntimeUserId);
-      const isEdit = url.pathname.endsWith("/editMessageText");
-      const message = isEdit
-        ? await service.editMessage(messageId, { text: botInput.text })
-        : await service.deleteMessage(messageId);
+      const isTextEdit = url.pathname.endsWith("/editMessageText");
+      const isMarkupEdit = url.pathname.endsWith("/editMessageReplyMarkup");
+      const message = isMarkupEdit
+        ? await runtime.editMessageReplyMarkup(messageId, botInput.reply_markup)
+        : isTextEdit
+          ? await service.editMessage(messageId, { text: botInput.text })
+          : await service.deleteMessage(messageId);
       if (!message) throw new ApiError(404, "NOT_FOUND", "Message not found.");
       const memberIds = (await prisma.conversationMember.findMany({
         where: { conversationId: message.conversationId, leftAt: null },

@@ -284,6 +284,15 @@ export class BotService {
           created_at: createdAt,
         },
       };
+      await tx.botCallbackQuery.deleteMany({ where: { expiresAt: { lt: new Date() } } });
+      await tx.botCallbackQuery.create({ data: {
+        botId: bot.id,
+        callbackQueryId,
+        messageId: input.messageId,
+        conversationId: input.chatId,
+        requesterUserId: input.fromUserId,
+        expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+      } });
       return tx.botUpdate.create({ data: { botId: bot.id, updateId, type: "callback_query", payload } });
     });
     return {

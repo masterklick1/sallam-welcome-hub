@@ -584,3 +584,128 @@ describe("bot update failure isolation", () => {
     log.mockRestore();
   });
 });
+
+
+describe("SALLAM Bot API callback query answers", () => {
+  const callbackQueryId = "8e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f4";
+
+  it("answers only a live callback query owned by the authenticated bot", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const findFirst = vi.fn().mockResolvedValue({
+      requesterUserId: "requester-user-id", messageId: "message-id", answerText: "Saved", showAlert: true,
+    });
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      botCallbackQuery: { updateMany, findFirst },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+
+    await expect(runtime.answerCallbackQuery(callbackQueryId, {
+      callback_query_id: callbackQueryId, text: "Saved", show_alert: true,
+    })).resolves.toEqual({
+      ok: true, notify: true, requesterUserId: "requester-user-id",
+      messageId: "message-id", text: "Saved", showAlert: true,
+    });
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { botId: bot.id, callbackQueryId },
+      select: { requesterUserId: true, messageId: true, answerText: true, showAlert: true },
+    });
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { botId: bot.id, callbackQueryId, expiresAt: { gt: expect.any(Date) }, answeredAt: null },
+      data: { answeredAt: expect.any(Date), answerText: "Saved", showAlert: true },
+    });
+  });
+
+  it("rejects unknown or expired callback query IDs", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const updateMany = vi.fn().mockResolvedValue({ count: 0 });
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      botCallbackQuery: { updateMany, findFirst },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.answerCallbackQuery(callbackQueryId, { callback_query_id: callbackQueryId }))
+      .rejects.toMatchObject({ status: 404 });
+  });
+
+  it("rejects oversized callback answer text and invalid alert flags", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      botCallbackQuery: { updateMany: vi.fn() },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.answerCallbackQuery(callbackQueryId, {
+      callback_query_id: callbackQueryId, text: "x".repeat(201),
+    })).rejects.toMatchObject({ status: 422 });
+    await expect(runtime.answerCallbackQuery(callbackQueryId, {
+      callback_query_id: callbackQueryId, show_alert: "yes",
+    })).rejects.toMatchObject({ status: 422 });
+  });
+});
+
+describe("SALLAM Bot API inline keyboard editing", () => {
+  const messageId = "123e4567-e89b-12d3-a456-426614174000";
+  const conversationId = "223e4567-e89b-12d3-a456-426614174000";
+
+  it("updates the keyboard only on a plaintext message authored by this bot", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const message = {
+      id: messageId, conversationId, senderId: bot.runtimeUserId, kind: "TEXT", text: "Choose",
+      editedAt: null, deletedAt: null, createdAt: new Date(), updatedAt: new Date(),
+    };
+    const findFirst = vi.fn().mockResolvedValue(message);
+    const upsert = vi.fn().mockResolvedValue({});
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      message: { findFirst },
+      botMessageMarkup: { upsert, deleteMany: vi.fn() },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    const markup = { inline_keyboard: [[{ text: "Continue", callback_data: "continue" }]] };
+
+    await expect(runtime.editMessageReplyMarkup(messageId, markup)).resolves.toMatchObject({
+      id: messageId, conversationId, reply_markup: markup,
+    });
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        id: messageId, senderId: bot.runtimeUserId, encryptionVersion: null, kind: "TEXT",
+        conversation: { encryptionMode: "PLAINTEXT", members: { some: { userId: bot.runtimeUserId, leftAt: null } } },
+      }),
+    }));
+    expect(upsert).toHaveBeenCalledWith({
+      where: { messageId },
+      create: { messageId, conversationId, botId: bot.id, replyMarkup: markup },
+      update: { replyMarkup: markup },
+    });
+  });
+
+  it("removes a keyboard when reply_markup is null", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const deleteMany = vi.fn().mockResolvedValue({ count: 1 });
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      message: { findFirst: vi.fn().mockResolvedValue({
+        id: messageId, conversationId, senderId: bot.runtimeUserId, kind: "TEXT", text: "Choose",
+        editedAt: null, deletedAt: null, createdAt: new Date(), updatedAt: new Date(),
+      }) },
+      botMessageMarkup: { upsert: vi.fn(), deleteMany },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.editMessageReplyMarkup(messageId, null)).resolves.toMatchObject({ reply_markup: null });
+    expect(deleteMany).toHaveBeenCalledWith({ where: { messageId, botId: bot.id } });
+  });
+
+  it("does not edit another sender's message", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      message: { findFirst: vi.fn().mockResolvedValue(null) },
+      botMessageMarkup: { upsert: vi.fn(), deleteMany: vi.fn() },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.editMessageReplyMarkup(messageId, null)).rejects.toMatchObject({ status: 404 });
+  });
+});

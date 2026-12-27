@@ -21,6 +21,7 @@ type RealtimeFrame =
   | { event: 'conversation_updated'; conversationId: string; encryptionMode?: 'PLAINTEXT' | 'E2EE'; disappearAfterSeconds?: number | null; pinnedMessageId?: string | null; title?: string | null; description?: string | null; avatarKey?: string | null; removedUserId?: string; deleted?: boolean }
   | { event: 'e2ee_consent_requested'; conversationId: string; requesterUserId: string }
   | { event: 'e2ee_consent_declined'; conversationId: string; userId: string }
+  | { event: 'bot_callback_answered'; messageId: string; text: string | null; showAlert: boolean }
   | { event: 'e2ee_envelope'; id: string; messageId: string; conversationId: string; senderUserId: string; senderDeviceId: string; senderProtocolDeviceId: number; protocolVersion: 1; ciphertext: string; createdAt: string; targetDeviceId?: string }
   | { event: 'call_invite'; callId: string; conversationId: string; callerId: string; calleeId: string; callerDeviceId: string; mediaType: 'audio' | 'video'; createdAt: number; expiresAt: number }
   | { event: 'call_accepted' | 'call_rejected' | 'call_canceled' | 'call_ended' | 'call_missed' | 'call_answered_elsewhere'; callId: string; conversationId: string; userId: string; mediaType: 'audio' | 'video' }
@@ -330,6 +331,10 @@ async function connect(currentGeneration: number): Promise<void> {
         return
       }
       const frame = parsed as unknown as RealtimeFrame
+      if (frame.event === 'bot_callback_answered') {
+        window.dispatchEvent(new CustomEvent('sallam-bot-callback-answer', { detail: frame }))
+        return
+      }
       if (typeof frame.event === 'string' && frame.event.startsWith('call_')) {
         window.dispatchEvent(new CustomEvent('sallam-call', { detail: frame }))
         return
