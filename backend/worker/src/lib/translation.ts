@@ -3,6 +3,7 @@ import { ApiError } from "./api-error";
 export type TranslationLanguage = "ru" | "en" | "uz" | "kk" | "ar" | "tr" | "zh" | "de" | "fr" | "es";
 export interface TranslationAI {
   run(model: string, input: Record<string, unknown>): Promise<unknown>;
+  toMarkdown?: (files: { name: string; blob: Blob } | Array<{ name: string; blob: Blob }>) => Promise<unknown>;
 }
 const LANGUAGES = new Set<TranslationLanguage>(["ru","en","uz","kk","ar","tr","zh","de","fr","es"]);
 const MODEL = "@cf/meta/m2m100-1.2b";
