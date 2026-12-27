@@ -29,3 +29,14 @@ describe('parseBotInlineQueryDraft', () => {
     expect(parseBotInlineQueryDraft('@_weather hi')).toBeNull()
   })
 })
+
+
+describe('createBotInlineQueryThrottle', () => {
+  it('spaces requests beyond the server rolling-minute limit', async () => {
+    const { createBotInlineQueryThrottle } = await import('./bot-inline-mode')
+    const reserve = createBotInlineQueryThrottle(3100)
+    expect(reserve(10000)).toBe(0)
+    expect(reserve(10001)).toBe(3099)
+    expect(reserve(13100)).toBe(0)
+  })
+})
