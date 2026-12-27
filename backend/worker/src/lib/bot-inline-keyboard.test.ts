@@ -18,6 +18,7 @@ describe("Bot inline keyboard validation", () => {
       { text: "bad", url: "http://example.com" },
       { text: "bad", url: "https://user:pass@example.com" },
       { text: "bad", callback_data: "x", extra: true },
+      { text: "bad", callback_data: "", url: "https://example.com" },
     ]) expect(() => normalizeInlineKeyboard({ inline_keyboard: [[button]] })).toThrow(ApiError);
   });
 
