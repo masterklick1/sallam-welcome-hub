@@ -70,7 +70,7 @@ Control Center: https://sallam-control-center.masterklick1.workers.dev
 - Прямой read-only SQL-запрос к этой базе успешно выполнился: PostgreSQL **17.2**, ответ получен 2026-12-27 17:40:43 UTC.
 - В момент проверки: **11/50** соединений, 1 активное, 10 без указанного application_name; ожидающих соединений — 0. Это не похоже на исчерпание лимита соединений в момент проверки.
 - В Prisma workspace перечислены connection-string labels, в том числе `sallam-worker-runtime` и `sallam-cloudflare-worker`; значения строк не читались и не раскрывались. По одним именам нельзя определить, какой endpoint сейчас находится в Cloudflare secret `DATABASE_URL` и является ли он pooled/direct.
-- В Prisma project нет Compute apps и нет resolved Compute variables; это проект управляемой Prisma Postgres DB, а не Prisma Compute runtime.
+- В Prisma project нет Compute apps и нет resolved Compute variables; это проект управляемой Prisma Postgres DB, а не Prisma Compute runtime.\n- Cloudflare Worker settings подтверждают binding `DATABASE_URL` типа `secret_text`; значение безопасно не читается. Worker использует `nodejs_compat`; Hyperdrive binding отсутствует.\n- Актуальная документация Prisma для Cloudflare Workers рекомендует для `@prisma/adapter-pg` именно pooled connection string (`pooled.db.prisma.io`) для runtime; direct (`db.prisma.io`) предназначен для миграций/admin. Prisma также предупреждает о малом лимите direct connections при параллельных Worker invocation. См. [Prisma Cloudflare Workers guide](https://www.prisma.io/docs/guides/deployment/cloudflare-workers) и [Prisma connection pooling](https://www.prisma.io/docs/postgres/database/connection-pooling).\n- Пока неизвестно, какой именно hostname зашит в Cloudflare secret `DATABASE_URL`; это сейчас главный непроверенный пункт. Не извлекать и не логировать полный URL.
 - Автоматические backups в ответе Prisma не перечислены. Никаких изменений базы/данных/настроек не выполнялось.
 
 **Вывод:** база существует, Prisma помечает её как ready, и SQL доступен через Prisma control plane. Это исключает версию «база полностью выключена», но **не доказывает**, что Cloudflare Worker использует правильный endpoint/credential или что его сетевой путь стабилен.
@@ -79,12 +79,12 @@ Control Center: https://sallam-control-center.masterklick1.workers.dev
 
 **Подтверждено:** запросы Control Center падают на этапе установления соединения PostgreSQL через Prisma adapter с сообщением `timeout exceeded when trying to connect`.
 
-**Не подтверждено:** что причина именно в создании нового пула на каждый запрос, параллельных count-запросах, connection limits Prisma Postgres или настройках сетевого доступа. Не менять код/секреты до проверки.
+**Не подтверждено:** что Worker использует direct endpoint вместо pooled. Это сильная проверяемая гипотеза с учётом Prisma guidance, но пока не доказана. Также не подтверждено, что причиной являются 14 параллельных count-запросов или сетевой сбой.
 
 ### Следующие шаги
 
 1. Продолжить read-only диагностику: собрать свежие логи `sallam-api` и `sallam-control-center`, сопоставить request timestamps, path, wall time и ошибки.
-2. Сопоставить имена Prisma connection strings с безопасной конфигурацией Worker, не извлекая значение `DATABASE_URL`. Если невозможно доказать используемый endpoint по метаданным, подготовить безопасную проверку на стороне Worker, которая выводит только hostname/тип endpoint без логирования логина, пароля, query-параметров или полного URL.
+2. Проверить hostname `DATABASE_URL` безопасным способом: временная диагностическая ветка может вернуть только `pooled/direct/unknown` (или только host class), никогда полный URL, username, password или query parameters. Сопоставить результат с Prisma recommendation.
 3. Сравнить HTTP DB lifecycle с cron и Durable Object lifecycle. Проверить, не закрывается ли/не создаётся ли слишком много пулов и нет ли concurrency/connection pressure.
 4. Не делать массовый рефакторинг database layer. Если причина подтверждена — предложить минимальный изолированный PR с тестами, сохранив прежний lifecycle всех критичных подсистем.
 5. После изменения проверить Worker CI и тесты. Не merge без явного разрешения пользователя; после разрешённого merge проверить Cloudflare deploy.
