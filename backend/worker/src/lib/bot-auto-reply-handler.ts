@@ -12,7 +12,7 @@ type SentBotMessage = { duplicate?: boolean };
 
 export type BotAutoReplyDependencies = {
   generate: (bot: BotAutoReplyBot, text: string, history?: BotConversationTurn[]) => Promise<string | null>;
-  loadHistory?: (bot: BotAutoReplyBot, conversationId: string) => Promise<BotConversationTurn[]>;
+  loadHistory?: (bot: BotAutoReplyBot, incoming: BotMessageDispatchInput) => Promise<BotConversationTurn[]>;
   send: (bot: BotAutoReplyBot, input: {
     conversationId: string;
     clientMessageId: string;
@@ -25,7 +25,7 @@ export type BotAutoReplyDependencies = {
 /** Sends AI replies as the bot runtime identity with retry-safe idempotency. */
 export function createBotAutoReplyHandler(dependencies: BotAutoReplyDependencies) {
   return async (bot: BotAutoReplyBot, incoming: BotMessageDispatchInput): Promise<void> => {
-    const history = dependencies.loadHistory ? await dependencies.loadHistory(bot, incoming.conversationId) : [];
+    const history = dependencies.loadHistory ? await dependencies.loadHistory(bot, incoming) : [];
     const reply = await dependencies.generate(bot, incoming.text, history.slice(-10));
     if (!reply?.trim()) return;
 
