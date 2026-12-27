@@ -27,11 +27,11 @@ function withSecurityHeaders(response) {
 }
 
 export default {
-  async fetch(request, env, context) {
+  async fetch(request, env) {
     const url = new URL(request.url);
 
     if (url.pathname.startsWith("/api/")) {
-      const identity = await getVerifiedAccessIdentity(context);
+      const identity = await getVerifiedAccessIdentity(request, env);
       if (!isAllowedOwner(identity, env.OWNER_EMAIL)) {
         return json({ success: false, error: { code: "OWNER_ACCESS_REQUIRED", message: "Доступ разрешён только владельцу SALLAM." } }, 403);
       }

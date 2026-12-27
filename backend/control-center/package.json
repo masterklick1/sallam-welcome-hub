@@ -7,6 +7,9 @@
     "test": "node --test",
     "deploy": "wrangler deploy --config wrangler.jsonc"
   },
+  "dependencies": {
+    "jose": "^6.1.0"
+  },
   "devDependencies": {
     "wrangler": "^4.52.0"
   }
