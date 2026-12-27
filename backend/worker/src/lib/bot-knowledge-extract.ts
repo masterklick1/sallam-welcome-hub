@@ -120,7 +120,36 @@ const MAX_PDF_TEXT_BYTES = 5 * 1024 * 1024;
  * CMaps are fetched only when a PDF needs external character maps (commonly CJK PDFs).
  * Scanned/image-only PDFs intentionally return no text and require a separate OCR stage.
  */
-export async function extractPdfText(bytes: Uint8Array): Promise<string> {
+export interface PdfOcrConverter {
+  toMarkdown?: (files: { name: string; blob: Blob }) => Promise<unknown>;
+}
+
+async function extractScannedPdfText(bytes: Uint8Array, converter?: PdfOcrConverter): Promise<string> {
+  if (!converter?.toMarkdown) {
+    throw new Error("This PDF has no selectable text. Scanned PDF OCR is not configured.");
+  }
+  const safeBytes = new Uint8Array(bytes.byteLength);
+  safeBytes.set(bytes);
+  const converted = await converter.toMarkdown({
+    name: "knowledge.pdf",
+    blob: new Blob([safeBytes.buffer], { type: "application/pdf" }),
+  });
+  const result = Array.isArray(converted) ? converted[0] : converted;
+  if (!result || typeof result !== "object") throw new Error("PDF OCR returned an invalid result.");
+  const item = result as { format?: unknown; data?: unknown; error?: unknown };
+  if (item.format === "error") throw new Error(typeof item.error === "string" ? item.error : "PDF OCR failed.");
+  if (typeof item.data !== "string" || !item.data.trim()) {
+    throw new Error("PDF OCR could not recognize readable text in this document.");
+  }
+  const text = item.data.normalize("NFC");
+  if (new TextEncoder().encode(text).byteLength > MAX_PDF_TEXT_BYTES) {
+    throw new Error("OCR text exceeds the 5 MB extraction limit.");
+  }
+  return text;
+}
+
+/** Extracts selectable text first; falls back to Workers AI multilingual OCR for scanned PDFs. */
+export async function extractPdfText(bytes: Uint8Array, converter?: PdfOcrConverter): Promise<string> {
   if (bytes.byteLength < 8 || bytes.byteLength > 1024 * 1024) {
     throw new Error("PDF file size is outside the supported range.");
   }
@@ -128,28 +157,39 @@ export async function extractPdfText(bytes: Uint8Array): Promise<string> {
     throw new Error("The uploaded file is not a valid PDF.");
   }
 
+  let selectableText = "";
+  let parserError: unknown;
   const input = new Uint8Array(bytes.byteLength);
   input.set(bytes);
-  const pdf = await getDocumentProxy(input, {
-    useWorkerFetch: true,
-    cMapUrl: "https://unpkg.com/pdfjs-dist@6.5.438/cmaps/",
-    cMapPacked: true,
-  });
-
   try {
-    if (pdf.numPages < 1 || pdf.numPages > MAX_PDF_PAGES) {
-      throw new Error("PDF documents are limited to 100 pages.");
+    const pdf = await getDocumentProxy(input, {
+      useWorkerFetch: true,
+      cMapUrl: "https://unpkg.com/pdfjs-dist@6.5.438/cmaps/",
+      cMapPacked: true,
+    });
+    try {
+      if (pdf.numPages < 1 || pdf.numPages > MAX_PDF_PAGES) {
+        throw new Error("PDF documents are limited to 100 pages.");
+      }
+      const result = await extractText(pdf, { mergePages: true });
+      selectableText = result.text.normalize("NFC").trim();
+    } finally {
+      await pdf.loadingTask.destroy();
     }
-    const result = await extractText(pdf, { mergePages: true });
-    const text = result.text;
-    if (new TextEncoder().encode(text).byteLength > MAX_PDF_TEXT_BYTES) {
+  } catch (error) {
+    parserError = error;
+  }
+
+  if (selectableText) {
+    if (new TextEncoder().encode(selectableText).byteLength > MAX_PDF_TEXT_BYTES) {
       throw new Error("Extracted PDF text exceeds the 5 MB limit.");
     }
-    if (!text.trim()) {
-      throw new Error("This PDF has no selectable text. Scanned PDFs require OCR and are not supported yet.");
-    }
-    return text.normalize("NFC");
-  } finally {
-    await pdf.loadingTask.destroy();
+    return selectableText;
+  }
+  try {
+    return await extractScannedPdfText(bytes, converter);
+  } catch (ocrError) {
+    if (parserError && !converter?.toMarkdown) throw parserError;
+    throw ocrError;
   }
 }
