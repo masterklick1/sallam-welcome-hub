@@ -32,11 +32,19 @@ describe('parseBotInlineQueryDraft', () => {
 
 
 describe('createBotInlineQueryThrottle', () => {
-  it('spaces requests beyond the server rolling-minute limit', async () => {
+  it('spaces sent requests beyond the server rolling-minute limit', async () => {
     const { createBotInlineQueryThrottle } = await import('./bot-inline-mode')
-    const reserve = createBotInlineQueryThrottle(3100)
-    expect(reserve(10000)).toBe(0)
-    expect(reserve(10001)).toBe(3099)
-    expect(reserve(13100)).toBe(0)
+    const throttle = createBotInlineQueryThrottle(3100)
+    expect(throttle.waitMs(10000)).toBe(0)
+    throttle.markSent(10000)
+    expect(throttle.waitMs(10001)).toBe(3099)
+    expect(throttle.waitMs(13100)).toBe(0)
+  })
+
+  it('does not reserve a slot when a pending query is cancelled', async () => {
+    const { createBotInlineQueryThrottle } = await import('./bot-inline-mode')
+    const throttle = createBotInlineQueryThrottle(3100)
+    expect(throttle.waitMs(10000)).toBe(0)
+    expect(throttle.waitMs(10001)).toBe(0)
   })
 })
