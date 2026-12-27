@@ -1,6 +1,7 @@
 import type { PrismaClient } from "../generated/prisma/client";
 import { ApiError } from "./api-error";
 import { hashOpaqueToken } from "./auth-crypto";
+import { normalizeInlineKeyboard } from "./bot-inline-keyboard";
 
 type Db = PrismaClient;
 type RuntimeBot = {
@@ -297,6 +298,88 @@ export class BotRuntimeService {
       can_read_all_group_messages: true,
       supports_inline_queries: false,
     };
+  }
+
+  async answerCallbackQuery(callbackQueryIdValue: unknown, value: unknown) {
+    const callbackQueryId = typeof callbackQueryIdValue === "string" ? callbackQueryIdValue.trim() : "";
+    if (!/^[0-9a-f-]{36}$/i.test(callbackQueryId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "A valid callback_query_id is required.");
+    }
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Callback answer details are invalid.");
+    }
+    const input = value as Record<string, unknown>;
+    if (Object.keys(input).some((key) => !["callback_query_id", "text", "show_alert"].includes(key))) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Callback answer contains unsupported fields.");
+    }
+    if (input.text !== undefined && (typeof input.text !== "string" || input.text.length > 200)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Callback answer text must contain at most 200 characters.");
+    }
+    if (input.show_alert !== undefined && typeof input.show_alert !== "boolean") {
+      throw new ApiError(422, "VALIDATION_FAILED", "show_alert must be a boolean.");
+    }
+    const now = new Date();
+    const updated = await this.db.botCallbackQuery.updateMany({
+      where: { botId: this.bot.id, callbackQueryId, expiresAt: { gt: now }, answeredAt: null },
+      data: {
+        answeredAt: now,
+        answerText: typeof input.text === "string" && input.text.trim() ? input.text.trim() : null,
+        showAlert: input.show_alert === true,
+      },
+    });
+    if (updated.count === 0) {
+      const existing = await this.db.botCallbackQuery.findFirst({
+        where: { botId: this.bot.id, callbackQueryId },
+        select: { expiresAt: true, answeredAt: true },
+      });
+      if (!existing || existing.expiresAt <= now) {
+        throw new ApiError(404, "NOT_FOUND", "Callback query was not found or has expired.");
+      }
+      // A repeated answer is harmless and remains idempotent.
+    }
+    return { ok: true };
+  }
+
+  async editMessageReplyMarkup(messageIdValue: unknown, value: unknown) {
+    const messageId = typeof messageIdValue === "string" ? messageIdValue.trim() : "";
+    if (!/^[0-9a-f-]{36}$/i.test(messageId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "A valid message_id is required.");
+    }
+    const message = await this.db.message.findFirst({
+      where: {
+        id: messageId,
+        senderId: this.bot.runtimeUserId,
+        deletedAt: null,
+        encryptionVersion: null,
+        kind: "TEXT",
+        conversation: {
+          encryptionMode: "PLAINTEXT",
+          members: { some: { userId: this.bot.runtimeUserId, leftAt: null } },
+        },
+      },
+      select: {
+        id: true, conversationId: true, senderId: true, kind: true, text: true,
+        editedAt: true, deletedAt: true, createdAt: true, updatedAt: true,
+      },
+    });
+    if (!message) throw new ApiError(404, "NOT_FOUND", "Message not found.");
+
+    const removeMarkup = value === null || value === undefined ||
+      (typeof value === "object" && value !== null && !Array.isArray(value) &&
+        Object.keys(value).length === 1 &&
+        Array.isArray((value as Record<string, unknown>).inline_keyboard) &&
+        ((value as Record<string, unknown>).inline_keyboard as unknown[]).length === 0);
+    const replyMarkup = removeMarkup ? null : normalizeInlineKeyboard(value);
+    if (replyMarkup) {
+      await this.db.botMessageMarkup.upsert({
+        where: { messageId },
+        create: { messageId, conversationId: message.conversationId, botId: this.bot.id, replyMarkup },
+        update: { replyMarkup },
+      });
+    } else {
+      await this.db.botMessageMarkup.deleteMany({ where: { messageId, botId: this.bot.id } });
+    }
+    return { ...message, reply_markup: replyMarkup };
   }
 
 
