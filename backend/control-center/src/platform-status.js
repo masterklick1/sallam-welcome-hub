@@ -44,6 +44,25 @@ function safeCfRay(response) {
   return value && /^[a-zA-Z0-9-]{1,128}$/.test(value) ? value : null;
 }
 
+async function readApiLiveness(apiBase, fetcher) {
+  try {
+    const healthUrl = new URL("/health", apiBase);
+    if (healthUrl.protocol !== "https:") return { status: "unknown", httpStatus: null };
+    const response = await fetcher(healthUrl, {
+      method: "GET",
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+    });
+    const body = await response.text();
+    let payload = null;
+    try { payload = JSON.parse(body); } catch { /* Never expose upstream content. */ }
+    const healthy = response.ok && payload?.success === true && payload?.data?.status === "ok";
+    return { status: healthy ? "healthy" : "degraded", httpStatus: response.status };
+  } catch {
+    return { status: "unavailable", httpStatus: null };
+  }
+}
+
 export async function readSallamPlatformStatus(apiBase, fetcher = fetch) {
   let healthUrl;
   try {
@@ -58,6 +77,8 @@ export async function readSallamPlatformStatus(apiBase, fetcher = fetch) {
       checkedAt: new Date().toISOString(),
     };
   }
+
+  const apiLiveness = await readApiLiveness(apiBase, fetcher);
 
   try {
     const response = await fetcher(healthUrl, {
@@ -78,6 +99,8 @@ export async function readSallamPlatformStatus(apiBase, fetcher = fetch) {
     return {
       service: "sallam-api",
       status: healthy ? "healthy" : "degraded",
+      apiLiveness: apiLiveness.status,
+      apiHealthHttpStatus: apiLiveness.httpStatus,
       database: data?.database === "connected" ? "connected" : "unknown",
       ...(healthy ? {} : {
         diagnosticCode: safeDiagnosticCode(payload),
@@ -99,6 +122,8 @@ export async function readSallamPlatformStatus(apiBase, fetcher = fetch) {
     return {
       service: "sallam-api",
       status: "unavailable",
+      apiLiveness: apiLiveness.status,
+      apiHealthHttpStatus: apiLiveness.httpStatus,
       database: "unknown",
       reason: "UPSTREAM_UNREACHABLE",
       checkedAt: new Date().toISOString(),
