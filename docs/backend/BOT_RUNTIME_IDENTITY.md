@@ -95,8 +95,10 @@ The bot API exposes three authenticated multipart-free binary upload methods. Se
 - `POST /api/v1/bot-api/sendPhoto?chat_id=...&client_message_id=...` — image MIME types only.
 - `POST /api/v1/bot-api/sendVideo?chat_id=...&client_message_id=...` — video MIME types only.
 - `POST /api/v1/bot-api/sendDocument?chat_id=...&client_message_id=...` — any file type already allowed by SALLAM media validation.
+- `POST /api/v1/bot-api/sendAudio?chat_id=...&client_message_id=...` — audio MIME types supported by SALLAM media validation.
+- `POST /api/v1/bot-api/sendVoice?chat_id=...&client_message_id=...` — OGG or WebM voice recordings.
 
-Optional query parameters: `caption` (up to 4000 characters) and `reply_to_message_id`.
+Optional query parameters: `caption` (up to 4000 characters) and `reply_to_message_id`. Audio and voice messages use the existing `AUDIO` and `VOICE` message kinds respectively.
 
 All methods require the bot Bearer token and a stable `client_message_id`. Uploads use the existing private R2 staging and attachment commit flow, enforce the existing 20 MB limit and MIME/signature checks, and create messages through ChatService. Encrypted conversations remain unavailable to these plaintext Bot API methods; E2EE media transport is unchanged.
 
