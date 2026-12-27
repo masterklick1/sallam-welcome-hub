@@ -9,6 +9,10 @@ import {
   deleteBot,
   deleteBotWebhook,
   listBots,
+  listBotKnowledge,
+  uploadBotKnowledge,
+  deleteBotKnowledge,
+  type BotKnowledgeDocument,
   regenerateBotToken,
   revokeBotToken,
   setBotWebhook,
@@ -43,6 +47,10 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
   const [isSavingSettings, setIsSavingSettings] = useState(false)
   const [settingsSaved, setSettingsSaved] = useState(false)
   const [tokenPreview, setTokenPreview] = useState<string | null>(null)
+  const [knowledgeDocuments, setKnowledgeDocuments] = useState<BotKnowledgeDocument[]>([])
+  const [knowledgeLoading, setKnowledgeLoading] = useState(false)
+  const [knowledgeUploading, setKnowledgeUploading] = useState(false)
+  const [knowledgeError, setKnowledgeError] = useState<string | null>(null)
 
   const [newName, setNewName] = useState('')
   const [newUsername, setNewUsername] = useState('')
@@ -68,6 +76,44 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
     void reloadBots(userId)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId])
+
+  useEffect(() => {
+    let cancelled = false
+    setKnowledgeDocuments([])
+    setKnowledgeError(null)
+    if (!selectedBot) return
+    setKnowledgeLoading(true)
+    void listBotKnowledge(selectedBot.id)
+      .then((documents) => { if (!cancelled) setKnowledgeDocuments(documents) })
+      .catch((err) => { if (!cancelled) setKnowledgeError(err instanceof Error ? err.message : 'Не удалось загрузить документы.') })
+      .finally(() => { if (!cancelled) setKnowledgeLoading(false) })
+    return () => { cancelled = true }
+  }, [selectedBot?.id])
+
+  async function handleKnowledgeUpload(file?: File) {
+    if (!selectedBot || !file || knowledgeUploading) return
+    setKnowledgeError(null)
+    setKnowledgeUploading(true)
+    try {
+      await uploadBotKnowledge(selectedBot.id, file)
+      setKnowledgeDocuments(await listBotKnowledge(selectedBot.id))
+    } catch (err) {
+      setKnowledgeError(err instanceof Error ? err.message : 'Не удалось загрузить документ.')
+    } finally {
+      setKnowledgeUploading(false)
+    }
+  }
+
+  async function handleKnowledgeDelete(document: BotKnowledgeDocument) {
+    if (!selectedBot || !window.confirm(`Удалить документ «${document.file_name}»?`)) return
+    setKnowledgeError(null)
+    try {
+      await deleteBotKnowledge(selectedBot.id, document.id)
+      setKnowledgeDocuments((current) => current.filter((item) => item.id !== document.id))
+    } catch (err) {
+      setKnowledgeError(err instanceof Error ? err.message : 'Не удалось удалить документ.')
+    }
+  }
 
   useEffect(() => {
     setEditName(selectedBot?.display_name ?? '')
@@ -375,6 +421,27 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
               {selectedBot.provision_status === 'pending' ? <p>{t('bots.autoRefresh')}</p> : null}
               {selectedBot.provision_error ? <p className="text-red-600">{t('bots.error', { text: selectedBot.provision_error })}</p> : null}
             </div>
+
+            <section className="rounded-xl border border-brand/25 bg-brand/5 dark:bg-brand/10 p-3 space-y-3">
+              <div className="flex items-center gap-2"><BookOpen size={17} className="text-brand" /><div><h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">База знаний</h3><p className="text-xs text-gray-500">Загружайте TXT-документы, чтобы AI-бот отвечал по вашим материалам.</p></div></div>
+              <label className={`flex items-center justify-center gap-2 rounded-xl border border-dashed border-brand/40 px-3 py-4 text-sm font-medium cursor-pointer hover:bg-brand/5 ${knowledgeUploading ? 'opacity-60 pointer-events-none' : ''}`}>
+                <Plus size={16} />{knowledgeUploading ? 'Загрузка…' : 'Добавить TXT-файл'}
+                <input type="file" accept=".txt,text/plain" className="sr-only" disabled={knowledgeUploading || !selectedBotReady} onChange={(event) => { const file = event.target.files?.[0]; void handleKnowledgeUpload(file); event.currentTarget.value = '' }} />
+              </label>
+              <p className="text-[11px] text-gray-500">UTF-8 TXT, до 1 МБ на файл, максимум 50 документов. PDF и DOCX пока не поддерживаются.</p>
+              {knowledgeLoading ? <p className="text-xs text-gray-500">Загрузка списка документов…</p> : knowledgeDocuments.length === 0 ? <p className="text-xs text-gray-500">Документов пока нет.</p> : (
+                <ul className="space-y-2">
+                  {knowledgeDocuments.map((document) => (
+                    <li key={document.id} className="flex items-center gap-2 rounded-lg bg-white/60 dark:bg-black/10 px-3 py-2 min-w-0">
+                      <BookOpen size={15} className="shrink-0 text-brand" />
+                      <div className="min-w-0 flex-1"><p className="text-xs font-medium truncate">{document.file_name}</p><p className="text-[10px] text-gray-500">{(document.size_bytes / 1024).toFixed(1)} КБ · {document.chunks} фрагм. · {document.status}</p></div>
+                      <button type="button" onClick={() => void handleKnowledgeDelete(document)} aria-label={`Удалить ${document.file_name}`} className="shrink-0 rounded-lg p-2 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"><Trash2 size={15} /></button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {knowledgeError ? <p role="alert" className="text-xs text-red-600 dark:text-red-400 break-words">{knowledgeError}</p> : null}
+            </section>
 
             <details className="rounded-xl border border-white/40 dark:border-white/10 overflow-hidden">
               <summary className="cursor-pointer list-none flex items-center justify-between gap-3 p-3"><span className="flex items-center gap-2 text-sm font-semibold"><KeyRound size={16} />{t('bots.credentialsTitle')}</span><span className="text-xs text-gray-500">{t('bots.developerOnly')}</span></summary>
