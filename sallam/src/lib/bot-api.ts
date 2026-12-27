@@ -38,7 +38,7 @@ export interface BotRecord {
 
 interface ApiResponse<T> { success: boolean; data: T | null; error: { message?: string } | null }
 
-async function call<T>(path: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', body?: unknown): Promise<T> {
+async function call<T>(path: string, method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', body?: unknown): Promise<T> {
   const session = readSallamSession()
   if (!session?.accessToken) throw new Error('Сессия SALLAM недоступна. Войдите снова.')
   const send = (token: string) => fetch(`${API_BASE}${path}`, {
