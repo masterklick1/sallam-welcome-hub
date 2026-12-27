@@ -6,7 +6,8 @@ import { extractDocxText, extractPdfText } from "./bot-knowledge-extract";
 const MAX_DOCUMENT_BYTES = 1024 * 1024;
 const MAX_DOCUMENTS_PER_BOT = 50;
 const TXT_MIME = "text/plain";
-const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";\nconst PDF_MIME = "application/pdf";
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const PDF_MIME = "application/pdf";
 type Db = PrismaClient;
 
 function safeFileName(value: string): string {
@@ -15,6 +16,26 @@ function safeFileName(value: string): string {
 }
 
 const STOP_WORDS = new Set(["это", "как", "что", "для", "или", "при", "про", "the", "and", "for", "with", "that", "this", "from", "are", "was"]);
+
+const CJK_RUN = /[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}]+/gu;
+
+/** Unicode-aware query terms; CJK text is split into overlapping bigrams. */
+export function tokenizeBotKnowledgeQuery(query: string): string[] {
+  const normalized = query.normalize("NFKC").toLocaleLowerCase();
+  const terms = new Set<string>();
+  for (const match of normalized.matchAll(CJK_RUN)) {
+    const chars = Array.from(match[0]);
+    if (chars.length === 1) terms.add(chars[0]!);
+    for (let index = 0; index < chars.length - 1; index++) {
+      terms.add(chars.slice(index, index + 2).join(""));
+    }
+  }
+  const withoutCjk = normalized.replace(CJK_RUN, " ");
+  for (const term of withoutCjk.match(/[\\p{L}\\p{N}]{2,}/gu) ?? []) {
+    if (!STOP_WORDS.has(term)) terms.add(term);
+  }
+  return [...terms].slice(0, 8);
+}
 
 export type BotKnowledgeSearchRow = { content: string; document: { fileName: string } };
 
