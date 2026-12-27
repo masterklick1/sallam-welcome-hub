@@ -335,9 +335,23 @@ export class BotRuntimeService {
       if (!existing || existing.expiresAt <= now) {
         throw new ApiError(404, "NOT_FOUND", "Callback query was not found or has expired.");
       }
-      // A repeated answer is harmless and remains idempotent.
+      // A repeated answer is harmless and remains idempotent, but it must not
+      // send a second realtime notice to the person who tapped the button.
+      return { ok: true, notify: false as const };
     }
-    return { ok: true };
+    const receipt = await this.db.botCallbackQuery.findFirst({
+      where: { botId: this.bot.id, callbackQueryId },
+      select: { requesterUserId: true, messageId: true, answerText: true, showAlert: true },
+    });
+    if (!receipt) throw new ApiError(404, "NOT_FOUND", "Callback query was not found.");
+    return {
+      ok: true,
+      notify: true as const,
+      requesterUserId: receipt.requesterUserId,
+      messageId: receipt.messageId,
+      text: receipt.answerText,
+      showAlert: receipt.showAlert,
+    };
   }
 
   async editMessageReplyMarkup(messageIdValue: unknown, value: unknown) {
