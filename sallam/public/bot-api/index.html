@@ -217,6 +217,71 @@ function verifySallamWebhook(rawBody, signatureHeader, secret) {
     && timingSafeEqual(receivedBuffer, expectedBuffer);
 }</code></pre>
     <p>Сначала прочитайте тело как raw bytes, проверьте подпись, и только потом разбирайте JSON. Сравнивайте подпись безопасным способом, не обычным оператором равенства.</p>
+    <h3>Минимальный HTTP endpoint на Node.js</h3>
+    <p>Этот пример принимает webhook, проверяет подпись, разбирает событие и отвечает 204. В реальном проекте замените блок <code>processOnce</code> транзакционной записью в свою базу с уникальным ключом <code>(bot_id, update_id)</code>. При временной ошибке обработки верните 500, чтобы SALLAM повторил доставку.</p>
+    <pre><button class="copy">Копировать</button><code>import { createServer } from "node:http";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+
+const SECRET = process.env.SALLAM_WEBHOOK_SECRET;
+if (!SECRET) throw new Error("Set SALLAM_WEBHOOK_SECRET");
+
+function verify(rawBody, signature) {
+  if (typeof signature !== "string") return false;
+  const key = createHash("sha256").update(SECRET, "utf8").digest("hex");
+  const expected = "sha256=" + createHmac("sha256", Buffer.from(key, "utf8"))
+    .update(rawBody).digest("hex");
+  const a = Buffer.from(signature, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+async function processOnce(botId, updateId, update) {
+  // TODO: сохранить botId + updateId в БД с UNIQUE constraint.
+  // Если такой ключ уже обработан — просто вернуть результат без повтора.
+  console.log("Received update", botId, updateId, update.type);
+}
+
+createServer(async (req, res) => {
+  if (req.method !== "POST" || req.url !== "/sallam/webhook") {
+    res.writeHead(404).end();
+    return;
+  }
+
+  try {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > 1024 * 1024) {
+        res.writeHead(413).end();
+        return;
+      }
+      chunks.push(chunk);
+    }
+    const rawBody = Buffer.concat(chunks);
+    if (!verify(rawBody, req.headers["x-sallam-signature"])) {
+      res.writeHead(401).end();
+      return;
+    }
+
+    const botId = String(req.headers["x-sallam-bot-id"] || "");
+    const updateId = String(req.headers["x-sallam-update-id"] || "");
+    const update = JSON.parse(rawBody.toString("utf8"));
+    if (!botId || !/^\d+$/.test(updateId)) {
+      res.writeHead(400).end();
+      return;
+    }
+
+    await processOnce(botId, updateId, update);
+    res.writeHead(204).end();
+  } catch (error) {
+    console.error("Webhook processing failed:", error.message);
+    res.writeHead(500).end();
+  }
+}).listen(3000, "0.0.0.0", () => {
+  console.log("SALLAM webhook listening on port 3000");
+});</code></pre>
+    <div class="note">В примере нет готовой базы данных: обработчик должен сохранить событие до ответа 2xx. Если вернуть 2xx до сохранения, а затем потерять задачу, событие будет потеряно. Если вернуть 500 после успешной записи, возможен повтор — поэтому нужна дедупликация.</div>
   </section>
 
   <section id="api">
