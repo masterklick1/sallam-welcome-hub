@@ -1,5 +1,6 @@
 import { getVerifiedAccessIdentity, isAllowedOwner } from "./access.js";
 import { readSallamPlatformStatus } from "./platform-status.js";
+import { signMetricsRequest } from "./metrics-auth.js";
 
 const SECURITY_HEADERS = {
   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'",
@@ -44,6 +45,25 @@ export default {
         return json({ success: true, data: { service: "sallam-control-center", status: "ok", environment: env.APP_ENV || "unknown" } });
       }
 
+      if (url.pathname === "/api/metrics" && request.method === "GET") {
+        if (!env.SALLAM_API || !env.CONTROL_CENTER_METRICS_SECRET) {
+          return json({ success: false, error: { code: "METRICS_NOT_CONFIGURED" } }, 503);
+        }
+        const timestamp = String(Math.floor(Date.now() / 1000));
+        const signature = await signMetricsRequest(env.CONTROL_CENTER_METRICS_SECRET, timestamp);
+        const upstream = await env.SALLAM_API.fetch(new Request("https://sallam-api/internal/control-center/metrics", {
+          method: "GET",
+          headers: { "x-sallam-metrics-timestamp": timestamp, "x-sallam-metrics-signature": signature, accept: "application/json" },
+        }));
+        if (!upstream.ok) {
+          return json({ success: false, error: { code: upstream.status === 403 ? "METRICS_AUTH_FAILED" : "METRICS_UNAVAILABLE" } }, upstream.status === 403 ? 503 : 502);
+        }
+        const payload = await upstream.json().catch(() => null);
+        if (!payload || payload.success !== true || !payload.data || typeof payload.data !== "object") {
+          return json({ success: false, error: { code: "METRICS_RESPONSE_INVALID" } }, 502);
+        }
+        return json({ success: true, data: payload.data });
+      }
       if (url.pathname === "/api/platform-status" && request.method === "GET") {
         // Use an internal Worker service binding instead of routing through workers.dev.
         // Keep the public URL fetch as a fallback for local environments without the binding.

@@ -38,8 +38,12 @@ The final URL is assigned by Cloudflare after deployment. It will have the form:
 
 Do not share the URL as a production entry point until Access has been enabled and verified.
 
+## Internal aggregate metrics
+
+The Control Center and SALLAM API share the `CONTROL_CENTER_METRICS_SECRET` Worker secret. It is configured independently on both Workers and must never be committed or exposed to browser code. The Control Center signs a short-lived, fixed-path HMAC request over its private Service Binding. The API verifies the signature and returns counts only (users, devices, conversations, messages, bots and calls). This endpoint is read-only and does not return message content, E2EE material, identifiers, credentials or file metadata.
+
 ## Current scope
 
-The foundation includes the protected owner identity endpoint, health endpoint, responsive Russian-first UI shell and fail-closed authorization tests. The first read-only observability check calls only the existing public SALLAM `/ready` endpoint and returns a redacted API/database health result. It has no direct production database connection, no user-data access and no mutation endpoints.
+The foundation includes the protected owner identity endpoint, health endpoint, responsive Russian-first UI shell and fail-closed authorization tests. The first read-only observability check calls only the existing public SALLAM `/ready` endpoint and returns a redacted API/database health result. It has no direct production database connection and no mutation endpoints. A separate signed Service Binding request now exposes aggregate counts only; no individual user records or message contents are returned.
 
 See [the architecture and delivery plan](../../docs/control-center/architecture.md).

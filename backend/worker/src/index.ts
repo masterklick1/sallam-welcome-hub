@@ -1,4 +1,5 @@
 import { createDatabase, createReusableDatabase } from "./lib/database";
+import { isAuthorizedControlCenterMetricsRequest, readControlCenterMetrics } from "./lib/control-center-metrics";
 import { ApiError, errorResponse, readJsonBody } from "./lib/api-error";
 import { AuthService } from "./lib/auth-service";
 import { PrismaRegistrationRepository } from "./lib/prisma-registration-repository";
@@ -49,6 +50,7 @@ export interface Env {
   TURN_CREDENTIAL?: string;
   TURN_KEY_ID?: string;
   TURN_KEY_API_TOKEN?: string;
+  CONTROL_CENTER_METRICS_SECRET?: string;
 }
 
 type HealthPayload = {
@@ -1582,6 +1584,22 @@ export default {
     }
 
     try {
+      if (url.pathname === "/internal/control-center/metrics") {
+        if (!(await isAuthorizedControlCenterMetricsRequest(request, env.CONTROL_CENTER_METRICS_SECRET))) {
+          return json({ success: false, error: { code: "OWNER_ACCESS_REQUIRED" } }, 403);
+        }
+        if (request.method !== "GET") {
+          return json({ success: false, error: { code: "METHOD_NOT_ALLOWED" } }, 405);
+        }
+        const prisma = createDatabase(env);
+        try {
+          const metrics = await readControlCenterMetrics(prisma);
+          return json({ success: true, data: metrics, error: null, requestId: id }, 200, cors);
+        } finally {
+          await prisma.$disconnect().catch(() => undefined);
+        }
+      }
+
       if (url.pathname === "/health" && request.method === "GET") {
         const body: HealthPayload = {
           service: "sallam-api",

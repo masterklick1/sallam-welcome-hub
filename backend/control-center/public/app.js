@@ -76,6 +76,7 @@ function updateCheckedAt() {
     notice.textContent = "Защищённый вход подтверждён. Production-операции останутся под подтверждением владельца.";
     controlHealth.textContent = "Работает · HTTP " + health.status;
     await refreshPlatformStatus();
+    await refreshMetrics();
   } catch {
     identity.textContent = "Нет подтверждённого доступа";
     identity.classList.add("error");
@@ -91,5 +92,55 @@ function updateCheckedAt() {
 
 // Keep the visible dashboard fresh while the owner panel remains open.
 window.setInterval(() => {
-  if (document.visibilityState === "visible") refreshPlatformStatus();
+  if (document.visibilityState === "visible") { refreshPlatformStatus(); refreshMetrics(); }
 }, 60_000);
+
+
+const metricIds = [
+  "metric-users", "metric-active-users", "metric-bot-accounts", "metric-devices",
+  "metric-active-devices", "metric-conversations", "metric-direct", "metric-groups",
+  "metric-messages", "metric-bots", "metric-active-bots", "metric-calls",
+  "metric-completed-calls", "metric-failed-calls",
+];
+
+function setMetric(id, value) {
+  const node = document.getElementById(id);
+  if (node) node.textContent = Number.isFinite(value) ? value.toLocaleString("ru-RU") : "—";
+}
+
+function setMetricState(id, message, isError = false) {
+  const node = document.getElementById(id);
+  if (!node) return;
+  node.textContent = message;
+  node.dataset.state = isError ? "unavailable" : "healthy";
+}
+
+async function refreshMetrics() {
+  try {
+    const response = await fetch("/api/metrics", { credentials: "same-origin", cache: "no-store" });
+    if (!response.ok) throw new Error("METRICS_UNAVAILABLE");
+    const result = await response.json();
+    const data = result.data;
+    if (!data || !data.users || !data.devices || !data.conversations || !data.messages || !data.bots || !data.calls) {
+      throw new Error("METRICS_INVALID");
+    }
+    setMetric("metric-users", data.users.total);
+    setMetric("metric-active-users", data.users.active);
+    setMetric("metric-bot-accounts", data.users.botAccounts);
+    setMetric("metric-devices", data.devices.total);
+    setMetric("metric-active-devices", data.devices.activeLast24Hours);
+    setMetric("metric-conversations", data.conversations.total);
+    setMetric("metric-direct", data.conversations.direct);
+    setMetric("metric-groups", data.conversations.groups);
+    setMetric("metric-messages", data.messages.total);
+    setMetric("metric-bots", data.bots.total);
+    setMetric("metric-active-bots", data.bots.active);
+    setMetric("metric-calls", data.calls.total);
+    setMetric("metric-completed-calls", data.calls.completed);
+    setMetric("metric-failed-calls", data.calls.failed);
+    for (const id of ["accounts-state", "chats-state", "bots-state", "calls-state"]) setMetricState(id, "Данные получены · " + new Date(data.checkedAt).toLocaleTimeString("ru-RU"));
+  } catch {
+    for (const id of metricIds) setMetric(id, NaN);
+    for (const id of ["accounts-state", "chats-state", "bots-state", "calls-state"]) setMetricState(id, "Метрики временно недоступны", true);
+  }
+}
