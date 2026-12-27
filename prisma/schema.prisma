@@ -509,6 +509,7 @@ model Bot {
   owner                 User        @relation("BotOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
   runtimeUser           User?       @relation("BotRuntimeUser", fields: [runtimeUserId], references: [id], onDelete: SetNull)
   updates               BotUpdate[]
+  knowledgeDocuments    BotKnowledgeDocument[]
 
   @@index([apiTokenPrefix])
   @@index([ownerUserId, createdAt])
@@ -531,4 +532,38 @@ model BotUpdate {
   @@unique([botId, updateId])
   @@index([botId, createdAt])
   @@index([botId, updateId, nextAttemptAt, deliveryLeaseExpiresAt])
+}
+
+/// Documents uploaded by a bot owner as private knowledge sources.
+model BotKnowledgeDocument {
+  id           String   @id @default(uuid()) @db.Uuid
+  botId        String   @db.Uuid
+  storageKey   String   @unique @db.VarChar(512)
+  fileName     String   @db.VarChar(180)
+  mimeType     String   @db.VarChar(127)
+  sizeBytes    Int
+  status       String   @default("PENDING") @db.VarChar(20)
+  errorMessage String?  @db.VarChar(500)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  bot          Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+  chunks       BotKnowledgeChunk[]
+
+  @@index([botId, createdAt])
+  @@index([botId, status])
+}
+
+/// Plain-text chunks are scoped to their source document and bot.
+model BotKnowledgeChunk {
+  id         String              @id @default(uuid()) @db.Uuid
+  documentId String              @db.Uuid
+  botId      String              @db.Uuid
+  chunkIndex Int
+  content    String              @db.Text
+  createdAt  DateTime            @default(now())
+  document   BotKnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  bot        Bot                 @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, chunkIndex])
+  @@index([botId, documentId])
 }
