@@ -131,7 +131,6 @@ export async function extractPdfText(bytes: Uint8Array): Promise<string> {
   const input = new Uint8Array(bytes.byteLength);
   input.set(bytes);
   const pdf = await getDocumentProxy(input, {
-    isEvalSupported: false,
     useWorkerFetch: true,
     cMapUrl: "https://unpkg.com/pdfjs-dist@6.5.438/cmaps/",
     cMapPacked: true,
