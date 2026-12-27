@@ -2,7 +2,7 @@
 
 > Рабочий журнал для продолжения разработки в новом чате. Обновлять после каждого существенного шага: что проверено, что изменено, текущий статус, что осталось и точный следующий шаг. Не считать гипотезы подтверждёнными фактами.
 
-**Дата обновления:** 2026-12-27  
+**Дата обновления:** 2026-12-27 (добавлена проверка Prisma Postgres)  
 **Основной репозиторий:** `masterklick1/sallam-welcome-hub`  
 **Основная ветка:** `main`  
 **Последний подтверждённый commit main:** `871251272f6412ad5fa9378d42d108023f11d58a`  
@@ -61,6 +61,20 @@ Control Center: https://sallam-control-center.masterklick1.workers.dev
   - Возвращает только агрегированные числа; не читает текст сообщений, идентификаторы или E2EE данные.
 - `backend/worker/wrangler.jsonc`: Worker `sallam-api`, cron `* * * * *` и `*/15 * * * *`, DO binding `SALLAM_REALTIME`, R2 binding `SALLAM_MEDIA`.
 
+### Дополнительная проверка Prisma Postgres (read-only, 2026-12-27)
+
+Через подключённый Prisma workspace выполнена проверка метаданных и безопасный SQL SELECT:
+
+- Найден единственный проект Prisma: `idealistic-salmon-camel`; production branch `main`.
+- База `Development` — default database проекта, статус Prisma API: `ready`, регион **Asia Pacific (Singapore)**.
+- Прямой read-only SQL-запрос к этой базе успешно выполнился: PostgreSQL **17.2**, ответ получен 2026-12-27 17:40:43 UTC.
+- В момент проверки: **11/50** соединений, 1 активное, 10 без указанного application_name; ожидающих соединений — 0. Это не похоже на исчерпание лимита соединений в момент проверки.
+- В Prisma workspace перечислены connection-string labels, в том числе `sallam-worker-runtime` и `sallam-cloudflare-worker`; значения строк не читались и не раскрывались. По одним именам нельзя определить, какой endpoint сейчас находится в Cloudflare secret `DATABASE_URL` и является ли он pooled/direct.
+- В Prisma project нет Compute apps и нет resolved Compute variables; это проект управляемой Prisma Postgres DB, а не Prisma Compute runtime.
+- Автоматические backups в ответе Prisma не перечислены. Никаких изменений базы/данных/настроек не выполнялось.
+
+**Вывод:** база существует, Prisma помечает её как ready, и SQL доступен через Prisma control plane. Это исключает версию «база полностью выключена», но **не доказывает**, что Cloudflare Worker использует правильный endpoint/credential или что его сетевой путь стабилен.
+
 ### Диагноз и гипотезы
 
 **Подтверждено:** запросы Control Center падают на этапе установления соединения PostgreSQL через Prisma adapter с сообщением `timeout exceeded when trying to connect`.
@@ -70,7 +84,7 @@ Control Center: https://sallam-control-center.masterklick1.workers.dev
 ### Следующие шаги
 
 1. Продолжить read-only диагностику: собрать свежие логи `sallam-api` и `sallam-control-center`, сопоставить request timestamps, path, wall time и ошибки.
-2. Изучить конфигурацию Prisma Postgres / datasource / connection string mode без вывода или копирования значения `DATABASE_URL`; определить, используется ли pooled endpoint или direct connection, если это возможно по безопасным метаданным.
+2. Сопоставить имена Prisma connection strings с безопасной конфигурацией Worker, не извлекая значение `DATABASE_URL`. Если невозможно доказать используемый endpoint по метаданным, подготовить безопасную проверку на стороне Worker, которая выводит только hostname/тип endpoint без логирования логина, пароля, query-параметров или полного URL.
 3. Сравнить HTTP DB lifecycle с cron и Durable Object lifecycle. Проверить, не закрывается ли/не создаётся ли слишком много пулов и нет ли concurrency/connection pressure.
 4. Не делать массовый рефакторинг database layer. Если причина подтверждена — предложить минимальный изолированный PR с тестами, сохранив прежний lifecycle всех критичных подсистем.
 5. После изменения проверить Worker CI и тесты. Не merge без явного разрешения пользователя; после разрешённого merge проверить Cloudflare deploy.
