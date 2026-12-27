@@ -133,3 +133,7 @@ Callback query receipts are stored separately from the delivery queue so answeri
 ## Editing media captions
 
 The Bot API also supports `POST /api/v1/bot-api/editMessageCaption` with `message_id` and `caption` (a string up to 4000 characters). An empty string clears the caption. It only edits an active media message (photo, video, audio, voice, or document) authored by the authenticated bot, with an attachment in a plaintext conversation where the bot is still an active member. The attachment itself is not replaced or re-uploaded. E2EE messages and text-only messages cannot be edited through this method. Successful edits are relayed to active conversation members through the existing `message_updated` event.
+
+## Chat actions
+
+The Bot API supports `POST /api/v1/bot-api/sendChatAction` with JSON `{ "chat_id": "...", "action": "typing" }`. The bot must be an active member of the target conversation. The Worker records the existing short-lived typing state through `ChatService`; it expires automatically after seven seconds. At this stage, `typing` is the only supported action. Upload/recording indicators are intentionally rejected until SALLAM has corresponding user-visible states. This method does not create a message, alter receipts, or change E2EE behavior.
