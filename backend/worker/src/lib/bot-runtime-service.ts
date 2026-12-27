@@ -73,6 +73,10 @@ export class BotRuntimeService {
     return this.bot.runtimeUserId;
   }
 
+  get botId(): string {
+    return this.bot.id;
+  }
+
   async assertCanManageChat(chatIdValue: string | null) {
     const chatId = chatIdValue?.trim() ?? "";
     if (!/^[0-9a-f-]{36}$/i.test(chatId)) {
