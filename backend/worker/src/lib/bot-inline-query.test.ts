@@ -45,7 +45,7 @@ describe("Bot inline query creation", () => {
     const db = {
       bot: { findFirst: vi.fn().mockResolvedValue({ id: botId, username: "helper_bot", webhookUrl: null, webhookSecretHash: null }) },
       user: { findFirst: vi.fn().mockResolvedValue({ id: requesterUserId, username: "person", displayName: "Person" }) },
-      botInlineQuery: { count: vi.fn().mockResolvedValue(0) }, $transaction: transaction,
+      botInlineQuery: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }), count: vi.fn().mockResolvedValue(0) }, $transaction: transaction,
     } as never;
     const result = await createBotInlineQuery(db, botId, requesterUserId, { query: "hello" });
     expect(result).toMatchObject({ update_id: 7, delivery: "polling" });
@@ -57,7 +57,7 @@ describe("Bot inline query creation", () => {
     const db = {
       bot: { findFirst: vi.fn().mockResolvedValue({ id: "bot", username: "helper_bot" }) },
       user: { findFirst: vi.fn().mockResolvedValue({ id: "user", username: "person", displayName: "Person" }) },
-      botInlineQuery: { count: vi.fn().mockResolvedValue(20) }, $transaction: transaction,
+      botInlineQuery: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }), count: vi.fn().mockResolvedValue(20) }, $transaction: transaction,
     } as never;
     await expect(createBotInlineQuery(db, "bot", "user", { query: "hello" })).rejects.toMatchObject({ status: 429 });
     expect(transaction).not.toHaveBeenCalled();

@@ -51,6 +51,7 @@ export async function createBotInlineQuery(db: Db, botId: string, requesterUserI
   if (!bot) throw new ApiError(404, "NOT_FOUND", "Bot not found.");
   if (!requester) throw new ApiError(401, "UNAUTHORIZED", "A human SALLAM session is required.");
   const now = new Date();
+  await db.botInlineQuery.deleteMany({ where: { expiresAt: { lt: now } } });
   const recentCount = await db.botInlineQuery.count({ where: { botId, requesterUserId, createdAt: { gte: new Date(now.getTime() - 60_000) } } });
   if (recentCount >= 20) throw new ApiError(429, "RATE_LIMITED", "Too many inline queries. Try again shortly.");
   const queryId = crypto.randomUUID();
@@ -63,5 +64,5 @@ export async function createBotInlineQuery(db: Db, botId: string, requesterUserI
     await tx.botUpdate.create({ data: { botId, updateId, type: "inline_query", payload } });
     return { updateId };
   });
-  return { inline_query_id: queryId, update_id: saved.updateId, expires_at: expiresAt.toISOString(), delivery: bot.webhookUrl && bot.webhookSecretHash ? "webhook_or_polling" : "polling" };
+  return { inline_query_id: queryId, update_id: saved.updateId, expires_at: expiresAt.toISOString(), delivery: bot.webhookUrl && bot.webhookSecretHash ? "webhook" : "polling" };
 }
