@@ -6,6 +6,7 @@
 **Основной репозиторий:** `masterklick1/sallam-welcome-hub`  
 **Основная ветка:** `main`  
 **Последний подтверждённый commit main:** `871251272f6412ad5fa9378d42d108023f11d58a`  
+**Handoff PR:** [#266](https://github.com/masterklick1/sallam-welcome-hub/pull/266) (draft; журнал ведётся в этой ветке).
 **Cloudflare account:** SALLAM production account (ID хранится в рабочем контексте; секреты в документацию не записывать).
 
 ## Правила работы — обязательно
@@ -80,6 +81,15 @@ Control Center: https://sallam-control-center.masterklick1.workers.dev
 **Подтверждено:** запросы Control Center падают на этапе установления соединения PostgreSQL через Prisma adapter с сообщением `timeout exceeded when trying to connect`.
 
 **Не подтверждено:** что Worker использует direct endpoint вместо pooled. Это сильная проверяемая гипотеза с учётом Prisma guidance, но пока не доказана. Также не подтверждено, что причиной являются 14 параллельных count-запросов или сетевой сбой.
+
+### Диагностический PR #267
+
+- [PR #267](https://github.com/masterklick1/sallam-welcome-hub/pull/267) — draft, branch `diagnostics/prisma-db-endpoint-classification`.
+- Добавлен безопасный классификатор endpoint: `prisma-pooled`, `prisma-direct`, `other`, `missing`, `invalid`.
+- `/ready` отдаёт только класс endpoint; полный URL, hostname, логин, пароль и query параметры не раскрываются.
+- Добавлены unit tests для всех классов.
+- Изменены только `database.ts`, `database.test.ts`, `index.ts`; никаких секретов, DB или рабочих подсистем не меняли.
+- На момент проверки GitHub check-runs ещё не появились (0 check-runs); PR остаётся Draft. Перед merge дождаться CI и проверить все jobs.
 
 ### Следующие шаги
 
