@@ -261,6 +261,21 @@ export default function MessageBubble({
   const [callbackBusy, setCallbackBusy] = useState<string | null>(null)
   const [callbackNotice, setCallbackNotice] = useState<string | null>(null)
   const [copiedCodeIndex, setCopiedCodeIndex] = useState<number | null>(null)
+
+  useEffect(() => {
+    const handleCallbackAnswer = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        messageId?: string; text?: string | null; showAlert?: boolean;
+      }>).detail
+      if (!detail || detail.messageId !== message.id) return
+      const answerText = typeof detail.text === 'string' ? detail.text : ''
+      setCallbackNotice(answerText || 'Бот обработал действие')
+      setCallbackBusy(null)
+      if (detail.showAlert && answerText) window.alert(answerText)
+    }
+    window.addEventListener('sallam-bot-callback-answer', handleCallbackAnswer)
+    return () => window.removeEventListener('sallam-bot-callback-answer', handleCallbackAnswer)
+  }, [message.id])
   const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>(() => {
     if (message.isEncrypted) return {}
     const userId = readSallamSession()?.userId || 'anonymous'
