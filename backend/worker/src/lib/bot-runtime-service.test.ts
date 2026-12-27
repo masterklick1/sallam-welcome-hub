@@ -592,15 +592,25 @@ describe("SALLAM Bot API callback query answers", () => {
   it("answers only a live callback query owned by the authenticated bot", async () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const findFirst = vi.fn().mockResolvedValue({
+      requesterUserId: "requester-user-id", messageId: "message-id", answerText: "Saved", showAlert: true,
+    });
     const db = {
       bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
-      botCallbackQuery: { updateMany, findFirst: vi.fn() },
+      botCallbackQuery: { updateMany, findFirst },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
 
     await expect(runtime.answerCallbackQuery(callbackQueryId, {
       callback_query_id: callbackQueryId, text: "Saved", show_alert: true,
-    })).resolves.toEqual({ ok: true });
+    })).resolves.toEqual({
+      ok: true, notify: true, requesterUserId: "requester-user-id",
+      messageId: "message-id", text: "Saved", showAlert: true,
+    });
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { botId: bot.id, callbackQueryId },
+      select: { requesterUserId: true, messageId: true, answerText: true, showAlert: true },
+    });
     expect(updateMany).toHaveBeenCalledWith({
       where: { botId: bot.id, callbackQueryId, expiresAt: { gt: expect.any(Date) }, answeredAt: null },
       data: { answeredAt: expect.any(Date), answerText: "Saved", showAlert: true },
