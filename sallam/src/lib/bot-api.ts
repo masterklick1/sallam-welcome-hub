@@ -38,7 +38,7 @@ export interface BotRecord {
 
 interface ApiResponse<T> { success: boolean; data: T | null; error: { message?: string } | null }
 
-async function call<T>(path: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', body?: unknown): Promise<T> {
+async function call<T>(path: string, method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', body?: unknown): Promise<T> {
   const session = readSallamSession()
   if (!session?.accessToken) throw new Error('Сессия SALLAM недоступна. Войдите снова.')
   const send = (token: string) => fetch(`${API_BASE}${path}`, {
@@ -63,6 +63,28 @@ export function listBots(_ownerUserId?: string): Promise<BotRecord[]> {
 }
 export function createBot(_ownerUserId: string, input: { display_name: string; username: string; about?: string }): Promise<{ bot: BotRecord; api_token: string }> {
   return call('/api/v1/bots', 'POST', input)
+}
+export interface BotUpdateQueueStatus {
+  mode: 'webhook' | 'polling'
+  webhook_url: string | null
+  pending_update_count: number
+  oldest_pending: null | { update_id: number; created_at: string; delivery_attempts: number; next_attempt_at: string | null; last_error: string | null }
+  last_webhook_http_status: number | null
+  last_webhook_error: string | null
+  last_webhook_delivery_at: string | null
+}
+export function getBotUpdateQueueStatus(botId: string): Promise<BotUpdateQueueStatus> {
+  return call(`/api/v1/bots/${encodeURIComponent(botId)}/updates/status`, 'GET')
+}
+export interface BotCommand {
+  command: string
+  description: string
+}
+export function listBotCommands(botId: string): Promise<BotCommand[]> {
+  return call(`/api/v1/bots/${encodeURIComponent(botId)}/commands`, 'GET')
+}
+export function saveBotCommands(botId: string, commands: BotCommand[]): Promise<BotCommand[]> {
+  return call(`/api/v1/bots/${encodeURIComponent(botId)}/commands`, 'PUT', { commands })
 }
 export function updateBot(_ownerUserId: string, botId: string, input: { display_name?: string; username?: string; about?: string; welcome_message?: string; instructions?: string; auto_reply_enabled?: boolean }): Promise<BotRecord> {
   return call(`/api/v1/bots/${encodeURIComponent(botId)}`, 'PATCH', input)

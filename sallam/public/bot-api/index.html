@@ -1,0 +1,599 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1220">
+  <meta name="description" content="Полная документация SALLAM Bot API: создание бота, AI, Polling, Webhook, очередь обновлений, примеры кода и подключение с помощью ИИ.">
+  <title>SALLAM Bot Developer Center</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0b1220;--panel:#111c2d;--panel2:#152238;--line:#263750;--text:#e8eef8;--muted:#9eacc1;--brand:#6ee7f9;--brand2:#8b9cff;--good:#62d6a5;--warn:#ffd27a;--bad:#ff8f9b;--code:#07101d}
+    *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:86px}body{margin:0;background:radial-gradient(ellipse at 12% 0%,#17304c 0,transparent 36%),var(--bg);color:var(--text);font:15px/1.65 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+    a{color:var(--brand);text-decoration:none}a:hover{text-decoration:underline}button{font:inherit;cursor:pointer}
+    .top{position:sticky;top:0;z-index:20;background:#0b1220eF;backdrop-filter:blur(18px);border-bottom:1px solid var(--line)}
+    .topin{max-width:1240px;margin:auto;padding:12px 22px;display:flex;align-items:center;gap:14px;justify-content:space-between}
+    .brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.02em}.logo{width:34px;height:34px;border-radius:11px;background:linear-gradient(135deg,var(--brand),var(--brand2));color:#06101b;display:grid;place-items:center;font-weight:900}
+    .toplinks{display:flex;gap:16px;align-items:center;font-size:13px}.toplinks a{color:var(--muted)}.toplinks a:hover{color:var(--brand)}
+    .layout{max-width:1240px;margin:0 auto;padding:28px 22px 80px;display:grid;grid-template-columns:250px minmax(0,1fr);gap:28px}
+    aside{position:sticky;top:76px;align-self:start;max-height:calc(100vh - 96px);overflow:auto;padding:14px;border:1px solid var(--line);border-radius:16px;background:#101b2bba}
+    .navlabel{font-size:10px;color:#71839d;text-transform:uppercase;letter-spacing:.13em;margin:15px 8px 6px}.navlabel:first-child{margin-top:2px}
+    aside a{display:block;padding:6px 9px;border-radius:8px;color:var(--muted);font-size:12px}aside a:hover{background:#1a2b42;color:var(--text);text-decoration:none}
+    main{min-width:0}.hero{padding:36px 34px;border:1px solid #3b5b78;border-radius:22px;background:linear-gradient(120deg,#13263d,#17213a 60%,#1b2443);box-shadow:0 24px 70px #0003}
+    .eyebrow{color:var(--brand);font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}.hero h1{font-size:clamp(30px,5vw,48px);line-height:1.1;letter-spacing:-.04em;margin:12px 0}.hero p{max-width:760px;color:#c0cde0;font-size:16px}
+    .pills{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}.pill{border:1px solid #56718f;border-radius:999px;padding:5px 10px;color:#d6e7f8;font-size:11px}
+    .quick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:18px 0 34px}.quick a{display:block;padding:15px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--text)}.quick b{display:block;color:var(--brand);font-size:13px}.quick span{display:block;color:var(--muted);font-size:12px;margin-top:4px}
+    section{margin:36px 0;scroll-margin-top:86px}h2{font-size:25px;letter-spacing:-.025em;margin:0 0 12px}h3{font-size:17px;margin:22px 0 8px}h4{font-size:14px;margin:15px 0 6px}p{margin:9px 0;color:#c4cfde}ul,ol{padding-left:23px;color:#c4cfde}li{margin:5px 0}code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;color:#b9f5ff;font-size:.92em;overflow-wrap:anywhere}
+    .card{padding:19px;border:1px solid var(--line);border-radius:15px;background:var(--panel);margin:12px 0}.card h3:first-child{margin-top:0}
+    .note{border-left:3px solid var(--brand);padding:12px 15px;background:#102337;border-radius:0 10px 10px 0;margin:14px 0;color:#cfe0f3}.note.warn{border-color:var(--warn);background:#2a2417}.note.bad{border-color:var(--bad);background:#2b1922}.note.good{border-color:var(--good);background:#102820}
+    .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+    .step{padding:15px;border:1px solid var(--line);border-radius:13px;background:var(--panel)}.num{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:8px;background:#1e4960;color:var(--brand);font-weight:800;margin-right:7px}
+    pre{position:relative;overflow:auto;padding:18px 16px;background:var(--code);border:1px solid #263a53;border-radius:12px;color:#d6e5f5;font:12px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre;tab-size:2}
+    pre code{color:inherit;font-size:inherit}.copy{position:absolute;top:8px;right:8px;border:1px solid #40546d;border-radius:7px;background:#17263a;color:#cde7f3;padding:5px 8px;font-size:10px}.copy:hover{background:#24405c}
+    .endpoint{display:grid;grid-template-columns:60px minmax(0,1fr);gap:10px;padding:9px 11px;border-bottom:1px solid #263750;align-items:start}.endpoint:last-child{border-bottom:0}.method{font-size:10px;font-weight:900;padding:3px 5px;border-radius:5px;text-align:center;background:#173e35;color:#7df0bb}.method.post{background:#3a2c17;color:#ffd27a}.path{font:12px ui-monospace,monospace;color:#dce9f7;overflow-wrap:anywhere}.desc{font-size:11px;color:var(--muted);margin-top:3px}
+    table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:9px;border-bottom:1px solid var(--line);vertical-align:top}th{color:#a8bdd4;font-weight:700}td{color:#c6d2e2}
+    .small{font-size:12px;color:var(--muted)}.tag{font-size:10px;padding:2px 6px;border-radius:5px;background:#25364d;color:#d4e5f5}.footer{border-top:1px solid var(--line);padding-top:20px;color:var(--muted);font-size:12px}
+    .search{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#0c1727;color:var(--text);margin:5px 0 12px}
+    @media(max-width:900px){.layout{grid-template-columns:1fr;padding:16px}.layout aside{position:static;max-height:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px}.navlabel{grid-column:1/-1}.hero{padding:25px 21px}.quick,.grid3{grid-template-columns:1fr}.toplinks a:not(:last-child){display:none}}
+    @media(max-width:560px){.layout{padding:12px}.layout aside{grid-template-columns:1fr 1fr}.grid2{grid-template-columns:1fr}.endpoint{grid-template-columns:52px minmax(0,1fr)}.hero h1{font-size:32px}.topin{padding:10px 13px}}
+  </style>
+</head>
+<body>
+<header class="top"><div class="topin"><div class="brand"><div class="logo">S</div><span>SALLAM <span style="color:var(--brand)">BOT</span> DEVELOPER CENTER</span></div><nav class="toplinks"><a href="#start">Быстрый старт</a><a href="#api">API</a><a href="#ai">Подключить с ИИ</a><a href="/bot-api/openapi.json">OpenAPI JSON ↗</a></nav></div></header>
+<div class="layout">
+<aside>
+  <div class="navlabel">Начало</div><a href="#start">Быстрый старт</a><a href="#choose">Как подключить бота</a><a href="#limits">Возможности и ограничения</a>
+  <div class="navlabel">Получение событий</div><a href="#polling">Polling — получение запросами</a><a href="#webhook">Webhook — доставка на сервер</a><a href="#queue">Очередь и подтверждение</a><a href="#signature">Проверка подписи</a>
+  <div class="navlabel">Разработка</div><a href="#api">Методы Bot API</a><a href="#examples">Примеры кода</a><a href="#commands">Команды бота</a><a href="#ai">Подключение с помощью ИИ</a>
+  <div class="navlabel">Поддержка</div><a href="#security">Безопасность</a><a href="#errors">Ошибки и диагностика</a><a href="#checklist">Чек-лист запуска</a><a href="#faq">Вопросы и ответы</a>
+</aside>
+<main>
+  <div class="hero">
+    <div class="eyebrow">Официальная инструкция · публичная версия</div>
+    <h1>Создайте и подключите своего бота в SALLAM</h1>
+    <p>Пошаговое руководство от создания профиля до работающего помощника. Подойдёт без программиста, с помощью ИИ или для самостоятельной разработки на Node.js, Python и любом языке, который умеет отправлять HTTPS-запросы.</p>
+    <div class="pills"><span class="pill">REST API</span><span class="pill">Polling</span><span class="pill">Webhook + HMAC</span><span class="pill">AI assistant</span><span class="pill">Node.js / Python / cURL</span></div>
+  </div>
+  <div class="quick">
+    <a href="#start"><b>01 · Создать бота</b><span>Профиль, логин и безопасное хранение ключа</span></a>
+    <a href="#choose"><b>02 · Выбрать подключение</b><span>Встроенный AI, Polling или Webhook</span></a>
+    <a href="#examples"><b>03 · Запустить код</b><span>Готовые примеры для проверки API</span></a>
+  </div>
+
+  <section id="start">
+    <h2>1. Быстрый старт: от нуля до первого подключения</h2>
+    <p>Для создания профиля не нужно писать код. Программа или ИИ понадобятся только тогда, когда вы хотите собственную логику обработки сообщений.</p>
+    <div class="grid2">
+      <div class="step"><span class="num">1</span><b>Откройте SALLAM</b><p>Войдите в приложение, откройте раздел «Чат-боты» и выберите «Создать бота».</p></div>
+      <div class="step"><span class="num">2</span><b>Заполните профиль</b><p>Укажите название, уникальный логин (латинские буквы, цифры и подчёркивание) и описание.</p></div>
+      <div class="step"><span class="num">3</span><b>Сохраните API-токен</b><p>После создания токен показывается один раз. Скопируйте его в менеджер секретов или переменную окружения.</p></div>
+      <div class="step"><span class="num">4</span><b>Выберите способ запуска</b><p>Включите встроенные AI-ответы или подключите свой сервер через Polling либо Webhook. Эти два способа доставки событий взаимоисключающие.</p></div>
+    </div>
+    <div class="note warn"><b>Никому не отправляйте API-токен.</b> Не вставляйте его в публичные чаты с ИИ, репозитории GitHub, браузерный JavaScript или скриншоты. Если токен раскрыт — выпустите новый: старый перестанет работать.</div>
+    <p>Откройте приложение: <a href="https://sallam-go.lovable.app/" target="_blank" rel="noopener">SALLAM GO ↗</a>. После входа перейдите в «Настройки → Чат-боты».</p>
+  </section>
+
+  <section id="choose">
+    <h2>2. Как подключить бота: выберите свой путь</h2>
+    <div class="grid3">
+      <div class="card"><h3>Без кода — встроенный AI</h3><p>Подходит, если нужен помощник, который отвечает людям по вашим инструкциям и материалам.</p><p class="small">Включите «Автоматические ответы ИИ», заполните инструкции и при необходимости загрузите базу знаний.</p><a href="#limits">Ограничения AI →</a></div>
+      <div class="card"><h3>Polling — свой код</h3><p>Ваша программа сама периодически запрашивает новые события у SALLAM.</p><p class="small">Проще всего для первого запуска, локального теста и небольших проектов.</p><a href="#polling">Инструкция Polling →</a></div>
+      <div class="card"><h3>Webhook — свой сервер</h3><p>SALLAM сам отправляет POST-запрос на ваш публичный HTTPS-адрес при появлении события.</p><p class="small">Удобно для постоянно работающего сервиса. Нужен доступный извне сервер.</p><a href="#webhook">Инструкция Webhook →</a></div>
+    </div>
+    <div class="note">Не запускайте Polling и Webhook одновременно для одного бота. Если Webhook настроен, <code>getUpdates</code> вернёт HTTP 409. Сначала отключите Webhook, если хотите перейти на Polling.</div>
+  </section>
+
+  <section id="limits">
+    <h2>3. Что уже умеет бот и какие есть ограничения</h2>
+    <div class="card">
+      <h3>Встроенные возможности SALLAM</h3>
+      <ul>
+        <li>Создание отдельного профиля бота и его системной личности — бот не притворяется владельцем аккаунта.</li>
+        <li>API-токен для внешней программы, команды бота, получение событий через Polling и Webhook.</li>
+        <li>Встроенные AI-ответы в личных диалогах (DIRECT), если владелец включил эту функцию.</li>
+        <li>Инструкции для AI и база знаний: TXT, DOCX и PDF; ограничения загрузки отображаются в интерфейсе.</li>
+        <li>Отправка текста от имени бота через <code>sendMessage</code>, работа с командами, inline-запросами и callback-кнопками.</li>
+      </ul>
+    </div>
+    <div class="note warn"><b>Ограничения AI-ответов.</b> Встроенный AI отвечает только в личном диалоге DIRECT и только в незашифрованном (PLAINTEXT) чате. Групповые и E2EE-диалоги исключены. Не просите бота читать или раскрывать содержимое E2EE-чатов.</div>
+    <div class="note"><b>Права бота.</b> Внешний Bot API работает от отдельной личности бота. Запросы ограничены диалогами, в которых бот состоит. Для управления участниками и закрепления сообщений нужны соответствующие права в группе.</div>
+    <p>Если ваша задача не входит в перечисленные методы API, не считайте её поддерживаемой только потому, что похожая функция есть у других мессенджеров. Сначала проверьте список методов и ответы сервера.</p>
+  </section>
+
+  <section id="polling">
+    <h2>4. Polling: получать обновления самостоятельно</h2>
+    <p>Polling подходит, когда ваша программа сама обращается к SALLAM за новыми событиями. Метод <code>getUpdates</code> сейчас возвращает доступные события сразу; это короткий опрос, а не бесконечное long-poll ожидание. Между запросами делайте паузу.</p>
+    <h3>Шаги настройки</h3>
+    <ol>
+      <li>Убедитесь, что Webhook для этого бота отключён.</li>
+      <li>Сохраните токен в переменную окружения <code>SALLAM_BOT_TOKEN</code>.</li>
+      <li>Проверьте токен вызовом <code>getMe</code>.</li>
+      <li>Запрашивайте <code>getUpdates</code> с небольшим интервалом.</li>
+      <li>Обработайте каждое событие. Только после успешной обработки передвиньте <code>offset</code> на <code>update_id + 1</code>.</li>
+    </ol>
+    <h3>Параметры getUpdates</h3>
+    <table><thead><tr><th>Параметр</th><th>Тип</th><th>Назначение</th></tr></thead><tbody>
+      <tr><td><code>offset</code></td><td>integer</td><td>Запрашивать события начиная с этого ID. Передача положительного offset подтверждает и удаляет события с ID меньше него.</td></tr>
+      <tr><td><code>limit</code></td><td>integer</td><td>Количество событий в ответе, от 1 до 100. По умолчанию 100.</td></tr>
+      <tr><td><code>allowed_updates</code></td><td>JSON array</td><td>Необязательный фильтр типов событий, например <code>["message","callback_query"]</code>.</td></tr>
+    </tbody></table>
+    <div class="note bad"><b>Не подтверждайте событие до его обработки.</b> Если передвинуть offset раньше времени, SALLAM удалит более старые обновления из очереди. Сначала сохраните результат обработки у себя, затем подтвердите событие следующим offset.</div>
+    <h3>Проверка через cURL</h3>
+    <pre><button class="copy">Копировать</button><code>export SALLAM_BOT_TOKEN="ВСТАВЬТЕ_СВОЙ_ТОКЕН"
+curl -sS \
+  -H "Authorization: Bearer $SALLAM_BOT_TOKEN" \
+  "https://sallam-api.masterklick1.workers.dev/api/v1/bot-api/getMe"
+
+curl -sS \
+  -H "Authorization: Bearer $SALLAM_BOT_TOKEN" \
+  "https://sallam-api.masterklick1.workers.dev/api/v1/bot-api/getUpdates?limit=10"</code></pre>
+    <p class="small">Не вставляйте реальный токен в публичный терминал или запись экрана. Команды выше выполняйте на своём компьютере или сервере.</p>
+  </section>
+
+  <section id="webhook">
+    <h2>5. Webhook: получать события на свой HTTPS-сервер</h2>
+    <p>Webhook удобен, когда у вас уже есть сервер с публичным HTTPS-адресом. SALLAM отправляет на него JSON через POST. Сервер должен быстро ответить любым HTTP-кодом из диапазона 2xx, чтобы подтвердить доставку.</p>
+    <h3>Настройка через интерфейс SALLAM</h3>
+    <ol>
+      <li>Разверните собственный HTTPS endpoint, который принимает POST и читает исходное тело запроса.</li>
+      <li>Создайте длинный случайный секрет от 16 до 256 символов. Сохраните его у себя.</li>
+      <li>Откройте SALLAM → «Чат-боты» → выберите бота → «Доставка событий (Webhook)».</li>
+      <li>Укажите полный HTTPS URL и тот же секрет, затем нажмите «Сохранить webhook».</li>
+      <li>Нажмите «Тестовый апдейт». Это синтетическое тестовое событие, а не сообщение реального пользователя.</li>
+      <li>Проверьте ответ сервера, очередь, время последней доставки и ошибку, если она есть.</li>
+    </ol>
+    <div class="note warn">Webhook URL должен быть публичным HTTPS-адресом. localhost, локальные домены и IP-адреса не подходят. Не указывайте URL, к которому SALLAM не должен обращаться.</div>
+    <h3>Настройка через Bot API</h3>
+    <pre><button class="copy">Копировать</button><code>curl -X POST \
+  "https://sallam-api.masterklick1.workers.dev/api/v1/bot-api/setWebhook" \
+  -H "Authorization: Bearer $SALLAM_BOT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "url": "https://your-domain.example/sallam/webhook",
+    "secret_token": "YOUR_RANDOM_SECRET_16_TO_256_CHARS",
+    "drop_pending_updates": false
+  }'</code></pre>
+    <p>Параметр <code>drop_pending_updates</code> по умолчанию должен оставаться <code>false</code>. Значение <code>true</code> удалит ожидающие события. Не включайте его, если не уверены, что очередь можно потерять.</p>
+  </section>
+
+  <section id="queue">
+    <h2>6. Очередь обновлений: что означает каждый показатель</h2>
+    <div class="card">
+      <p><b>Ожидающие обновления</b> — количество событий, которые ещё не подтверждены успешной доставкой Webhook или offset в Polling.</p>
+      <p><b>Самое старое событие</b> — событие, которое SALLAM пытается доставить первым. Для одного бота порядок по update_id сохраняется.</p>
+      <p><b>Попытки доставки</b> — сколько раз Worker уже пытался отправить самое старое событие на Webhook.</p>
+      <p><b>Следующая попытка</b> — время повторной отправки после ошибки.</p>
+      <p><b>Последний HTTP-статус</b> — последний ответ endpoint Webhook, например 200, 204 или 500.</p>
+    </div>
+    <h3>Как работает подтверждение и повторная доставка</h3>
+    <ul>
+      <li>Ответ Webhook с кодом 2xx подтверждает событие, после чего оно удаляется из очереди.</li>
+      <li>Не-2xx, таймаут или сетевой сбой оставляет событие в очереди.</li>
+      <li>Повторные попытки используют экспоненциальную задержку: первая — примерно через минуту, далее интервал растёт и ограничен одним часом.</li>
+      <li>Доставка имеет семантику at-least-once: в редком случае одно событие может прийти повторно. Ваш обработчик обязан быть идемпотентным.</li>
+      <li>Используйте пару <code>(bot_id, update_id)</code> как уникальный ключ события в своей базе.</li>
+      <li>Если старое событие находится в ожидании повторной попытки, последующие события этого бота не обгоняют его.</li>
+    </ul>
+    <div class="note good">Если очередь растёт: сначала проверьте доступность HTTPS endpoint, подпись, время ответа и HTTP-код. Не очищайте очередь без понимания последствий.</div>
+    <h3>Проверка состояния через API</h3>
+    <pre><button class="copy">Копировать</button><code>curl -sS \
+  -H "Authorization: Bearer $SALLAM_BOT_TOKEN" \
+  "https://sallam-api.masterklick1.workers.dev/api/v1/bot-api/getWebhookInfo"</code></pre>
+    <p>Ответ включает <code>url</code>, <code>pending_update_count</code>, а при наличии ошибки — описание последней ошибки и HTTP-статус.</p>
+    <h3>Переключение с Webhook на Polling</h3>
+    <pre><button class="copy">Копировать</button><code>curl -X POST \
+  "https://sallam-api.masterklick1.workers.dev/api/v1/bot-api/deleteWebhook" \
+  -H "Authorization: Bearer $SALLAM_BOT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"drop_pending_updates": false}'</code></pre>
+    <p>При <code>false</code> ожидающие события сохраняются и становятся доступными через <code>getUpdates</code>. Если указать <code>true</code>, очередь будет удалена.</p>
+  </section>
+
+  <section id="signature">
+    <h2>7. Проверка подписи Webhook — обязательно</h2>
+    <p>Каждый webhook содержит заголовки:</p>
+    <ul><li><code>X-Sallam-Signature: sha256=...</code> — HMAC-SHA256 подпись тела запроса.</li><li><code>X-Sallam-Bot-Id</code> — ID бота.</li><li><code>X-Sallam-Update-Id</code> — ID события в очереди.</li></ul>
+    <div class="note warn">Схема подписи SALLAM специфична. Ключ HMAC — это UTF-8 строка hex-дайджеста SHA-256 от вашего исходного секрета. Это не сам исходный секрет и не 32 бинарных байта digest.</div>
+    <h3>Пример проверки в Node.js</h3>
+    <pre><button class="copy">Копировать</button><code>import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+
+// rawBody — исходные байты HTTP body ДО JSON.parse.
+// secret — тот же секрет, который вы указали в SALLAM.
+function verifySallamWebhook(rawBody, signatureHeader, secret) {
+  if (!Buffer.isBuffer(rawBody) || typeof signatureHeader !== "string") return false;
+
+  const secretHashHex = createHash("sha256")
+    .update(secret, "utf8")
+    .digest("hex");
+
+  const expected = "sha256=" + createHmac(
+    "sha256",
+    Buffer.from(secretHashHex, "utf8")
+  ).update(rawBody).digest("hex");
+
+  const receivedBuffer = Buffer.from(signatureHeader, "utf8");
+  const expectedBuffer = Buffer.from(expected, "utf8");
+
+  return receivedBuffer.length === expectedBuffer.length
+    && timingSafeEqual(receivedBuffer, expectedBuffer);
+}</code></pre>
+    <p>Сначала прочитайте тело как raw bytes, проверьте подпись, и только потом разбирайте JSON. Сравнивайте подпись безопасным способом, не обычным оператором равенства.</p>
+    <h3>Минимальный HTTP endpoint на Node.js</h3>
+    <p>Этот пример принимает webhook, проверяет подпись, разбирает событие и отвечает 204. В реальном проекте замените блок <code>processOnce</code> транзакционной записью в свою базу с уникальным ключом <code>(bot_id, update_id)</code>. При временной ошибке обработки верните 500, чтобы SALLAM повторил доставку.</p>
+    <pre><button class="copy">Копировать</button><code>import { createServer } from "node:http";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+
+const SECRET = process.env.SALLAM_WEBHOOK_SECRET;
+if (!SECRET) throw new Error("Set SALLAM_WEBHOOK_SECRET");
+
+function verify(rawBody, signature) {
+  if (typeof signature !== "string") return false;
+  const key = createHash("sha256").update(SECRET, "utf8").digest("hex");
+  const expected = "sha256=" + createHmac("sha256", Buffer.from(key, "utf8"))
+    .update(rawBody).digest("hex");
+  const a = Buffer.from(signature, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+async function processOnce(botId, updateId, update) {
+  // TODO: сохранить botId + updateId в БД с UNIQUE constraint.
+  // Если такой ключ уже обработан — просто вернуть результат без повтора.
+  console.log("Received update", botId, updateId, update.type);
+}
+
+createServer(async (req, res) => {
+  if (req.method !== "POST" || req.url !== "/sallam/webhook") {
+    res.writeHead(404).end();
+    return;
+  }
+
+  try {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > 1024 * 1024) {
+        res.writeHead(413).end();
+        return;
+      }
+      chunks.push(chunk);
+    }
+    const rawBody = Buffer.concat(chunks);
+    if (!verify(rawBody, req.headers["x-sallam-signature"])) {
+      res.writeHead(401).end();
+      return;
+    }
+
+    const botId = String(req.headers["x-sallam-bot-id"] || "");
+    const updateId = String(req.headers["x-sallam-update-id"] || "");
+    const update = JSON.parse(rawBody.toString("utf8"));
+    if (!botId || !/^\d+$/.test(updateId)) {
+      res.writeHead(400).end();
+      return;
+    }
+
+    await processOnce(botId, updateId, update);
+    res.writeHead(204).end();
+  } catch (error) {
+    console.error("Webhook processing failed:", error.message);
+    res.writeHead(500).end();
+  }
+}).listen(3000, "0.0.0.0", () => {
+  console.log("SALLAM webhook listening on port 3000");
+});</code></pre>
+    <div class="note">В примере нет готовой базы данных: обработчик должен сохранить событие до ответа 2xx. Если вернуть 2xx до сохранения, а затем потерять задачу, событие будет потеряно. Если вернуть 500 после успешной записи, возможен повтор — поэтому нужна дедупликация.</div>
+  </section>
+
+  <section id="api">
+    <h2>8. Bot API: адрес, авторизация и методы</h2>
+    <div class="card"><b>Базовый адрес API</b><pre><button class="copy">Копировать</button><code>https://sallam-api.masterklick1.workers.dev/api/v1/bot-api</code></pre><b>Заголовок авторизации</b><pre><button class="copy">Копировать</button><code>Authorization: Bearer YOUR_SALLAM_BOT_TOKEN</code></pre><p class="small">Все методы возвращают JSON-конверт <code>{ success, data, error }</code>. Проверяйте и HTTP-статус, и поле <code>success</code>.</p></div>
+    <input class="search" id="apiSearch" placeholder="Найти метод API, например sendMessage или getUpdates" aria-label="Поиск по методам API">
+    <div class="card" id="endpointList">
+      <h3>Получение данных — GET</h3>
+      <div class="endpoint"><span class="method">GET</span><div><div class="path">/getMe</div><div class="desc">Проверить токен и получить профиль бота.</div></div></div>
+      <div class="endpoint"><span class="method">GET</span><div><div class="path">/getUpdates?offset=&limit=&allowed_updates=</div><div class="desc">Получить очередь событий и подтвердить ранее обработанные offset.</div></div></div>
+      <div class="endpoint"><span class="method">GET</span><div><div class="path">/getWebhookInfo</div><div class="desc">Состояние Webhook и количество ожидающих обновлений.</div></div></div>
+      <div class="endpoint"><span class="method">GET</span><div><div class="path">/getMyCommands</div><div class="desc">Получить список команд бота.</div></div></div>
+      <div class="endpoint"><span class="method">GET</span><div><div class="path">/getChat?chat_id=...</div><div class="desc">Метаданные чата, в котором состоит бот.</div></div></div>
+      <div class="endpoint"><span class="method">GET</span><div><div class="path">/getChatMember?chat_id=...&user_id=...</div><div class="desc">Проверить статус участника.</div></div></div>
+      <div class="endpoint"><span class="method">GET</span><div><div class="path">/getChatAdministrators?chat_id=...</div><div class="desc">Получить администраторов чата.</div></div></div>
+      <div class="endpoint"><span class="method">GET</span><div><div class="path">/getChatMemberCount?chat_id=...</div><div class="desc">Количество активных участников.</div></div></div>
+      <div class="endpoint"><span class="method">GET</span><div><div class="path">/getChatHistory?chat_id=...&cursor=...</div><div class="desc">История чата с пагинацией; доступна только участнику, в пределах разрешений API.</div></div></div>
+      <div class="endpoint"><span class="method">GET</span><div><div class="path">/getFile?file_id=...</div><div class="desc">Метаданные файла из доступного боту plaintext-чата.</div></div></div>
+      <div class="endpoint"><span class="method">GET</span><div><div class="path">/downloadFile?file_id=...</div><div class="desc">Скачать файл с повторной проверкой доступа.</div></div></div>
+      <h3>Изменение данных — POST</h3>
+      <div class="endpoint"><span class="method post">POST</span><div><div class="path">/sendMessage</div><div class="desc">Отправить текстовое сообщение. Требует chat_id, text и стабильный client_message_id.</div></div></div>
+      <div class="endpoint"><span class="method post">POST</span><div><div class="path">/sendPhoto · /sendVideo · /sendDocument</div><div class="desc">Отправить файл поддерживаемого типа через существующий upload-контракт.</div></div></div>
+      <div class="endpoint"><span class="method post">POST</span><div><div class="path">/sendChatAction</div><div class="desc">Показать действие typing в чате.</div></div></div>
+      <div class="endpoint"><span class="method post">POST</span><div><div class="path">/setWebhook · /deleteWebhook</div><div class="desc">Включить или выключить Webhook; можно явно сохранить или удалить очередь.</div></div></div>
+      <div class="endpoint"><span class="method post">POST</span><div><div class="path">/setMyCommands · /deleteMyCommands</div><div class="desc">Создать/заменить или очистить команды бота.</div></div></div>
+      <div class="endpoint"><span class="method post">POST</span><div><div class="path">/answerCallbackQuery · /answerInlineQuery</div><div class="desc">Ответить на нажатие inline-кнопки или inline-запрос.</div></div></div>
+      <div class="endpoint"><span class="method post">POST</span><div><div class="path">/editMessageText · /editMessageCaption · /editMessageReplyMarkup · /deleteMessage</div><div class="desc">Изменить или удалить собственное сообщение бота в доступном чате.</div></div></div>
+      <div class="endpoint"><span class="method post">POST</span><div><div class="path">/pinChatMessage · /unpinChatMessage</div><div class="desc">Закрепить или открепить сообщение при наличии прав.</div></div></div>
+      <div class="endpoint"><span class="method post">POST</span><div><div class="path">/addChatMember · /kickChatMember · /promoteChatMember · /demoteChatMember</div><div class="desc">Управление участниками группы в рамках разрешений бота.</div></div></div>
+      <div class="endpoint"><span class="method post">POST</span><div><div class="path">/setChatTitle · /setChatDescription</div><div class="desc">Изменить название или описание группы при наличии прав.</div></div></div>
+    </div>
+    <p class="small">Это перечень методов, включённых в текущий runtime-контракт. Для точных схем параметров используйте <a href="/bot-api/openapi.json">OpenAPI JSON</a> и проверяйте ограничения конкретного метода. Методы не дают доступ к чужим чатам по одному только UUID.</p>
+  </section>
+
+  <section id="examples">
+    <h2>9. Готовые примеры кода</h2>
+    <h3>Node.js 20+: Polling-бот с ответом на сообщения</h3>
+    <p>Пример использует стандартный <code>fetch</code>. Сначала задайте переменную окружения <code>SALLAM_BOT_TOKEN</code>. Стабильный <code>client_message_id</code> не позволяет создать дубль при повторной обработке одного события.</p>
+    <pre><button class="copy">Копировать</button><code>import { setTimeout as sleep } from "node:timers/promises";
+
+const API = "https://sallam-api.masterklick1.workers.dev/api/v1/bot-api";
+const TOKEN = process.env.SALLAM_BOT_TOKEN;
+if (!TOKEN) throw new Error("Set SALLAM_BOT_TOKEN first");
+
+async function call(method, params = {}) {
+  const url = new URL(API + "/" + method);
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
+  }
+  const response = await fetch(url, {
+    headers: { Authorization: "Bearer " + TOKEN }
+  });
+  const result = await response.json();
+  if (!response.ok || !result.success) {
+    throw new Error(result.error?.message || ("HTTP " + response.status));
+  }
+  return result.data;
+}
+
+async function sendMessage(chatId, text, updateId) {
+  const response = await fetch(API + "/sendMessage", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + TOKEN,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      chat_id: chatId,
+      text,
+      client_message_id: "sallam-update-" + updateId
+    })
+  });
+  const result = await response.json();
+  if (!response.ok || !result.success) {
+    throw new Error(result.error?.message || ("HTTP " + response.status));
+  }
+  return result.data;
+}
+
+async function main() {
+  const me = await call("getMe");
+  console.log("Connected as @" + me.username);
+
+  let offset = 0;
+  while (true) {
+    try {
+      const updates = await call("getUpdates", { offset, limit: 100 });
+      for (const update of updates) {
+        if (update.type === "message" && update.text) {
+          await sendMessage(
+            update.chat_id,
+            "Вы написали: " + update.text,
+            update.update_id
+          );
+        }
+        // Подтверждаем событие только после успешной обработки.
+        offset = update.update_id + 1;
+      }
+    } catch (error) {
+      console.error("Polling error:", error.message);
+      await sleep(2000);
+    }
+    await sleep(1000);
+  }
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});</code></pre>
+    <div class="note">Для реального проекта сохраняйте offset в постоянной базе данных, а не только в памяти процесса. Если сервер перезапустится, он должен продолжить с последнего успешно обработанного события.</div>
+    <h3>Python 3: проверить токен и получить события</h3>
+    <pre><button class="copy">Копировать</button><code>import os
+import json
+import time
+import urllib.parse
+import urllib.request
+
+API = "https://sallam-api.masterklick1.workers.dev/api/v1/bot-api"
+TOKEN = os.environ["SALLAM_BOT_TOKEN"]
+
+def get(method, params=None):
+    query = urllib.parse.urlencode(params or {})
+    url = API + "/" + method + (("?" + query) if query else "")
+    request = urllib.request.Request(
+        url,
+        headers={"Authorization": "Bearer " + TOKEN}
+    )
+    with urllib.request.urlopen(request, timeout=15) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    if not payload.get("success"):
+        raise RuntimeError(payload.get("error", {}).get("message", "API error"))
+    return payload["data"]
+
+print("Connected:", get("getMe")["username"])
+
+offset = 0
+while True:
+    try:
+        updates = get("getUpdates", {"offset": offset, "limit": 50})
+        for update in updates:
+            print("Update:", update["update_id"], update["type"])
+            # Сохраните событие в своей базе до подтверждения offset.
+            offset = update["update_id"] + 1
+    except Exception as error:
+        print("Polling error:", error)
+        time.sleep(2)
+    time.sleep(1)</code></pre>
+    <h3>Формат ответа API</h3>
+    <pre><button class="copy">Копировать</button><code>{
+  "success": true,
+  "data": {
+    "id": "message-or-bot-id",
+    "..."
+  },
+  "error": null
+}</code></pre>
+  </section>
+
+  <section id="commands">
+    <h2>10. Команды бота</h2>
+    <p>Команды отображаются в меню бота и помогают пользователю понять, какие действия доступны. Команды не выполняют логику сами по себе: ваша программа должна распознать текст команды и ответить.</p>
+    <pre><button class="copy">Копировать</button><code>curl -X POST \
+  "https://sallam-api.masterklick1.workers.dev/api/v1/bot-api/setMyCommands" \
+  -H "Authorization: Bearer $SALLAM_BOT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "commands": [
+      {"command":"start","description":"Начать работу"},
+      {"command":"help","description":"Показать помощь"},
+      {"command":"status","description":"Проверить состояние"}
+    ]
+  }'</code></pre>
+    <p>Имя команды: 1–32 символа, только строчные латинские буквы, цифры и подчёркивание; без символа <code>/</code>. Описание: 1–256 символов. Максимум 100 уникальных команд. Владелец также может управлять командами в интерфейсе SALLAM без использования API-токена.</p>
+  </section>
+
+  <section id="ai">
+    <h2>11. Как подключить бота с помощью ИИ</h2>
+    <p>Можно попросить ChatGPT, Claude, Gemini или другой ИИ написать программу под вашу задачу. Сначала создайте бота в SALLAM и сохраните токен. Не вставляйте настоящий токен в общий чат ИИ — используйте переменную окружения и подставьте секрет самостоятельно на своём компьютере.</p>
+    <div class="card">
+      <h3>Готовый запрос для ИИ — скопируйте целиком</h3>
+      <pre><button class="copy">Копировать</button><code>Ты — опытный backend-разработчик. Создай полностью рабочую программу
+для подключения бота к SALLAM Messenger Bot API.
+
+Документация:
+https://sallam-go.lovable.app/bot-api/
+
+OpenAPI:
+https://sallam-go.lovable.app/bot-api/openapi.json
+
+API base:
+https://sallam-api.masterklick1.workers.dev/api/v1/bot-api
+
+Требования:
+1. Используй только реально описанные в документации методы SALLAM.
+2. Не используй Telegram Bot API и не придумывай несовместимые endpoints.
+3. Авторизация только через Authorization: Bearer из переменной
+   окружения SALLAM_BOT_TOKEN.
+4. Никогда не записывай токен в исходный код, логи или ответы пользователю.
+5. Реализуй выбранный мной способ: [POLLING ИЛИ WEBHOOK].
+6. Для Polling сохраняй offset в постоянном хранилище и подтверждай
+   update только после успешной обработки.
+7. Для отправки сообщений используй стабильный client_message_id,
+   чтобы повторы не создавали дубли.
+8. Для Webhook проверяй X-Sallam-Signature по официальному алгоритму
+   SALLAM и исходным байтам HTTP body до JSON.parse.
+9. Учитывай at-least-once доставку и дедупликацию по bot_id + update_id.
+10. Добавь обработку ошибок, таймауты, graceful shutdown и понятные логи
+    без секретов.
+11. Добавь .env.example, README с запуском, тесты и Dockerfile
+    (если он нужен).
+12. Перед финальным ответом проверь, что все методы и поля существуют
+    в документации. Если возможности нет — честно обозначь это.
+
+Моя задача для бота:
+[ОПИШИТЕ, ЧТО ДОЛЖЕН ДЕЛАТЬ БОТ]
+
+Язык и среда:
+[Node.js / Python / другой язык]
+
+Не проси меня публиковать API-токен. Покажи команды запуска и объясни,
+куда безопасно вставить SALLAM_BOT_TOKEN локально.</code></pre>
+    </div>
+    <h3>Что сообщить ИИ о своей задаче</h3>
+    <ul><li>Название и назначение бота: поддержка, магазин, запись, FAQ, уведомления и т. п.</li><li>Какие сообщения он должен принимать и как отвечать.</li><li>Нужны ли база данных, панель администратора, расписание и интеграции.</li><li>Где будет работать программа: ваш компьютер, VPS, Cloudflare Worker или другой хостинг.</li><li>Нужен ли Polling или у вас уже есть публичный HTTPS-сервер для Webhook.</li></ul>
+    <div class="note warn">ИИ может ошибаться. Попросите его сверить каждый endpoint с OpenAPI, а затем протестируйте программу на отдельном тестовом боте. Никогда не выдавайте ИИ секретный токен, пароль от сервера или доступ к рабочей базе.</div>
+  </section>
+
+  <section id="security">
+    <h2>12. Безопасность и правила эксплуатации</h2>
+    <ul>
+      <li>Храните токен только в переменных окружения или Secret Manager. Не используйте токен в клиентском JavaScript, мобильном приложении или публичном репозитории.</li>
+      <li>Используйте HTTPS для Webhook. Проверяйте подпись каждого входящего запроса и не доверяйте одному только IP или User-Agent.</li>
+      <li>Делайте обработчик идемпотентным: событие может быть доставлено повторно.</li>
+      <li>Ограничивайте размер входящих запросов и время обработки. Не выполняйте тяжёлые задачи до HTTP-ответа Webhook — поставьте их в собственную очередь.</li>
+      <li>Не пытайтесь обращаться к чужому чату, угадывая UUID. Сервер проверяет членство бота и права на каждую операцию.</li>
+      <li>Не передавайте боту секреты, ключи E2EE или личные данные, которые не нужны для его задачи.</li>
+      <li>При утечке токена отзовите или перевыпустите его и обновите секреты во всех местах, где работала интеграция.</li>
+    </ul>
+  </section>
+
+  <section id="errors">
+    <h2>13. Ошибки и диагностика</h2>
+    <table><thead><tr><th>HTTP</th><th>Что означает</th><th>Что проверить</th></tr></thead><tbody>
+      <tr><td><code>401</code></td><td>Токен отсутствует, неверен или отозван.</td><td>Заголовок Bearer, переменную окружения, не был ли токен перевыпущен.</td></tr>
+      <tr><td><code>404</code></td><td>Метод, чат, файл или объект не найден либо недоступен этому боту.</td><td>URL метода, chat_id, членство бота и доступность сообщения.</td></tr>
+      <tr><td><code>409</code></td><td>Конфликт режима или состояния.</td><td>Чаще всего Webhook включён, а программа вызывает getUpdates. Отключите Webhook.</td></tr>
+      <tr><td><code>422</code></td><td>Неверные параметры запроса.</td><td>Названия полей, типы, длину текста, client_message_id и формат JSON.</td></tr>
+      <tr><td><code>5xx</code></td><td>Временная серверная ошибка или недоступность зависимости.</td><td>Повторите запрос с задержкой и сохраните безопасный диагностический лог.</td></tr>
+      <tr><td>Webhook queue растёт</td><td>События не подтверждаются endpoint.</td><td>HTTPS, подпись, HTTP 2xx, таймаут, доступность сервера, дедупликацию.</td></tr>
+    </tbody></table>
+    <p>Формат ошибки: <code>{ "success": false, "data": null, "error": { "code": "...", "message": "..." } }</code>. Не публикуйте в тикетах токены, секреты Webhook и полные приватные тела сообщений.</p>
+  </section>
+
+  <section id="checklist">
+    <h2>14. Чек-лист перед запуском</h2>
+    <div class="card">
+      <ol>
+        <li>Бот создан, username уникален, профиль заполнен.</li>
+        <li>Токен сохранён в секрете, не попал в Git и логи.</li>
+        <li>Выбран только один способ доставки: Polling или Webhook.</li>
+        <li><code>getMe</code> возвращает ваш профиль бота.</li>
+        <li>Тестовое событие успешно обработано, если вы используете Webhook.</li>
+        <li>Polling offset хранится надёжно и обновляется после успешной обработки.</li>
+        <li>Повторная доставка не создаёт дубликаты.</li>
+        <li>Бот отвечает только в доступных ему чатах и не пытается получить E2EE-содержимое.</li>
+        <li>Логи не содержат токенов, секретов и лишних личных данных.</li>
+        <li>После теста проверены очередь и последняя ошибка доставки.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="faq">
+    <h2>15. Частые вопросы</h2>
+    <div class="card"><h3>Можно ли создать бота без программирования?</h3><p>Да. Профиль создаётся в SALLAM. Для автоматических ответов можно использовать встроенный AI: включить автоответы, заполнить инструкции и добавить документы в базу знаний.</p></div>
+    <div class="card"><h3>Что выбрать: Polling или Webhook?</h3><p>Для первого запуска проще Polling. Для постоянно работающего сервера обычно удобнее Webhook. Не включайте оба режима одновременно.</p></div>
+    <div class="card"><h3>Почему getUpdates возвращает 409?</h3><p>У бота настроен Webhook. Отключите его методом deleteWebhook или в настройках бота.</p></div>
+    <div class="card"><h3>Почему тестовый апдейт не отвечает пользователю?</h3><p>Тестовый апдейт проверяет постановку события в очередь и доставку на Webhook или в Polling. Он не является реальным сообщением в пользовательском чате и не доказывает работу всей бизнес-логики.</p></div>
+    <div class="card"><h3>Почему AI не отвечает в группе или E2EE-чате?</h3><p>Встроенные AI-ответы ограничены личными plaintext-диалогами. Группы и E2EE исключены по архитектурным и приватностным причинам.</p></div>
+    <div class="card"><h3>Почему webhook приходит дважды?</h3><p>Доставка at-least-once. Если ваш сервер обработал событие, но SALLAM не получил подтверждение, событие может быть отправлено повторно. Сохраняйте обработанные пары bot_id + update_id.</p></div>
+    <div class="card"><h3>Можно ли использовать Telegram-библиотеку?</h3><p>Можно повторно использовать HTTP-клиент и общие идеи, но не предполагайте полную совместимость Telegram API. Используйте только методы, схемы и подпись, описанные в документации SALLAM.</p></div>
+  </section>
+
+  <div class="footer">
+    <b>SALLAM Bot Developer Center</b><br>
+    Документация относится к текущему публичному контракту Bot API. Перед обновлением интеграции сверяйте методы с <a href="/bot-api/openapi.json">OpenAPI JSON</a> и тестируйте изменения на отдельном боте.<br>
+    API: <a href="https://sallam-api.masterklick1.workers.dev/">sallam-api.masterklick1.workers.dev</a> · Приложение: <a href="https://sallam-go.lovable.app/">SALLAM GO</a>
+  </div>
+</main>
+</div>
+<script>
+  document.querySelectorAll(".copy").forEach(function(button){
+    button.addEventListener("click", async function(){
+      const code = button.parentElement.querySelector("code");
+      if (!code) return;
+      try {
+        await navigator.clipboard.writeText(code.innerText);
+        const old = button.innerText;
+        button.innerText = "Скопировано";
+        setTimeout(function(){ button.innerText = old; }, 1400);
+      } catch (_) {
+        button.innerText = "Выделите код вручную";
+      }
+    });
+  });
+  const search = document.getElementById("apiSearch");
+  if (search) search.addEventListener("input", function(){
+    const query = search.value.toLowerCase().trim();
+    document.querySelectorAll("#endpointList .endpoint").forEach(function(row){
+      row.style.display = row.innerText.toLowerCase().includes(query) ? "grid" : "none";
+    });
+  });
+</script>
+</body>
+</html>

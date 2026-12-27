@@ -697,3 +697,121 @@ describe("BotService callback query updates", () => {
     expect(result).toMatchObject({ update_id: 17, webhook: true });
   });
 });
+
+
+describe("BotService owner-managed commands", () => {
+  const botId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f4";
+  const ownerId = "human-owner-id";
+
+  function commandDatabase(commands: unknown[] = []) {
+    const bot = { id: botId, ownerUserId: ownerId, commands };
+    const findFirst = vi.fn().mockResolvedValue(bot);
+    const update = vi.fn().mockImplementation(async ({ data }) => ({ ...bot, ...data }));
+    const db = { bot: { findFirst, update } } as never;
+    return { db, findFirst, update };
+  }
+
+  it("returns the owner's saved commands", async () => {
+    const commands = [{ command: "start", description: "Start the bot" }];
+    const state = commandDatabase(commands);
+    await expect(new BotService(state.db, ownerId).listCommands(botId)).resolves.toEqual(commands);
+    expect(state.findFirst).toHaveBeenCalledWith({ where: { id: botId, ownerUserId: ownerId } });
+  });
+
+  it("validates and persists a complete command list for its owner", async () => {
+    const state = commandDatabase();
+    const commands = [
+      { command: "start", description: "Start the bot" },
+      { command: "help", description: "Show help" },
+    ];
+    await expect(new BotService(state.db, ownerId).updateCommands(botId, { commands })).resolves.toEqual(commands);
+    expect(state.update).toHaveBeenCalledWith({ where: { id: botId }, data: { commands } });
+  });
+
+  it("rejects duplicates, invalid names, empty descriptions and more than 100 commands", async () => {
+    const state = commandDatabase();
+    const service = new BotService(state.db, ownerId);
+    await expect(service.updateCommands(botId, { commands: [
+      { command: "help", description: "Help" },
+      { command: "help", description: "Duplicate" },
+    ] })).rejects.toMatchObject({ status: 422 });
+    await expect(service.updateCommands(botId, { commands: [{ command: "Bad Name", description: "Invalid" }] }))
+      .rejects.toMatchObject({ status: 422 });
+    await expect(service.updateCommands(botId, { commands: [{ command: "help", description: "  " }] }))
+      .rejects.toMatchObject({ status: 422 });
+    await expect(service.updateCommands(botId, { commands: Array.from({ length: 101 }, (_, index) => ({
+      command: "cmd" + index, description: "Command",
+    })) })).rejects.toMatchObject({ status: 422 });
+    expect(state.update).not.toHaveBeenCalled();
+  });
+
+  it("does not expose or update commands for another owner's bot", async () => {
+    const state = commandDatabase();
+    state.findFirst.mockResolvedValue(null);
+    const service = new BotService(state.db, "different-owner");
+    await expect(service.listCommands(botId)).rejects.toMatchObject({ status: 404 });
+    await expect(service.updateCommands(botId, { commands: [{ command: "help", description: "Help" }] }))
+      .rejects.toMatchObject({ status: 404 });
+    expect(state.update).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("BotService owner update queue status", () => {
+  it("returns delivery mode, pending count and oldest retry details for the owner", async () => {
+    const deliveredAt = new Date("2026-12-27T12:30:00.000Z");
+    const nextAttemptAt = new Date("2026-12-27T12:31:00.000Z");
+    const botFindFirst = vi.fn().mockResolvedValue({
+      id: "bot-id",
+      ownerUserId: "owner-id",
+      webhookUrl: "https://hooks.example.test/sallam",
+      webhookLastStatus: 503,
+      webhookLastError: "Webhook returned HTTP 503",
+      webhookLastDeliveryAt: deliveredAt,
+    });
+    const count = vi.fn().mockResolvedValue(3);
+    const findOldest = vi.fn().mockResolvedValue({
+      updateId: 41,
+      createdAt: new Date("2026-12-27T12:00:00.000Z"),
+      deliveryAttempts: 2,
+      nextAttemptAt,
+      lastDeliveryError: "Webhook returned HTTP 503",
+    });
+    const db = {
+      bot: { findFirst: botFindFirst },
+      botUpdate: { count, findFirst: findOldest },
+    } as never;
+
+    const result = await new BotService(db, "owner-id").getUpdateQueueStatus("bot-id");
+    expect(botFindFirst).toHaveBeenCalledWith({ where: { id: "bot-id", ownerUserId: "owner-id" } });
+    expect(count).toHaveBeenCalledWith({ where: { botId: "bot-id" } });
+    expect(findOldest).toHaveBeenCalledWith({
+      where: { botId: "bot-id" },
+      orderBy: { updateId: "asc" },
+      select: { updateId: true, createdAt: true, deliveryAttempts: true, nextAttemptAt: true, lastDeliveryError: true },
+    });
+    expect(result).toMatchObject({
+      mode: "webhook",
+      webhook_url: "https://hooks.example.test/sallam",
+      pending_update_count: 3,
+      oldest_pending: {
+        update_id: 41,
+        delivery_attempts: 2,
+        next_attempt_at: nextAttemptAt.toISOString(),
+        last_error: "Webhook returned HTTP 503",
+      },
+      last_webhook_http_status: 503,
+      last_webhook_error: "Webhook returned HTTP 503",
+      last_webhook_delivery_at: deliveredAt.toISOString(),
+    });
+  });
+
+  it("does not disclose queue information for another owner's bot", async () => {
+    const botFindFirst = vi.fn().mockResolvedValue(null);
+    const count = vi.fn();
+    const db = { bot: { findFirst: botFindFirst }, botUpdate: { count } } as never;
+    await expect(new BotService(db, "other-owner").getUpdateQueueStatus("bot-id"))
+      .rejects.toMatchObject({ status: 404 });
+    expect(count).not.toHaveBeenCalled();
+  });
+});

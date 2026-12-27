@@ -832,7 +832,7 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
   const isRead = request.method === "GET" && path === "/api/v1/bots";
   const isDiscover = request.method === "GET" && path === "/api/v1/bots/discover";
   const isKnowledgeUpload = /^\/api\/v1\/bots\/[0-9a-f-]{36}\/knowledge$/i.test(path) && request.method === "POST";
-  const body = (request.method === "POST" || request.method === "PATCH") && !isKnowledgeUpload ? await readJsonBody(request) : null;
+  const body = (request.method === "POST" || request.method === "PATCH" || request.method === "PUT") && !isKnowledgeUpload ? await readJsonBody(request) : null;
   const prisma = createDatabase(env);
   let deferred = false;
   try {
@@ -845,11 +845,14 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
     else if (isRead) data = await service.list();
     else if (path === "/api/v1/bots" && request.method === "POST") { data = await service.create(body); status = 201; }
     else {
-      const match = path.match(/^\/api\/v1\/bots\/([0-9a-f-]{36})(?:\/(tokens\/(?:regenerate|revoke)|webhook|chat|inline-query|updates\/(?:test|incoming)|knowledge(?:\/[0-9a-f-]{36})?))?$/i);
+      const match = path.match(/^\/api\/v1\/bots\/([0-9a-f-]{36})(?:\/(tokens\/(?:regenerate|revoke)|webhook|chat|inline-query|commands|updates\/(?:test|incoming|status)|knowledge(?:\/[0-9a-f-]{36})?))?$/i);
       if (!match) throw new ApiError(404, "NOT_FOUND", "Route not found.");
       const botId = match[1]!;
       const action = match[2] || "";
-      if (action === "inline-query" && request.method === "POST") { data = await createBotInlineQuery(prisma, botId, session.userId, body); status = 202; }
+      if (action === "commands" && request.method === "GET") data = await service.listCommands(botId);
+      else if (action === "updates/status" && request.method === "GET") data = await service.getUpdateQueueStatus(botId);
+      else if (action === "commands" && request.method === "PUT") data = await service.updateCommands(botId, body);
+      else if (action === "inline-query" && request.method === "POST") { data = await createBotInlineQuery(prisma, botId, session.userId, body); status = 202; }
       else if (action === "knowledge" && request.method === "GET") {
         if (!env.SALLAM_MEDIA) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Knowledge storage is not configured.");
         data = await new BotKnowledgeService(prisma, env.SALLAM_MEDIA, session.userId).list(botId);
