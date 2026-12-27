@@ -8,7 +8,7 @@ import { Send, Smile, Mic, ImagePlus, X, Bold, Italic, Strikethrough, Code, Link
 import EmojiStickerPicker from './EmojiStickerPicker'
 import { discoverBots, type PublicBot } from '@/lib/bot-directory-api'
 import { createBotInlineQuery, type BotInlineArticle } from '@/lib/bot-api'
-import { parseBotInlineQueryDraft } from '@/lib/bot-inline-mode'
+import { parseBotInlineQueryDraft, reserveBotInlineQueryDelay } from '@/lib/bot-inline-mode'
 
 // в”Ђв”Ђв”Ђ Serialise contentEditable в†’ markdown в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
@@ -172,7 +172,6 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
   } | null>(null)
   const inlineSequenceRef = useRef(0)
   const inlineActiveQueryIdRef = useRef<string | null>(null)
-  const inlineLastRequestAtRef = useRef(0)
   const inlinePendingEventsRef = useRef(new Map<string, { botId: string; inlineQueryId: string; results: unknown }>())
   const inlineBotCacheRef = useRef(new Map<string, PublicBot>())
   const inlineResponseTimerRef = useRef<number | null>(null)
@@ -419,13 +418,12 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
 
           // The server rate limit is 20 queries per bot per minute. Coalesce
           // rapid typing so the latest stable query is sent at most every 3s.
-          const wait = Math.max(0, 3100 - (Date.now() - inlineLastRequestAtRef.current))
+          const wait = reserveBotInlineQueryDelay()
           if (wait > 0) await new Promise<void>((resolve) => {
             throttleTimer = window.setTimeout(resolve, wait)
           })
           if (sequence !== inlineSequenceRef.current) return
 
-          inlineLastRequestAtRef.current = Date.now()
           const receipt = await createBotInlineQuery(bot.id, parsed.query)
           if (sequence !== inlineSequenceRef.current) return
           inlineActiveQueryIdRef.current = receipt.inline_query_id
