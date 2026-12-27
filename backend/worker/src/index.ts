@@ -806,7 +806,7 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
         try { form = await request.formData(); } catch { throw new ApiError(422, "VALIDATION_FAILED", "A multipart form with a file is required."); }
         const file = form.get("file");
         if (!(file instanceof File)) throw new ApiError(422, "VALIDATION_FAILED", "A file field is required.");
-        data = await new BotKnowledgeService(prisma, env.SALLAM_MEDIA, session.userId).upload(botId, file);
+        data = await new BotKnowledgeService(prisma, env.SALLAM_MEDIA, session.userId, env.AI).upload(botId, file);
         status = 201;
       } else if (action?.startsWith("knowledge/") && request.method === "DELETE") {
         if (!env.SALLAM_MEDIA) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Knowledge storage is not configured.");
