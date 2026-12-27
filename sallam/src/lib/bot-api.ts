@@ -77,3 +77,48 @@ export function createIncomingUpdate(_ownerUserId: string, botId: string, input:
 export function openBotChat(_ownerUserId: string, botId: string): Promise<{ conversationId: string; created: boolean }> {
   return call(`/api/v1/bots/${encodeURIComponent(botId)}/chat`, 'POST', {})
 }
+
+export interface BotKnowledgeDocument {
+  id: string
+  file_name: string
+  mime_type: string
+  size_bytes: number
+  status: string
+  error: string | null
+  chunks: number
+  created_at: string
+}
+
+async function uploadKnowledgeFile(botId: string, file: File): Promise<BotKnowledgeDocument> {
+  const session = readSallamSession()
+  if (!session?.accessToken) throw new Error('Сессия SALLAM недоступна. Войдите снова.')
+  const send = (token: string) => {
+    const form = new FormData()
+    form.append('file', file)
+    return fetch(`${API_BASE}/api/v1/bots/${encodeURIComponent(botId)}/knowledge`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body: form,
+    })
+  }
+  let response = await send(session.accessToken)
+  if (response.status === 401 && session.refreshToken) {
+    const refreshed = await refreshSallamSession(session.refreshToken)
+    response = await send(refreshed.accessToken)
+  }
+  const payload = await response.json().catch(() => null) as ApiResponse<BotKnowledgeDocument> | null
+  if (!response.ok || !payload?.success || payload.data === null) {
+    throw new Error(payload?.error?.message || `SALLAM Bot API: HTTP ${response.status}`)
+  }
+  return payload.data
+}
+
+export function listBotKnowledge(botId: string): Promise<BotKnowledgeDocument[]> {
+  return call(`/api/v1/bots/${encodeURIComponent(botId)}/knowledge`, 'GET')
+}
+export function uploadBotKnowledge(botId: string, file: File): Promise<BotKnowledgeDocument> {
+  return uploadKnowledgeFile(botId, file)
+}
+export function deleteBotKnowledge(botId: string, documentId: string): Promise<{ deleted: boolean; id: string }> {
+  return call(`/api/v1/bots/${encodeURIComponent(botId)}/knowledge/${encodeURIComponent(documentId)}`, 'DELETE')
+}
