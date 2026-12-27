@@ -253,6 +253,7 @@ model Conversation {
   e2eeEnvelopes     E2EEEnvelope[]
   calls             Call[]
   pinnedMessage     Message?           @relation("PinnedConversationMessage", fields: [pinnedMessageId], references: [id], onDelete: SetNull)
+  botMarkups        BotMessageMarkup[]
 
   @@index([lastMessageAt])
 }
@@ -328,6 +329,7 @@ model Message {
   e2eeEnvelopes     E2EEEnvelope[]
   isForwarded       Boolean      @default(false)
   pinnedInConversations Conversation[] @relation("PinnedConversationMessage")
+  botMarkup          BotMessageMarkup?
 
   @@unique([senderId, clientMessageId])
   @@index([conversationId, createdAt, id])
@@ -509,6 +511,7 @@ model Bot {
   owner                 User        @relation("BotOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
   runtimeUser           User?       @relation("BotRuntimeUser", fields: [runtimeUserId], references: [id], onDelete: SetNull)
   updates               BotUpdate[]
+  messageMarkups        BotMessageMarkup[]
   knowledgeDocuments    BotKnowledgeDocument[]
   knowledgeChunks       BotKnowledgeChunk[]
 
@@ -567,4 +570,22 @@ model BotKnowledgeChunk {
 
   @@unique([documentId, chunkIndex])
   @@index([botId, documentId])
+}
+
+
+/// Inline keyboards attached to bot-authored messages. Kept separate from the
+/// human message payload so bot markup never changes the normal chat write path.
+model BotMessageMarkup {
+  id             String       @id @default(uuid()) @db.Uuid
+  messageId      String       @unique @db.Uuid
+  conversationId String       @db.Uuid
+  botId          String       @db.Uuid
+  replyMarkup    Json
+  createdAt      DateTime     @default(now())
+  message        Message      @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  bot            Bot          @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@index([botId, createdAt])
+  @@index([conversationId, createdAt])
 }
