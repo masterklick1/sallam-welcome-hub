@@ -3,7 +3,7 @@
   "info": {
     "title": "SALLAM Bot API",
     "version": "1.0.0",
-    "description": "SALLAM bot runtime API. All methods require Authorization: Bearer <bot token>. Responses use {success,data,error}. Consult https://sallam-go.lovable.app/bot-api/ for detailed guides, webhook signature rules, queue acknowledgement, and examples."
+    "description": "SALLAM bot runtime API. All methods require Authorization: Bearer <bot token>. Responses use {success,data,error}. Consult https://sallam-go.lovable.app/bot-api/ for detailed guides, webhook signature rules, queue acknowledgement, and examples. Supported method families also include chat/member metadata, chat history, private attachment retrieval, bot message edits/deletion, group administration actions, and raw photo/video/document uploads. See the HTML guide for request details and limitations."
   },
   "servers": [
     {
@@ -426,6 +426,688 @@
         "responses": {
           "200": {
             "description": "Inline query answered"
+          }
+        }
+      }
+    },
+    "/getChat": {
+      "get": {
+        "summary": "Get chat metadata",
+        "description": "Requires active bot membership.",
+        "parameters": [
+          {
+            "name": "chat_id",
+            "in": "query",
+            "required": true,
+            "description": "SALLAM conversation UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "4XX": {
+            "description": "Validation, authorization or access error"
+          }
+        }
+      }
+    },
+    "/getChatMember": {
+      "get": {
+        "summary": "Get chat member",
+        "description": "Requires active bot membership.",
+        "parameters": [
+          {
+            "name": "chat_id",
+            "in": "query",
+            "required": true,
+            "description": "SALLAM conversation UUID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": true,
+            "description": "SALLAM user UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "4XX": {
+            "description": "Validation, authorization or access error"
+          }
+        }
+      }
+    },
+    "/getChatAdministrators": {
+      "get": {
+        "summary": "List chat administrators",
+        "description": "Requires active bot membership.",
+        "parameters": [
+          {
+            "name": "chat_id",
+            "in": "query",
+            "required": true,
+            "description": "SALLAM conversation UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "4XX": {
+            "description": "Validation, authorization or access error"
+          }
+        }
+      }
+    },
+    "/getChatMemberCount": {
+      "get": {
+        "summary": "Get active member count",
+        "description": "Requires active bot membership.",
+        "parameters": [
+          {
+            "name": "chat_id",
+            "in": "query",
+            "required": true,
+            "description": "SALLAM conversation UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "4XX": {
+            "description": "Validation, authorization or access error"
+          }
+        }
+      }
+    },
+    "/getChatHistory": {
+      "get": {
+        "summary": "Read chat history",
+        "description": "Uses cursor pagination; access is scoped to the bot's own active conversation.",
+        "parameters": [
+          {
+            "name": "chat_id",
+            "in": "query",
+            "required": true,
+            "description": "SALLAM conversation UUID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Optional next cursor",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "4XX": {
+            "description": "Validation, authorization or access error"
+          }
+        }
+      }
+    },
+    "/getFile": {
+      "get": {
+        "summary": "Get attachment metadata",
+        "description": "Only attachments from accessible plaintext conversations are available.",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "query",
+            "required": true,
+            "description": "Attachment UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "4XX": {
+            "description": "Validation, authorization or access error"
+          }
+        }
+      }
+    },
+    "/downloadFile": {
+      "get": {
+        "summary": "Download attachment bytes",
+        "description": "Re-checks bot membership and plaintext conversation access.",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "query",
+            "required": true,
+            "description": "Attachment UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "4XX": {
+            "description": "Validation, authorization or access error"
+          }
+        }
+      }
+    },
+    "/editMessageText": {
+      "post": {
+        "summary": "Edit a bot-authored text message",
+        "description": "Requires message_id and text; only the authenticated bot's own eligible message can be edited.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "4XX": {
+            "description": "Validation, authorization, permission or state error"
+          }
+        }
+      }
+    },
+    "/editMessageCaption": {
+      "post": {
+        "summary": "Edit a bot-authored media caption",
+        "description": "Requires message_id and caption.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "4XX": {
+            "description": "Validation, authorization, permission or state error"
+          }
+        }
+      }
+    },
+    "/editMessageReplyMarkup": {
+      "post": {
+        "summary": "Replace or remove inline keyboard markup",
+        "description": "Requires message_id and reply_markup.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "4XX": {
+            "description": "Validation, authorization, permission or state error"
+          }
+        }
+      }
+    },
+    "/deleteMessage": {
+      "post": {
+        "summary": "Delete a bot-authored message",
+        "description": "Requires message_id.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "4XX": {
+            "description": "Validation, authorization, permission or state error"
+          }
+        }
+      }
+    },
+    "/pinChatMessage": {
+      "post": {
+        "summary": "Pin a message",
+        "description": "Requires chat_id and message_id; bot needs chat administration permission.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "4XX": {
+            "description": "Validation, authorization, permission or state error"
+          }
+        }
+      }
+    },
+    "/unpinChatMessage": {
+      "post": {
+        "summary": "Unpin the chat message",
+        "description": "Requires chat_id; bot needs chat administration permission.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "4XX": {
+            "description": "Validation, authorization, permission or state error"
+          }
+        }
+      }
+    },
+    "/addChatMember": {
+      "post": {
+        "summary": "Add a group member",
+        "description": "Requires chat_id and user_id; subject to group permissions.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "4XX": {
+            "description": "Validation, authorization, permission or state error"
+          }
+        }
+      }
+    },
+    "/kickChatMember": {
+      "post": {
+        "summary": "Remove a group member",
+        "description": "Requires chat_id and user_id; subject to group permissions.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "4XX": {
+            "description": "Validation, authorization, permission or state error"
+          }
+        }
+      }
+    },
+    "/promoteChatMember": {
+      "post": {
+        "summary": "Promote a group member",
+        "description": "Requires chat_id and user_id; subject to group permissions.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "4XX": {
+            "description": "Validation, authorization, permission or state error"
+          }
+        }
+      }
+    },
+    "/demoteChatMember": {
+      "post": {
+        "summary": "Demote a group member",
+        "description": "Requires chat_id and user_id; subject to group permissions.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "4XX": {
+            "description": "Validation, authorization, permission or state error"
+          }
+        }
+      }
+    },
+    "/setChatTitle": {
+      "post": {
+        "summary": "Set group title",
+        "description": "Requires chat_id and title; subject to group permissions.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "4XX": {
+            "description": "Validation, authorization, permission or state error"
+          }
+        }
+      }
+    },
+    "/setChatDescription": {
+      "post": {
+        "summary": "Set group description",
+        "description": "Requires chat_id and description; subject to group permissions.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "4XX": {
+            "description": "Validation, authorization, permission or state error"
+          }
+        }
+      }
+    },
+    "/sendPhoto": {
+      "post": {
+        "summary": "Send a photo",
+        "description": "Raw image bytes. Query: chat_id and client_message_id; optional caption and reply_to_message_id. Header X-File-Name contains the URL-encoded filename.",
+        "parameters": [
+          {
+            "name": "chat_id",
+            "in": "query",
+            "required": true,
+            "description": "SALLAM conversation UUID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "client_message_id",
+            "in": "query",
+            "required": true,
+            "description": "Stable 8–128 character idempotency key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "caption",
+            "in": "query",
+            "required": false,
+            "description": "Optional caption",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reply_to_message_id",
+            "in": "query",
+            "required": false,
+            "description": "Optional reply message UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Message created"
+          },
+          "4XX": {
+            "description": "Validation, authorization or access error"
+          }
+        }
+      }
+    },
+    "/sendVideo": {
+      "post": {
+        "summary": "Send a video",
+        "description": "Raw video bytes. Query: chat_id and client_message_id; optional caption and reply_to_message_id. Header X-File-Name contains the URL-encoded filename.",
+        "parameters": [
+          {
+            "name": "chat_id",
+            "in": "query",
+            "required": true,
+            "description": "SALLAM conversation UUID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "client_message_id",
+            "in": "query",
+            "required": true,
+            "description": "Stable 8–128 character idempotency key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "caption",
+            "in": "query",
+            "required": false,
+            "description": "Optional caption",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reply_to_message_id",
+            "in": "query",
+            "required": false,
+            "description": "Optional reply message UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Message created"
+          },
+          "4XX": {
+            "description": "Validation, authorization or access error"
+          }
+        }
+      }
+    },
+    "/sendDocument": {
+      "post": {
+        "summary": "Send a document",
+        "description": "Raw file bytes. Query: chat_id and client_message_id; optional caption and reply_to_message_id. Header X-File-Name contains the URL-encoded filename.",
+        "parameters": [
+          {
+            "name": "chat_id",
+            "in": "query",
+            "required": true,
+            "description": "SALLAM conversation UUID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "client_message_id",
+            "in": "query",
+            "required": true,
+            "description": "Stable 8–128 character idempotency key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "caption",
+            "in": "query",
+            "required": false,
+            "description": "Optional caption",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reply_to_message_id",
+            "in": "query",
+            "required": false,
+            "description": "Optional reply message UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Message created"
+          },
+          "4XX": {
+            "description": "Validation, authorization or access error"
           }
         }
       }
