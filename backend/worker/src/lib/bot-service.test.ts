@@ -647,9 +647,12 @@ describe("BotService callback query updates", () => {
       createdAt: new Date("2026-12-27T12:00:00.000Z"),
     }));
     const botUpdateCounter = vi.fn().mockResolvedValue({ nextUpdateId: 18 });
+    const botCallbackQueryCreate = vi.fn().mockResolvedValue({ id: "receipt-id" });
+    const botCallbackQueryDeleteMany = vi.fn().mockResolvedValue({ count: 0 });
     const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
       bot: { update: botUpdateCounter },
       botUpdate: { create: botUpdateCreate },
+      botCallbackQuery: { create: botCallbackQueryCreate, deleteMany: botCallbackQueryDeleteMany },
     }));
     const db = {
       bot: { findFirst: vi.fn().mockResolvedValue({
@@ -665,6 +668,19 @@ describe("BotService callback query updates", () => {
     expect(transaction).toHaveBeenCalledOnce();
     expect(botUpdateCounter).toHaveBeenCalledWith({
       where: { id: "bot-id" }, data: { nextUpdateId: { increment: 1 } }, select: { nextUpdateId: true },
+    });
+    expect(botCallbackQueryDeleteMany).toHaveBeenCalledWith({
+      where: { expiresAt: { lt: expect.any(Date) } },
+    });
+    expect(botCallbackQueryCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        botId: "bot-id",
+        callbackQueryId: expect.any(String),
+        messageId: "message-id",
+        conversationId: "conversation-id",
+        requesterUserId: "human-id",
+        expiresAt: expect.any(Date),
+      }),
     });
     expect(botUpdateCreate).toHaveBeenCalledWith({
       data: expect.objectContaining({
