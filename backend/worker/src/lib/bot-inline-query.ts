@@ -35,8 +35,8 @@ export function normalizeInlineQueryAnswer(value: unknown): { results: InlineArt
     }
     return { type: "article", id, title, ...(typeof entry.description === "string" ? { description: entry.description } : {}), ...(url ? { url } : {}), input_message_content: { message_text: content.message_text } };
   });
-  const cacheTime = value.cache_time === undefined ? 0 : value.cache_time;
-  if (!Number.isInteger(cacheTime) || (cacheTime as number) < 0 || (cacheTime as number) > 300) throw new ApiError(422, "VALIDATION_FAILED", "cache_time must be an integer from 0 to 300.");
+  const cacheTime: unknown = value.cache_time === undefined ? 0 : value.cache_time;
+  if (typeof cacheTime !== "number" || !Number.isInteger(cacheTime) || cacheTime < 0 || cacheTime > 300) throw new ApiError(422, "VALIDATION_FAILED", "cache_time must be an integer from 0 to 300.");
   if (value.is_personal !== undefined && typeof value.is_personal !== "boolean") throw new ApiError(422, "VALIDATION_FAILED", "is_personal must be a boolean.");
   if (value.next_offset !== undefined && (typeof value.next_offset !== "string" || value.next_offset.length > 64)) throw new ApiError(422, "VALIDATION_FAILED", "next_offset must contain at most 64 characters.");
   return { results, cache_time: cacheTime as number, is_personal: value.is_personal === true, next_offset: typeof value.next_offset === "string" ? value.next_offset : "" };
@@ -54,7 +54,7 @@ export async function createBotInlineQuery(db: Db, botId: string, requesterUserI
   const recentCount = await db.botInlineQuery.count({ where: { botId, requesterUserId, createdAt: { gte: new Date(now.getTime() - 60_000) } } });
   if (recentCount >= 20) throw new ApiError(429, "RATE_LIMITED", "Too many inline queries. Try again shortly.");
   const queryId = crypto.randomUUID();
-  const expiresAt = new Date(now.getTime() + 60_000);
+  const expiresAt = new Date(now.getTime() + 15 * 60_000);
   const saved = await db.$transaction(async (tx) => {
     const allocated = await tx.bot.update({ where: { id: botId }, data: { nextUpdateId: { increment: 1 } }, select: { nextUpdateId: true } });
     const updateId = allocated.nextUpdateId - 1;

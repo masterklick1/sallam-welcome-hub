@@ -155,7 +155,7 @@ Authenticated SALLAM clients can start an inline query for an active bot with
 `{ "query": "weather", "offset": "" }`. The route requires a human SALLAM
 session, accepts a query up to 256 characters and an optional pagination offset
 up to 64 characters, and is limited to 20 queries per user per bot per minute.
-It creates a short-lived (60-second) query receipt and queues an ordered
+It creates a short-lived (15-minute) query receipt and queues an ordered
 `inline_query` bot update. The update contains only the requester's public
 SALLAM ID, username and display name; no email, phone or private profile data.
 
