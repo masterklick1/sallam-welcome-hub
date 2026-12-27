@@ -82,6 +82,12 @@ Control Center: https://sallam-control-center.masterklick1.workers.dev
 
 **Не подтверждено:** что Worker использует direct endpoint вместо pooled. Это сильная проверяемая гипотеза с учётом Prisma guidance, но пока не доказана. Также не подтверждено, что причиной являются 14 параллельных count-запросов или сетевой сбой.
 
+### Диагностический PR #267 — merged
+
+- PR #267 merged squash в `main`: commit `334080d2e3f1cb828157ab8ad1ed0670715f3b33`.
+- PR CI run `52146848481` — success, оба job зелёные.
+- Production deploy workflow `52152549759` (Deploy SALLAM Worker) запущен после merge; последний статус на момент записи — `in_progress`, этап typecheck. Deployment пока не подтверждён.
+
 ### Диагностический PR #267
 
 - [PR #267](https://github.com/masterklick1/sallam-welcome-hub/pull/267) — draft, branch `diagnostics/prisma-db-endpoint-classification`.
