@@ -1101,16 +1101,15 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
         ...(typeof botInput.reply_to_message_id === "string" ? { replyToId: botInput.reply_to_message_id } : {}),
       }, { sender });
       const duplicate = (message as { duplicate?: boolean }).duplicate === true;
-      if (replyMarkup && !duplicate) {
-        await prisma.botMessageMarkup.create({ data: {
-          messageId: message.id,
-          conversationId,
-          botId: runtime.botId,
-          replyMarkup,
-        } });
-      }
       const existingMarkup = (message as { reply_markup?: unknown }).reply_markup;
-      const messageWithMarkup = { ...(message as Record<string, unknown>), reply_markup: existingMarkup ?? (duplicate ? null : replyMarkup) };
+      if (replyMarkup && !existingMarkup) {
+        await prisma.botMessageMarkup.upsert({
+          where: { messageId: message.id },
+          create: { messageId: message.id, conversationId, botId: runtime.botId, replyMarkup },
+          update: {},
+        });
+      }
+      const messageWithMarkup = { ...(message as Record<string, unknown>), reply_markup: existingMarkup ?? replyMarkup ?? null };
       if (!duplicate) {
         ctx?.waitUntil(publishCreatedMessage(
           env, sender.id, conversationId, messageWithMarkup,
