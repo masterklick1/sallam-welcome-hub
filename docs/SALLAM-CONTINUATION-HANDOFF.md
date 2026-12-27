@@ -125,3 +125,15 @@ Control Center: https://sallam-control-center.masterklick1.workers.dev
 ## Как продолжать в новом чате
 
 Сначала прочитать этот файл целиком и проверить текущий `main`, открытые PR и CI в GitHub. Продолжить с раздела «Следующие шаги» текущей задачи. Не просить пользователя повторять уже зафиксированный контекст. После каждого существенного действия обновить этот файл в отдельном PR.
+
+
+## Дополнительная read-only проверка (2026-12-27, после продолжения)
+
+- Повторно прочитан актуальный handoff в draft PR #266; PR остаётся открытым/draft и не сливался.
+- Из main повторно прочитаны backend/worker/src/index.ts, backend/worker/src/lib/database.ts и backend/worker/src/lib/control-center-metrics.ts.
+- Подтверждена форма ответа GET /ready: при успешной проверке поле находится по пути data.databaseEndpoint; маршрут отдаёт только классификацию prisma-pooled | prisma-direct | other | missing | invalid, не полный URL.
+- /ready создаёт Prisma client, выполняет SELECT 1 и disconnect; metrics route создаёт отдельный client и запускает 14 count-запросов через Promise.all. Это наблюдение кода, но не доказательство причины timeout.
+- Cloudflare API вернул список Worker Tails для sallam-api: активный tail существует, но его URL — WebSocket stream, который доступными средствами этой сессии прочитать нельзя. Cloudflare API connector не выполняет произвольные внешние HTTP-запросы, поэтому получить response body /ready через него нельзя.
+- Фактическое значение data.databaseEndpoint пока не установлено. Нельзя делать вывод prisma-direct или prisma-pooled только по наличию HTTP 200.
+- Runtime, секреты, база, миграции и рабочие подсистемы не изменялись. E2EE, linked devices, message sync, media и calls не затрагивались.
+- Следующий необходимый факт: пользователь открывает https://sallam-api.masterklick1.workers.dev/ready и передаёт только значение data.databaseEndpoint (одно из пяти допустимых значений), не копируя весь JSON, URL или секреты. После этого продолжить соответствующую ветку диагностики.
