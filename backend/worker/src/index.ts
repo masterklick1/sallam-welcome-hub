@@ -1109,7 +1109,8 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
           replyMarkup,
         } });
       }
-      const messageWithMarkup = { ...(message as Record<string, unknown>), reply_markup: replyMarkup ?? (message as { reply_markup?: unknown }).reply_markup ?? null };
+      const existingMarkup = (message as { reply_markup?: unknown }).reply_markup;
+      const messageWithMarkup = { ...(message as Record<string, unknown>), reply_markup: existingMarkup ?? (duplicate ? null : replyMarkup) };
       if (!duplicate) {
         ctx?.waitUntil(publishCreatedMessage(
           env, sender.id, conversationId, messageWithMarkup,
