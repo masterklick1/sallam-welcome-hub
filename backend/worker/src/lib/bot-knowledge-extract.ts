@@ -142,7 +142,7 @@ export async function extractPdfText(bytes: Uint8Array): Promise<string> {
       throw new Error("PDF documents are limited to 100 pages.");
     }
     const result = await extractText(pdf, { mergePages: true });
-    const text = typeof result.text === "string" ? result.text : result.text.join("\n");
+    const text = result.text;
     if (new TextEncoder().encode(text).byteLength > MAX_PDF_TEXT_BYTES) {
       throw new Error("Extracted PDF text exceeds the 5 MB limit.");
     }
