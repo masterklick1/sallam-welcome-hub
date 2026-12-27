@@ -69,8 +69,9 @@ MCP credentials must be revocable, stored hashed, scoped and rate-limited. The g
 - No production database access and no mutations.
 
 ### Stage 2 — Read-only observability
-- A separate, narrowly scoped admin API Worker.
+- A narrowly scoped admin API surface.
 - Service health, deployment state, counts and redacted operational diagnostics.
+- First increment: poll the existing public `/ready` endpoint and show API/database readiness without direct database access.
 - No message-body or cryptographic material access.
 
 ### Stage 3 — Isolated Test Lab
