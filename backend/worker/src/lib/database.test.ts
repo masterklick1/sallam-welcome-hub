@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createDatabaseCache, type DatabaseEnv } from "./database";
+import { classifyDatabaseEndpoint, createDatabaseCache, type DatabaseEnv } from "./database";
 
 describe("createDatabaseCache", () => {
   it("reuses one client for repeated requests with the same database URL", () => {
@@ -40,5 +40,19 @@ describe("createDatabaseCache", () => {
     const getClient = createDatabaseCache(factory);
     expect(() => getClient({})).toThrow("DATABASE_URL is not configured.");
     expect(factory).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("classifyDatabaseEndpoint", () => {
+  it("identifies pooled and direct Prisma Postgres endpoints without exposing credentials", () => {
+    expect(classifyDatabaseEndpoint("postgres://user:secret@pooled.db.prisma.io:5432/postgres?sslmode=require")).toBe("prisma-pooled");
+    expect(classifyDatabaseEndpoint("postgres://user:secret@db.prisma.io:5432/postgres?sslmode=require")).toBe("prisma-direct");
+  });
+
+  it("handles missing, invalid and non-Prisma endpoints safely", () => {
+    expect(classifyDatabaseEndpoint(undefined)).toBe("missing");
+    expect(classifyDatabaseEndpoint("not-a-url")).toBe("invalid");
+    expect(classifyDatabaseEndpoint("postgres://user:secret@example.com:5432/postgres")).toBe("other");
   });
 });
