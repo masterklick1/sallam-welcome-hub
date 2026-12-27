@@ -11,7 +11,7 @@ npm test
 npm run dev
 ```
 
-The Wrangler local Access identity is a development-only fixture. It does not grant production access.
+The Wrangler local Access identity is a development-only fixture. It does not grant production access. Copy `.dev.vars.example` to `.dev.vars` before starting the local Worker; `.dev.vars` must never be committed.
 
 ## Required production configuration
 
