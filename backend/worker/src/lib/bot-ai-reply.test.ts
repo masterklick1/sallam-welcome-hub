@@ -14,6 +14,35 @@ describe("generateBotReply", () => {
     }));
   });
 
+  it("includes bounded conversation history before the current user message", async () => {
+    const ai: BotReplyAI = { run: vi.fn().mockResolvedValue({ response: "Answer" }) };
+    await generateBotReply(ai, { instructions: "" }, "Current question", [
+      { role: "user", content: "Earlier question" },
+      { role: "assistant", content: "Earlier answer" },
+    ]);
+    const args = vi.mocked(ai.run).mock.calls[0]?.[1];
+    expect(args?.messages).toEqual([
+      expect.objectContaining({ role: "system" }),
+      { role: "user", content: "Earlier question" },
+      { role: "assistant", content: "Earlier answer" },
+      { role: "user", content: "Current question" },
+    ]);
+  });
+
+  it("limits conversation history to the latest ten turns", async () => {
+    const ai: BotReplyAI = { run: vi.fn().mockResolvedValue({ response: "Answer" }) };
+    const history = Array.from({ length: 12 }, (_, index) => ({
+      role: "user" as const, content: `Turn ${index}`,
+    }));
+    await generateBotReply(ai, { instructions: "" }, "Current", history);
+    const args = vi.mocked(ai.run).mock.calls[0]?.[1];
+    const messages = args?.messages as Array<{ role: string; content: string }>;
+    expect(messages).toHaveLength(12);
+    expect(messages[1]?.content).toBe("Turn 2");
+    expect(messages[10]?.content).toBe("Turn 11");
+    expect(messages[11]?.content).toBe("Current");
+  });
+
   it("accepts OpenAI-compatible Qwen chat completion output", async () => {
     const ai: BotReplyAI = {
       run: vi.fn().mockResolvedValue({
