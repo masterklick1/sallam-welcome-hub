@@ -4,8 +4,11 @@ import { useChatStore } from '@/store/chatStore'
 import { draftyToMarkdown } from '@/lib/tinode-client'
 import { publishSallamTyping } from '@/lib/sallam-realtime'
 import { formatVoiceTime } from './VoicePlayer'
-import { Send, Smile, Mic, ImagePlus, X, Bold, Italic, Strikethrough, Code, Link, Trash2 } from 'lucide-react'
+import { Send, Smile, Mic, ImagePlus, X, Bold, Italic, Strikethrough, Code, Link, Trash2, Bot, Loader2 } from 'lucide-react'
 import EmojiStickerPicker from './EmojiStickerPicker'
+import { discoverBots, type PublicBot } from '@/lib/bot-directory-api'
+import { createBotInlineQuery, type BotInlineArticle } from '@/lib/bot-api'
+import { parseBotInlineQueryDraft } from '@/lib/bot-inline-mode'
 
 // в”Ђв”Ђв”Ђ Serialise contentEditable в†’ markdown в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
@@ -157,6 +160,22 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
   } = useChatStore()
   const t = useT()
   const isE2EEChat = chats.find((chat) => chat.id === activeChatId)?.encryptionMode === 'E2EE'
+  const [inlineDraft, setInlineDraft] = useState('')
+  const [inlineState, setInlineState] = useState<{
+    username: string
+    query: string
+    bot: PublicBot | null
+    queryId: string | null
+    results: BotInlineArticle[]
+    loading: boolean
+    error: string | null
+  } | null>(null)
+  const inlineSequenceRef = useRef(0)
+  const inlineActiveQueryIdRef = useRef<string | null>(null)
+  const inlineLastRequestAtRef = useRef(0)
+  const inlinePendingEventsRef = useRef(new Map<string, { botId: string; inlineQueryId: string; results: unknown }>())
+  const inlineBotCacheRef = useRef(new Map<string, PublicBot>())
+  const inlineResponseTimerRef = useRef<number | null>(null)
 
   // ── Voice messages ───────────────────────────────────────
   // Hold the microphone to record and release to send; slide left to cancel.
@@ -316,14 +335,158 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
     }
   }, [activeChatId, sallamMode])
 
+  useEffect(() => {
+    const handleInlineResults = (event: Event) => {
+      const detail = (event as CustomEvent<{ botId: string; inlineQueryId: string; results: unknown }>).detail
+      if (!detail || typeof detail.inlineQueryId !== 'string' || typeof detail.botId !== 'string') return
+      if (detail.inlineQueryId !== inlineActiveQueryIdRef.current) {
+        inlinePendingEventsRef.current.set(detail.inlineQueryId, detail)
+        while (inlinePendingEventsRef.current.size > 10) {
+          const oldest = inlinePendingEventsRef.current.keys().next().value
+          if (oldest) inlinePendingEventsRef.current.delete(oldest)
+        }
+        return
+      }
+      if (inlineResponseTimerRef.current !== null) {
+        window.clearTimeout(inlineResponseTimerRef.current)
+        inlineResponseTimerRef.current = null
+      }
+      const results = Array.isArray(detail.results)
+        ? detail.results.filter((item): item is BotInlineArticle =>
+            !!item && typeof item === 'object' &&
+            (item as BotInlineArticle).type === 'article' &&
+            typeof (item as BotInlineArticle).id === 'string' &&
+            typeof (item as BotInlineArticle).title === 'string' &&
+            typeof (item as BotInlineArticle).input_message_content?.message_text === 'string')
+        : []
+      setInlineState((current) => current && current.queryId === detail.inlineQueryId
+        ? { ...current, results, loading: false, error: null }
+        : current)
+    }
+    window.addEventListener('sallam-bot-inline-results', handleInlineResults)
+    return () => window.removeEventListener('sallam-bot-inline-results', handleInlineResults)
+  }, [])
+
+  // Inline Mode is intentionally limited to ordinary SALLAM chats. It uses the
+  // existing authenticated bot discovery/query APIs and the existing message send path.
+  useEffect(() => {
+    const parsed = sallamMode && !isE2EEChat && !editingMessageId && !replyToId
+      ? parseBotInlineQueryDraft(inlineDraft)
+      : null
+    if (!parsed) {
+      inlineSequenceRef.current += 1
+      inlineActiveQueryIdRef.current = null
+      if (inlineResponseTimerRef.current !== null) {
+        window.clearTimeout(inlineResponseTimerRef.current)
+        inlineResponseTimerRef.current = null
+      }
+      setInlineState(null)
+      return
+    }
+
+    const sequence = ++inlineSequenceRef.current
+    inlineActiveQueryIdRef.current = null
+    if (inlineResponseTimerRef.current !== null) {
+      window.clearTimeout(inlineResponseTimerRef.current)
+      inlineResponseTimerRef.current = null
+    }
+    setInlineState({
+      username: parsed.username, query: parsed.query, bot: null,
+      queryId: null, results: [], loading: !!parsed.query.trim(), error: null,
+    })
+
+    let throttleTimer: number | null = null
+    let responseTimer: number | null = null
+    const debounceTimer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          let bot = inlineBotCacheRef.current.get(parsed.username) || null
+          if (!bot) {
+            const matches = await discoverBots(parsed.username)
+            bot = matches.find((item) => item.username.toLowerCase() === parsed.username) || null
+            if (bot) inlineBotCacheRef.current.set(parsed.username, bot)
+          }
+          if (sequence !== inlineSequenceRef.current) return
+          if (!bot) {
+            setInlineState((current) => current ? { ...current, loading: false, error: 'not-found' } : current)
+            return
+          }
+          setInlineState((current) => current ? { ...current, bot } : current)
+          if (!parsed.query.trim()) {
+            setInlineState((current) => current ? { ...current, loading: false } : current)
+            return
+          }
+
+          // The server rate limit is 20 queries per bot per minute. Coalesce
+          // rapid typing so the latest stable query is sent at most every 3s.
+          const wait = Math.max(0, 3000 - (Date.now() - inlineLastRequestAtRef.current))
+          if (wait > 0) await new Promise<void>((resolve) => {
+            throttleTimer = window.setTimeout(resolve, wait)
+          })
+          if (sequence !== inlineSequenceRef.current) return
+
+          inlineLastRequestAtRef.current = Date.now()
+          const receipt = await createBotInlineQuery(bot.id, parsed.query)
+          if (sequence !== inlineSequenceRef.current) return
+          inlineActiveQueryIdRef.current = receipt.inline_query_id
+          const early = inlinePendingEventsRef.current.get(receipt.inline_query_id)
+          if (early) {
+            inlinePendingEventsRef.current.delete(receipt.inline_query_id)
+            const results = Array.isArray(early.results)
+              ? early.results.filter((item): item is BotInlineArticle =>
+                  !!item && typeof item === 'object' &&
+                  (item as BotInlineArticle).type === 'article' &&
+                  typeof (item as BotInlineArticle).id === 'string' &&
+                  typeof (item as BotInlineArticle).title === 'string' &&
+                  typeof (item as BotInlineArticle).input_message_content?.message_text === 'string')
+              : []
+            setInlineState((current) => current ? {
+              ...current, bot, queryId: receipt.inline_query_id, results, loading: false, error: null,
+            } : current)
+          } else {
+            setInlineState((current) => current ? { ...current, bot, queryId: receipt.inline_query_id, loading: true } : current)
+            responseTimer = window.setTimeout(() => {
+              if (inlineActiveQueryIdRef.current === receipt.inline_query_id) {
+                setInlineState((current) => current?.queryId === receipt.inline_query_id
+                  ? { ...current, loading: false, error: 'timeout' }
+                  : current)
+              }
+            }, 12000)
+            inlineResponseTimerRef.current = responseTimer
+          }
+        } catch (error) {
+          if (sequence === inlineSequenceRef.current) {
+            setInlineState((current) => current ? {
+              ...current, loading: false,
+              error: error instanceof Error ? error.message : 'request-failed',
+            } : current)
+          }
+        }
+      })()
+    }, 450)
+
+    return () => {
+      window.clearTimeout(debounceTimer)
+      if (throttleTimer !== null) window.clearTimeout(throttleTimer)
+      if (responseTimer !== null) window.clearTimeout(responseTimer)
+      if (sequence === inlineSequenceRef.current) {
+        inlineSequenceRef.current += 1
+        inlineActiveQueryIdRef.current = null
+      }
+    }
+  }, [inlineDraft, sallamMode, isE2EEChat, editingMessageId, replyToId])
+
   const checkEmpty = () => {
-    const hasText = !!editorRef.current?.textContent?.trim()
+    const draft = editorRef.current?.textContent ?? ''
+    const hasText = !!draft.trim()
+    setInlineDraft(draft)
     setIsEmpty(!hasText)
     updateSallamTyping(hasText)
   }
 
   const clearEditor = () => {
     if (editorRef.current) editorRef.current.innerHTML = ''
+    setInlineDraft('')
     setIsEmpty(true)
   }
 
@@ -352,9 +515,33 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
   }, [editingMessageId])
 
   // в”Ђв”Ђ Send в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+  const handleSelectInlineResult = async (result: BotInlineArticle) => {
+    const text = result.input_message_content.message_text
+    clearEditor()
+    setInlineState(null)
+    inlineActiveQueryIdRef.current = null
+    if (sallamMode) stopSallamTyping()
+    try {
+      await sendMessage(text)
+    } catch (error) {
+      console.error('Inline result send failed:', error)
+      if (editorRef.current && !editorRef.current.textContent?.trim()) {
+        editorRef.current.innerHTML = mdToHtml(text)
+        checkEmpty()
+      }
+    } finally {
+      editorRef.current?.focus()
+    }
+  }
+
   const handleSend = async () => {
     const editor = editorRef.current
     if (!editor) return
+    const inlineDraftValue = editor.textContent ?? ''
+    if (sallamMode && !isE2EEChat && parseBotInlineQueryDraft(inlineDraftValue)) {
+      if (inlineState?.results[0]) await handleSelectInlineResult(inlineState.results[0])
+      return
+    }
     const drafty = serializeToDrafty(editor)
     const text = draftyToMarkdown(drafty || '').trim()
     if (!text) return
@@ -707,6 +894,38 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
           <button type="button" onClick={cancelLink}>
             <X size={14} className="text-gray-400" />
           </button>
+        </div>
+      )}
+
+      {sallamMode && inlineState && (
+        <div className="mx-3 mb-2 overflow-hidden rounded-2xl border border-brand/20 bg-white/95 shadow-xl dark:border-brand/25 dark:bg-[#172331]" role="region" aria-label={t('bot.inline.title')}>
+          <div className="flex items-center gap-2 border-b border-black/5 px-3 py-2 dark:border-white/10">
+            <Bot size={16} className="shrink-0 text-brand" />
+            <span className="text-xs font-semibold text-brand">@{inlineState.username}</span>
+            {inlineState.query && <span className="min-w-0 truncate text-xs text-gray-500 dark:text-gray-400">{inlineState.query}</span>}
+            <span className="ml-auto text-[10px] text-gray-400">{t('bot.inline.title')}</span>
+          </div>
+          {inlineState.query.trim() === '' ? (
+            <p className="px-3 py-3 text-xs text-gray-500 dark:text-gray-400">{t('bot.inline.enterQuery')}</p>
+          ) : inlineState.loading ? (
+            <div className="flex items-center gap-2 px-3 py-3 text-xs text-gray-500 dark:text-gray-400"><Loader2 size={15} className="animate-spin" />{t('bot.inline.searching')}</div>
+          ) : inlineState.error ? (
+            <p role="status" className="px-3 py-3 text-xs text-gray-500 dark:text-gray-400">
+              {inlineState.error === 'not-found' ? t('bot.inline.notFound') : inlineState.error === 'timeout' ? t('bot.inline.timeout') : inlineState.error}
+            </p>
+          ) : inlineState.results.length ? (
+            <div className="max-h-56 overflow-y-auto p-1">
+              {inlineState.results.map((result) => (
+                <button key={result.id} type="button" onClick={() => void handleSelectInlineResult(result)}
+                  className="flex w-full flex-col items-start rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-brand/8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+                  <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">{result.title}</span>
+                  {result.description && <span className="mt-0.5 line-clamp-2 text-xs text-gray-500 dark:text-gray-400">{result.description}</span>}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="px-3 py-3 text-xs text-gray-500 dark:text-gray-400">{t('bot.inline.noResults')}</p>
+          )}
         </div>
       )}
 
