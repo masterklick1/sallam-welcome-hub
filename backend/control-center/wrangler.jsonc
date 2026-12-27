@@ -11,7 +11,8 @@
     "run_worker_first": ["/api/*"]
   },
   "vars": {
-    "APP_ENV": "production"
+    "APP_ENV": "production",
+    "SALLAM_API_BASE": "https://sallam-api.masterklick1.workers.dev"
   },
   "access": {
     "dev": {
