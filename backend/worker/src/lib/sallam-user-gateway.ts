@@ -119,10 +119,30 @@ const defaultDatabaseFactory: GatewayDatabaseFactory = async (env) => {
       env.BOT_RUNTIME_ENABLED === "true",
       undefined,
       createBotAutoReplyHandler({
-        generate: (bot, text) => generateBotReply(env.AI, {
+        loadHistory: async (bot, incoming) => {
+          const rows = await prisma.message.findMany({
+            where: {
+              conversationId: incoming.conversationId,
+              id: { not: incoming.messageId },
+              deletedAt: null,
+              text: { not: null },
+              senderId: { in: [incoming.senderId, bot.runtimeUserId] },
+              conversation: { encryptionMode: "PLAINTEXT", type: "DIRECT" },
+            },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            take: 10,
+            select: { senderId: true, text: true },
+          });
+          return rows.reverse().flatMap((row) => {
+            const content = row.text?.trim();
+            if (!content) return [];
+            return [{ role: row.senderId === bot.runtimeUserId ? "assistant" as const : "user" as const, content: content.slice(0, 2000) }];
+          });
+        },
+        generate: (bot, text, history) => generateBotReply(env.AI, {
           instructions: bot.instructions,
           welcomeMessage: bot.welcomeMessage,
-        }, text),
+        }, text, history),
         send: async (bot, message) => new ChatService(prisma, bot.runtimeUserId).sendMessage(message),
         publish: async (bot, conversationId, message) => {
           const receipts = (message as { receipts?: Array<{ userId?: string }> }).receipts ?? [];

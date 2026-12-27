@@ -2,9 +2,12 @@ export interface BotReplyAI {
   run(model: string, input: Record<string, unknown>): Promise<unknown>;
 }
 
+export type BotConversationTurn = { role: "user" | "assistant"; content: string };
+
 export type BotReplyConfig = {
   instructions: string;
   welcomeMessage?: string;
+  history?: BotConversationTurn[];
 };
 
 const MODEL = "@cf/qwen/qwen3.8-27b";
@@ -20,6 +23,7 @@ export async function generateBotReply(
   ai: BotReplyAI | undefined,
   config: BotReplyConfig,
   incomingText: string,
+  history: BotConversationTurn[] = [],
 ): Promise<string | null> {
   const message = incomingText.trim();
   if (!ai) { console.error("[SALLAM_BOT_AI] unavailable: Workers AI binding missing"); return null; }
@@ -44,6 +48,7 @@ export async function generateBotReply(
       ai.run(MODEL, {
         messages: [
           { role: "system", content: system },
+          ...history.slice(-10).filter((turn) => (turn.role === "user" || turn.role === "assistant") && typeof turn.content === "string" && turn.content.trim()).map((turn) => ({ role: turn.role, content: turn.content.slice(0, 2000) })),
           { role: "user", content: message },
         ],
         max_tokens: 512,
