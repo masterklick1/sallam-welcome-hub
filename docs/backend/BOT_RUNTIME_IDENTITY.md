@@ -87,3 +87,15 @@ The initial Bot API uses a custom, explicitly documented signature contract so t
 - Webhook delivery and long polling are mutually exclusive. Disable the webhook before calling `getUpdates`.
 
 This signature scheme is SALLAM-specific and is not compatible with Telegram's `X-Telegram-Bot-Api-Secret-Token` header. Clients must follow the contract above.
+
+## Sending media from bots
+
+The bot API exposes three authenticated multipart-free binary upload methods. Send the raw file bytes as the HTTP request body; set `Content-Type` to the actual file MIME type and `X-File-Name` to the URL-encoded original filename.
+
+- `POST /api/v1/bot-api/sendPhoto?chat_id=...&client_message_id=...` — image MIME types only.
+- `POST /api/v1/bot-api/sendVideo?chat_id=...&client_message_id=...` — video MIME types only.
+- `POST /api/v1/bot-api/sendDocument?chat_id=...&client_message_id=...` — any file type already allowed by SALLAM media validation.
+
+Optional query parameters: `caption` (up to 4000 characters) and `reply_to_message_id`.
+
+All methods require the bot Bearer token and a stable `client_message_id`. Uploads use the existing private R2 staging and attachment commit flow, enforce the existing 20 MB limit and MIME/signature checks, and create messages through ChatService. Encrypted conversations remain unavailable to these plaintext Bot API methods; E2EE media transport is unchanged.
