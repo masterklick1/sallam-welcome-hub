@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractDocxText, extractPdfText } from "./bot-knowledge-extract";
+import { extractDocxText, extractPdfText, extractScannedPdfText } from "./bot-knowledge-extract";
 
 function storedDocx(xml: string): Uint8Array {
   const name = new TextEncoder().encode("word/document.xml");
@@ -54,5 +54,34 @@ describe("extractPdfText", () => {
 
   it("rejects files outside the configured size limit", async () => {
     await expect(extractPdfText(new Uint8Array(1024 * 1024 + 1))).rejects.toThrow("size is outside");
+  });
+});
+
+describe("extractScannedPdfText", () => {
+  it("uses the Workers AI converter and preserves multilingual Unicode text", async () => {
+    const converter = {
+      toMarkdown: async () => [{
+        format: "markdown",
+        data: "Тоҷикистон — салом\\nРусский текст\\nEnglish text\\nالعربية\\n中文",
+      }],
+    };
+    await expect(extractScannedPdfText(new Uint8Array([1, 2, 3]), converter))
+      .resolves.toContain("Тоҷикистон — салом");
+    await expect(extractScannedPdfText(new Uint8Array([1, 2, 3]), converter))
+      .resolves.toContain("العربية");
+  });
+
+  it("reports OCR as unavailable when the AI converter is not configured", async () => {
+    await expect(extractScannedPdfText(new Uint8Array([1, 2, 3])))
+      .rejects.toThrow("OCR is not configured");
+  });
+
+  it("rejects OCR conversion errors and empty output", async () => {
+    await expect(extractScannedPdfText(new Uint8Array([1]), {
+      toMarkdown: async () => ({ format: "error", error: "conversion failed" }),
+    })).rejects.toThrow("conversion failed");
+    await expect(extractScannedPdfText(new Uint8Array([1]), {
+      toMarkdown: async () => ({ format: "markdown", data: " " }),
+    })).rejects.toThrow("could not recognize");
   });
 });

@@ -2,6 +2,7 @@ import type { PrismaClient } from "../generated/prisma/client";
 import { ApiError } from "./api-error";
 import { chunkBotKnowledgeText } from "./bot-knowledge-chunking";
 import { extractDocxText, extractPdfText } from "./bot-knowledge-extract";
+import type { TranslationAI } from "./translation";
 
 const MAX_DOCUMENT_BYTES = 1024 * 1024;
 const MAX_DOCUMENTS_PER_BOT = 50;
@@ -86,6 +87,7 @@ export class BotKnowledgeService {
     private readonly db: Db,
     private readonly bucket: R2Bucket,
     private readonly ownerUserId: string,
+    private readonly ai?: TranslationAI,
   ) {}
 
   private async ownedBot(botId: string) {
@@ -141,7 +143,7 @@ export class BotKnowledgeService {
     let extractedText: string;
     try {
       extractedText = isPdf
-        ? await extractPdfText(bytes)
+        ? await extractPdfText(bytes, this.ai)
         : isDocx
           ? await extractDocxText(bytes)
           : new TextDecoder("utf-8", { fatal: true }).decode(bytes);
