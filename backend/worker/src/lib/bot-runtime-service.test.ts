@@ -783,3 +783,31 @@ describe("SALLAM bot runtime file retrieval", () => {
     expect(findFirst).not.toHaveBeenCalled();
   });
 });
+
+describe("SALLAM Bot API answerInlineQuery", () => {
+  const queryId = "8e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f4";
+  const results = [{ type: "article", id: "one", title: "Result", input_message_content: { message_text: "Selected result" } }];
+  it("answers a live inline query once and returns its requester and results", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const findFirst = vi.fn().mockResolvedValue({ requesterUserId: "requester-1", answeredAt: null });
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const db = { bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) }, botInlineQuery: { findFirst, updateMany } } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    const answer = await runtime.answerInlineQuery(queryId, { inline_query_id: queryId, results, cache_time: 15 });
+    expect(updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { botId: bot.id, queryId, expiresAt: { gt: expect.any(Date) }, answeredAt: null }, data: expect.objectContaining({ results, cacheTime: 15, isPersonal: false }) }));
+    expect(answer).toMatchObject({ ok: true, notify: true, requesterUserId: "requester-1", inlineQueryId: queryId, results, cacheTime: 15 });
+  });
+  it("does not notify twice when already answered", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const db = { bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) }, botInlineQuery: { findFirst: vi.fn().mockResolvedValue({ requesterUserId: "requester-1", answeredAt: new Date() }), updateMany: vi.fn() } } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.answerInlineQuery(queryId, { inline_query_id: queryId, results })).resolves.toMatchObject({ ok: true, notify: false });
+  });
+  it("rejects malformed IDs and unknown or expired queries", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const db = { bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) }, botInlineQuery: { findFirst: vi.fn().mockResolvedValue(null), updateMany: vi.fn() } } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.answerInlineQuery("bad-id", { results })).rejects.toMatchObject({ status: 422 });
+    await expect(runtime.answerInlineQuery(queryId, { results })).rejects.toMatchObject({ status: 404 });
+  });
+});

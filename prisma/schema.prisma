@@ -114,6 +114,7 @@ model User {
   callsReceived     Call[]                @relation("CallCallee")
   bots              Bot[]                 @relation("BotOwner")
   runtimeBot        Bot?                  @relation("BotRuntimeUser")
+  inlineQueries     BotInlineQuery[]      @relation("BotInlineQueryRequester")
 
   @@index([createdAt])
 }
@@ -513,6 +514,7 @@ model Bot {
   updates               BotUpdate[]
   messageMarkups        BotMessageMarkup[]
   callbackQueries       BotCallbackQuery[]
+  inlineQueries         BotInlineQuery[]
   knowledgeDocuments    BotKnowledgeDocument[]
   knowledgeChunks       BotKnowledgeChunk[]
 
@@ -553,6 +555,28 @@ model BotCallbackQuery {
   showAlert        Boolean  @default(false)
   createdAt        DateTime @default(now())
   bot              Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@index([botId, expiresAt])
+  @@index([requesterUserId, createdAt])
+}
+
+/// Short-lived inline queries and their first answers, scoped to one bot and requester.
+model BotInlineQuery {
+  id               String   @id @default(uuid()) @db.Uuid
+  botId            String   @db.Uuid
+  queryId          String   @unique @db.VarChar(64)
+  requesterUserId  String   @db.Uuid
+  query            String   @db.VarChar(256)
+  offset           String   @default("") @db.VarChar(64)
+  expiresAt        DateTime
+  answeredAt       DateTime?
+  results          Json?
+  cacheTime        Int      @default(0)
+  isPersonal       Boolean  @default(false)
+  nextOffset       String?  @db.VarChar(64)
+  createdAt        DateTime @default(now())
+  bot              Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+  requester        User     @relation("BotInlineQueryRequester", fields: [requesterUserId], references: [id], onDelete: Cascade)
 
   @@index([botId, expiresAt])
   @@index([requesterUserId, createdAt])

@@ -2,6 +2,7 @@ import type { PrismaClient } from "../generated/prisma/client";
 import { ApiError } from "./api-error";
 import { hashOpaqueToken } from "./auth-crypto";
 import { normalizeInlineKeyboard } from "./bot-inline-keyboard";
+import { normalizeInlineQueryAnswer } from "./bot-inline-query";
 
 type Db = PrismaClient;
 type RuntimeBot = {
@@ -331,6 +332,26 @@ export class BotRuntimeService {
       can_join_groups: true,
       can_read_all_group_messages: true,
       supports_inline_queries: false,
+    };
+  }
+
+  async answerInlineQuery(queryIdValue: unknown, value: unknown) {
+    const queryId = typeof queryIdValue === "string" ? queryIdValue.trim() : "";
+    if (!/^[0-9a-f-]{36}$/i.test(queryId)) throw new ApiError(422, "VALIDATION_FAILED", "A valid inline_query_id is required.");
+    const answer = normalizeInlineQueryAnswer(value);
+    const now = new Date();
+    const where = { botId: this.bot.id, queryId, expiresAt: { gt: now } };
+    const receipt = await this.db.botInlineQuery.findFirst({ where, select: { requesterUserId: true, answeredAt: true } });
+    if (!receipt) throw new ApiError(404, "NOT_FOUND", "Inline query was not found or has expired.");
+    if (receipt.answeredAt) return { ok: true, notify: false as const };
+    const updated = await this.db.botInlineQuery.updateMany({
+      where: { ...where, answeredAt: null },
+      data: { answeredAt: now, results: answer.results, cacheTime: answer.cache_time, isPersonal: answer.is_personal, nextOffset: answer.next_offset || null },
+    });
+    if (updated.count === 0) return { ok: true, notify: false as const };
+    return {
+      ok: true, notify: true as const, requesterUserId: receipt.requesterUserId, inlineQueryId: queryId,
+      results: answer.results, cacheTime: answer.cache_time, isPersonal: answer.is_personal, nextOffset: answer.next_offset,
     };
   }
 

@@ -146,3 +146,30 @@ Bots can inspect and download attachments from messages in conversations where t
 - `GET /api/v1/bot-api/downloadFile?file_id=...` streams the original file bytes. Send the bot Bearer token with the request; the returned `file_path` is relative to the SALLAM API base URL.
 
 Both methods re-check that the attachment belongs to a non-deleted message in a plaintext conversation where the bot is still an active member. Unknown, deleted, foreign-chat, and E2EE attachments are not exposed. Download authorization is checked again when the bytes are streamed. No public or long-lived file URL is created.
+
+
+## Inline queries (initial article-result API)
+
+Authenticated SALLAM clients can start an inline query for an active bot with
+`POST /api/v1/bots/{bot_id}/inline-query` and JSON
+`{ "query": "weather", "offset": "" }`. The route requires a human SALLAM
+session, accepts a query up to 256 characters and an optional pagination offset
+up to 64 characters, and is limited to 20 queries per user per bot per minute.
+It creates a short-lived (60-second) query receipt and queues an ordered
+`inline_query` bot update. The update contains only the requester's public
+SALLAM ID, username and display name; no email, phone or private profile data.
+
+A bot answers with `POST /api/v1/bot-api/answerInlineQuery` and
+`{ "inline_query_id": "...", "results": [...] }`. The first release accepts
+up to 50 unique `article` results. Each result has an ID, title, optional
+description and HTTPS URL, and `input_message_content.message_text` (1–4000
+characters). Optional `cache_time` is 0–300 seconds (default 0),
+`is_personal` is a boolean, and `next_offset` is at most 64 characters.
+Unsupported result types and unknown fields are rejected. The first valid
+answer wins; repeated answers are idempotent and do not emit duplicate realtime
+events. Results are sent to the requesting user only via the
+`bot_inline_results` realtime event. Expired or cross-bot query IDs return 404.
+
+This is the backend/API foundation. The official composer UI and result picker
+are a separate client stage; `getMe.supports_inline_queries` remains false
+until that client integration is shipped.
