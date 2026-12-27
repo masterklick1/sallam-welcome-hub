@@ -2,10 +2,10 @@
 
 > Рабочий журнал для продолжения разработки в новом чате. Обновлять после каждого существенного шага: что проверено, что изменено, текущий статус, что осталось и точный следующий шаг. Не считать гипотезы подтверждёнными фактами.
 
-**Дата обновления:** 2026-12-27 (добавлена проверка Prisma Postgres)  
+**Дата обновления:** 2026-12-27 (PR #267 deployed; production readiness/metrics rechecked)  
 **Основной репозиторий:** `masterklick1/sallam-welcome-hub`  
 **Основная ветка:** `main`  
-**Последний подтверждённый commit main:** `871251272f6412ad5fa9378d42d108023f11d58a`  
+**Последний подтверждённый commit main:** `334080d2e3f1cb828157ab8ad1ed0670715f3b33`  
 **Handoff PR:** [#266](https://github.com/masterklick1/sallam-welcome-hub/pull/266) (draft; журнал ведётся в этой ветке).
 **Cloudflare account:** SALLAM production account (ID хранится в рабочем контексте; секреты в документацию не записывать).
 
@@ -82,29 +82,32 @@ Control Center: https://sallam-control-center.masterklick1.workers.dev
 
 **Не подтверждено:** что Worker использует direct endpoint вместо pooled. Это сильная проверяемая гипотеза с учётом Prisma guidance, но пока не доказана. Также не подтверждено, что причиной являются 14 параллельных count-запросов или сетевой сбой.
 
-### Диагностический PR #267 — merged
+### Диагностический PR #267 — merged и deployed
 
 - PR #267 merged squash в `main`: commit `334080d2e3f1cb828157ab8ad1ed0670715f3b33`.
 - PR CI run `52146848481` — success, оба job зелёные.
-- Production deploy workflow `52152549759` (Deploy SALLAM Worker) запущен после merge; последний статус на момент записи — `in_progress`, этап typecheck. Deployment пока не подтверждён.
+- Production deploy workflow `52152549759` (Deploy SALLAM Worker) — **success**. Все 10 шагов прошли, включая Prisma generate, typecheck, tests, Prisma validate, Apply database changes и Deploy only SALLAM Worker.
+- Cloudflare Observability после деплоя показала запросы к `/health` со статусом 200 и `/ready` со статусом 200. `/ready` занимал около 3.3–5.0 секунд. Доступен факт HTTP 200, но тело ответа с `databaseEndpoint` ещё не было извлечено, поэтому фактический endpoint class пока неизвестен.
+- После деплоя `/internal/control-center/metrics` всё ещё завершился HTTP 500 примерно за 10.6 секунд с `timeout exceeded when trying to connect` в `PrismaPgAdapter`. Следовательно, deployment успешен, но DB connectivity issue не решена.
 
-### Диагностический PR #267
+### Диагностический PR #267 — детали
 
-- [PR #267](https://github.com/masterklick1/sallam-welcome-hub/pull/267) — draft, branch `diagnostics/prisma-db-endpoint-classification`.
+- [PR #267](https://github.com/masterklick1/sallam-welcome-hub/pull/267) — merged, branch `diagnostics/prisma-db-endpoint-classification`.
 - Добавлен безопасный классификатор endpoint: `prisma-pooled`, `prisma-direct`, `other`, `missing`, `invalid`.
 - `/ready` отдаёт только класс endpoint; полный URL, hostname, логин, пароль и query параметры не раскрываются.
 - Добавлены unit tests для всех классов.
 - Изменены только `database.ts`, `database.test.ts`, `index.ts`; никаких секретов, DB или рабочих подсистем не меняли.
-- CI run `52146848481` завершился `success`: `worker` и `control-center` jobs зелёные; Prisma generate, typecheck, tests, Prisma validate и migration SQL generation — success. PR #267 переведён в Ready for review, mergeability clean. Merge и production deploy не выполнялись.
+- CI run `52146848481` завершился `success`: `worker` и `control-center` jobs зелёные; Prisma generate, typecheck, tests, Prisma validate и migration SQL generation — success. PR #267 успешно слит после разрешения пользователя; production deploy `52152549759` также `success`.
 
 ### Следующие шаги
 
 1. Продолжить read-only диагностику: собрать свежие логи `sallam-api` и `sallam-control-center`, сопоставить request timestamps, path, wall time и ошибки.
-2. Проверить hostname `DATABASE_URL` безопасным способом: временная диагностическая ветка может вернуть только `pooled/direct/unknown` (или только host class), никогда полный URL, username, password или query parameters. Сопоставить результат с Prisma recommendation.
-3. Сравнить HTTP DB lifecycle с cron и Durable Object lifecycle. Проверить, не закрывается ли/не создаётся ли слишком много пулов и нет ли concurrency/connection pressure.
-4. Не делать массовый рефакторинг database layer. Если причина подтверждена — предложить минимальный изолированный PR с тестами, сохранив прежний lifecycle всех критичных подсистем.
-5. После изменения проверить Worker CI и тесты. Не merge без явного разрешения пользователя; после разрешённого merge проверить Cloudflare deploy.
-6. Проверить Control Center после успешного deploy: `/health`, `/ready`, `/api/metrics` и реальные агрегированные значения.
+2. Получить JSON body production `/ready` и прочитать только `databaseEndpoint` (должно быть одно из `prisma-pooled`, `prisma-direct`, `other`, `missing`, `invalid`). Не пытаться читать или логировать `DATABASE_URL`. Cloudflare telemetry подтверждает HTTP 200, но не показывает response body; внешний web fetch к workers.dev endpoint недоступен используемому web reader.
+3. После получения класса сопоставить его с Prisma recommendation. Если `prisma-direct`, предложить замену Worker secret на pooled endpoint, но не менять secret без явного разрешения.
+4. Сравнить HTTP DB lifecycle с cron и Durable Object lifecycle. Проверить, не закрывается ли/не создаётся ли слишком много пулов и нет ли concurrency/connection pressure.
+5. Не делать массовый рефакторинг database layer. Если причина подтверждена — предложить минимальный изолированный PR с тестами, сохранив прежний lifecycle всех критичных подсистем.
+6. После изменения проверить Worker CI и тесты. Не merge без явного разрешения пользователя; после разрешённого merge проверить Cloudflare deploy.
+7. Повторно проверить Control Center после устранения причины: `/health`, `/ready`, `/api/metrics` и реальные агрегированные значения.
 
 ## Другие открытые задачи / PR
 
@@ -113,10 +116,11 @@ Control Center: https://sallam-control-center.masterklick1.workers.dev
 
 ## Последний рабочий шаг (2026-12-27)
 
-- Повторно исследованы production telemetry и исходники Prisma/Worker.
-- Подтверждён PostgreSQL connection timeout; найдены новые Prisma clients на readiness и metrics paths и 14 параллельных count-запросов в метриках.
-- Никаких runtime изменений, миграций, секретов или production настроек на этом шаге не меняли.
-- Следующий шаг: безопасно выяснить фактический тип/режим PostgreSQL endpoint и сравнить connection lifecycle; затем выбрать минимальный фикс на основании доказательств.
+- PR #267 merged; production Worker deploy workflow `52152549759` подтвердился как `success`.
+- Production telemetry после деплоя: `/health` HTTP 200; `/ready` HTTP 200 (wall time около 3.3–5.0 сек); `/internal/control-center/metrics` HTTP 500, около 10.6 сек, `timeout exceeded when trying to connect` в Prisma adapter.
+- `/ready` HTTP 200 подтверждает выполнение маршрута, но без response body нельзя считать установленным endpoint class. Текущий класс `databaseEndpoint` пока не прочитан.
+- Runtime код после #267 не менялся; никаких секретов вручную не читали. Workflow выполнил штатный шаг `Apply database changes`, хотя PR не содержал новых миграций.
+- Следующий шаг: получить только JSON-поле `databaseEndpoint` из `/ready` безопасным способом, затем продолжить диагностику Prisma timeout. Не менять secret или database lifecycle без подтверждённой причины и разрешения пользователя.
 
 ## Как продолжать в новом чате
 
