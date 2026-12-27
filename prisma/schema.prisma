@@ -512,6 +512,7 @@ model Bot {
   runtimeUser           User?       @relation("BotRuntimeUser", fields: [runtimeUserId], references: [id], onDelete: SetNull)
   updates               BotUpdate[]
   messageMarkups        BotMessageMarkup[]
+  callbackQueries       BotCallbackQuery[]
   knowledgeDocuments    BotKnowledgeDocument[]
   knowledgeChunks       BotKnowledgeChunk[]
 
@@ -539,6 +540,25 @@ model BotUpdate {
 }
 
 /// Documents uploaded by a bot owner as private knowledge sources.
+/// Short-lived callback query receipts used by Bot API answerCallbackQuery.
+model BotCallbackQuery {
+  id               String   @id @default(uuid()) @db.Uuid
+  botId            String   @db.Uuid
+  callbackQueryId  String   @unique @db.VarChar(64)
+  messageId        String   @db.Uuid
+  conversationId   String   @db.Uuid
+  requesterUserId  String   @db.Uuid
+  expiresAt        DateTime
+  answeredAt       DateTime?
+  answerText       String?  @db.VarChar(200)
+  showAlert        Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  bot              Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@index([botId, expiresAt])
+  @@index([requesterUserId, createdAt])
+}
+
 model BotKnowledgeDocument {
   id           String   @id @default(uuid()) @db.Uuid
   botId        String   @db.Uuid
