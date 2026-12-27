@@ -13,14 +13,16 @@ export function parseBotInlineQueryDraft(value: string): ParsedBotInlineQuery | 
   }
 }
 
-/** Creates a rolling request throttle; one shared instance protects all composer mounts. */
-export function createBotInlineQueryThrottle(intervalMs = 3100): (now?: number) => number {
-  let nextAllowedAt = 0
-  return (now = Date.now()) => {
-    const wait = Math.max(0, nextAllowedAt - now)
-    nextAllowedAt = Math.max(now, nextAllowedAt) + intervalMs
-    return wait
+/** Creates a rolling request throttle shared by all composer mounts. */
+export function createBotInlineQueryThrottle(intervalMs = 3100): {
+  waitMs: (now?: number) => number
+  markSent: (now?: number) => void
+} {
+  let lastRequestAt = 0
+  return {
+    waitMs: (now = Date.now()) => Math.max(0, intervalMs - (now - lastRequestAt)),
+    markSent: (now = Date.now()) => { lastRequestAt = now },
   }
 }
 
-export const reserveBotInlineQueryDelay = createBotInlineQueryThrottle()
+export const botInlineQueryThrottle = createBotInlineQueryThrottle()
