@@ -45,12 +45,10 @@ export function rankBotKnowledgeChunks<T extends BotKnowledgeSearchRow>(
   query: string,
   limit = 4,
 ): T[] {
-  const terms = [...new Set(query.toLocaleLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])]
-    .filter((term) => !STOP_WORDS.has(term))
-    .slice(0, 8);
+  const terms = tokenizeBotKnowledgeQuery(query);
   if (!terms.length || !Number.isInteger(limit) || limit < 1) return [];
   return rows.map((row, index) => {
-    const haystack = row.content.toLocaleLowerCase();
+    const haystack = row.content.normalize("NFKC").toLocaleLowerCase();
     const score = terms.reduce((total, term) => total + (haystack.includes(term) ? 1 : 0), 0);
     return { row, index, score };
   }).filter((item) => item.score > 0)
@@ -64,9 +62,7 @@ export async function searchBotKnowledge(
   botId: string,
   query: string,
 ): Promise<string> {
-  const terms = [...new Set(query.toLocaleLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])]
-    .filter((term) => !STOP_WORDS.has(term))
-    .slice(0, 8);
+  const terms = tokenizeBotKnowledgeQuery(query);
   if (!terms.length) return "";
   const rows = await db.botKnowledgeChunk.findMany({
     where: {
