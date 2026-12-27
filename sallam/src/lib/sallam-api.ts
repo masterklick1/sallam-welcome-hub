@@ -30,6 +30,11 @@ export type SallamContact = SallamUser & {
   createdAt: string;
 };
 
+export type SallamInlineKeyboardButton =
+  | { text: string; callback_data: string }
+  | { text: string; url: string };
+export type SallamInlineKeyboardMarkup = { inline_keyboard: SallamInlineKeyboardButton[][] };
+
 export type SallamMessage = {
   id: string;
   conversationId: string;
@@ -47,6 +52,7 @@ export type SallamMessage = {
   /** Disappearing message: the moment it stops being shown. */
   expiresAt?: string | null;
   sender: SallamUser;
+  reply_markup?: SallamInlineKeyboardMarkup | null;
   replyTo?: {
     id: string;
     conversationId: string;
@@ -466,6 +472,10 @@ export type TranslationLanguage = 'ru' | 'en' | 'uz' | 'kk' | 'ar' | 'tr' | 'zh'
 
 export function translateSallamText(text: string, sourceLanguage: TranslationLanguage, targetLanguage: TranslationLanguage): Promise<{ text: string; sourceLanguage: TranslationLanguage; targetLanguage: TranslationLanguage }> {
   return request('/api/v1/translate', { text, sourceLanguage, targetLanguage }, requireAccessToken());
+}
+
+export function answerSallamBotCallback(messageId: string, data: string): Promise<{ callback_query_id: string; accepted: boolean }> {
+  return request('/api/v1/bot-callbacks/answer', { message_id: messageId, data }, requireAccessToken());
 }
 
 export function sendSallamMessage(input: {
