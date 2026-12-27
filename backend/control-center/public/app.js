@@ -3,6 +3,11 @@ const notice = document.getElementById("notice");
 const platformSummary = document.getElementById("platform-summary");
 const platformState = document.getElementById("platform-state");
 const refreshButton = document.getElementById("refresh-platform");
+const controlHealth = document.getElementById("control-health");
+const apiHealth = document.getElementById("api-health");
+const databaseHealth = document.getElementById("database-health");
+const checkedAt = document.getElementById("checked-at");
+const platformDiagnostic = document.getElementById("platform-diagnostic");
 
 const diagnosticMessages = {
   DATABASE_URL_MISSING: "База данных не настроена: в Worker SALLAM API отсутствует DATABASE_URL.",
@@ -12,6 +17,7 @@ const diagnosticMessages = {
 
 async function refreshPlatformStatus() {
   platformSummary.textContent = "Проверяем SALLAM API и базу данных…";
+  platformDiagnostic.textContent = "";
   platformState.textContent = "Проверка…";
   try {
     const response = await fetch("/api/platform-status", { credentials: "same-origin", cache: "no-store" });
@@ -22,23 +28,41 @@ async function refreshPlatformStatus() {
       platformSummary.textContent = "SALLAM API отвечает; подключение к базе данных подтверждено.";
       platformState.textContent = "Работает";
       platformState.dataset.state = "healthy";
+      apiHealth.textContent = "Доступен";
+      databaseHealth.textContent = "Подключена";
+      platformDiagnostic.textContent = "HTTP " + status.httpStatus + " · Ошибок готовности нет";
     } else if (status.status === "degraded") {
       platformSummary.textContent = diagnosticMessages[status.diagnosticCode] || "API доступен, но проверка готовности не пройдена.";
       platformState.textContent = "Есть проблема";
       platformState.dataset.state = "degraded";
+      apiHealth.textContent = status.httpStatus ? "Ответ получен · HTTP " + status.httpStatus : "Проблема";
+      databaseHealth.textContent = status.database === "connected" ? "Подключена" : "Не подтверждена";
+      platformDiagnostic.textContent = "Код: " + (status.diagnosticCode || status.reason || "UNKNOWN");
     } else {
       platformSummary.textContent = "Не удалось получить ответ от SALLAM API.";
       platformState.textContent = "Нет связи";
       platformState.dataset.state = "unavailable";
+      apiHealth.textContent = "Нет связи";
+      databaseHealth.textContent = "Неизвестно";
+      platformDiagnostic.textContent = status.reason || "UPSTREAM_UNAVAILABLE";
     }
   } catch {
     platformSummary.textContent = "Не удалось выполнить проверку. Попробуйте ещё раз.";
     platformState.textContent = "Недоступно";
+    apiHealth.textContent = "Проверка не выполнена";
+    databaseHealth.textContent = "Неизвестно";
+    platformDiagnostic.textContent = "Не удалось получить безопасный статус.";
     platformState.dataset.state = "unavailable";
+  } finally {
+    updateCheckedAt();
   }
 }
 
 refreshButton?.addEventListener("click", refreshPlatformStatus);
+
+function updateCheckedAt() {
+  if (checkedAt) checkedAt.textContent = new Date().toLocaleString("ru-RU");
+}
 
 (async () => {
   try {
@@ -50,6 +74,7 @@ refreshButton?.addEventListener("click", refreshPlatformStatus);
     const health = await fetch("/api/health", { credentials: "same-origin", cache: "no-store" });
     if (!health.ok) throw new Error("CONTROL_CENTER_UNAVAILABLE");
     notice.textContent = "Защищённый вход подтверждён. Production-операции останутся под подтверждением владельца.";
+    controlHealth.textContent = "Работает · HTTP " + health.status;
     await refreshPlatformStatus();
   } catch {
     identity.textContent = "Нет подтверждённого доступа";
@@ -58,5 +83,13 @@ refreshButton?.addEventListener("click", refreshPlatformStatus);
     notice.classList.add("error");
     platformSummary.textContent = "Для просмотра состояния требуется вход владельца.";
     platformState.textContent = "Доступ закрыт";
+    if (controlHealth) controlHealth.textContent = "Доступ не подтверждён";
+    if (apiHealth) apiHealth.textContent = "Проверка недоступна";
+    if (databaseHealth) databaseHealth.textContent = "Неизвестно";
   }
 })();
+
+// Keep the visible dashboard fresh while the owner panel remains open.
+window.setInterval(() => {
+  if (document.visibilityState === "visible") refreshPlatformStatus();
+}, 60_000);
