@@ -5,8 +5,7 @@ describe("chunkBotKnowledgeText", () => {
   it("normalizes whitespace and returns no chunks for empty content", () => {
     expect(chunkBotKnowledgeText(" \r\n\t ")).toEqual([]);
     expect(chunkBotKnowledgeText("  First\r\n\r\nSecond\tparagraph  ")).toEqual([
-      "First",
-      "Second paragraph",
+      "First\n\nSecond paragraph",
     ]);
   });
 
