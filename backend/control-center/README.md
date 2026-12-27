@@ -17,9 +17,7 @@ The Wrangler local Access identity is a development-only fixture. It does not gr
 
 Before deployment, configure the Worker secret:
 
-- `OWNER_EMAIL`: the exact email address allowed to own the Control Center.
-
-Do not commit this value to the repository. The Worker rejects all administrative API requests when the secret is missing.
+- `OWNER_EMAIL`: the exact owner email is configured as a Worker variable in `wrangler.jsonc`. Update it there if the account used for Cloudflare Access changes. The Worker rejects all administrative API requests when the variable is missing.
 
 After the Worker is deployed:
 
@@ -28,7 +26,7 @@ After the Worker is deployed:
 3. Enable **Cloudflare Access** for the Worker (protect the Worker, not just one URL).
 4. In the Access policy, allow only the owner's exact email address and require the desired authentication method.
 5. Confirm that the Worker is protected on its `workers.dev` hostname and preview URLs.
-6. Set the `OWNER_EMAIL` Worker secret to the same email address.
+6. The exact allowed email is already configured in `wrangler.jsonc` as `OWNER_EMAIL`; the Access allow policy must use the same email.
 7. Test both the allowed owner and a different email. The latter must receive HTTP 403 from the API.
 
 Cloudflare Access protects the entire Worker before the request reaches it. The Worker then independently checks the verified Access identity against `OWNER_EMAIL`; both checks are required.
