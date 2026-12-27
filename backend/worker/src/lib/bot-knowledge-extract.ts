@@ -1,3 +1,5 @@
+import { extractText, getDocumentProxy } from "unpdf";
+
 const MAX_DOCX_UNCOMPRESSED_BYTES = 5 * 1024 * 1024;
 const MAX_DOCX_ENTRIES = 2048;
 const DOCX_DOCUMENT_PATH = "word/document.xml";
@@ -109,8 +111,6 @@ export async function extractDocxText(bytes: Uint8Array): Promise<string> {
   return decodeXmlText(xml).replace(/[\\t ]+\\n/g, "\\n").replace(/\\n{3,}/g, "\\n\\n").trim();
 }
 
-
-import { extractText, getDocumentProxy } from "unpdf";
 
 const MAX_PDF_PAGES = 100;
 const MAX_PDF_TEXT_BYTES = 5 * 1024 * 1024;
