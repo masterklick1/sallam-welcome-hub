@@ -128,8 +128,9 @@ export class BotKnowledgeService {
     const extension = file.name.toLowerCase().split(".").pop();
     const isTxt = extension === "txt" && (!mimeType || mimeType === TXT_MIME);
     const isDocx = extension === "docx" && (!mimeType || mimeType === DOCX_MIME);
-    if (!isTxt && !isDocx) {
-      throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Only UTF-8 .txt and .docx knowledge files are supported.");
+    const isPdf = extension === "pdf" && (!mimeType || mimeType === PDF_MIME);
+    if (!isTxt && !isDocx && !isPdf) {
+      throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Only UTF-8 .txt, .docx, and text-based .pdf knowledge files are supported.");
     }
     const count = await this.db.botKnowledgeDocument.count({ where: { botId: bot.id } });
     if (count >= MAX_DOCUMENTS_PER_BOT) {
@@ -139,9 +140,11 @@ export class BotKnowledgeService {
     const bytes = new Uint8Array(await file.arrayBuffer());
     let extractedText: string;
     try {
-      extractedText = isDocx
-        ? await extractDocxText(bytes)
-        : new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      extractedText = isPdf
+        ? await extractPdfText(bytes)
+        : isDocx
+          ? await extractDocxText(bytes)
+          : new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     } catch (error) {
       throw new ApiError(422, "VALIDATION_FAILED", error instanceof Error ? error.message : "The document could not be read.");
     }
