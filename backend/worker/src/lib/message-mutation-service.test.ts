@@ -66,6 +66,11 @@ describe("MessageMutationService", () => {
         deletedAt: null,
         encryptionVersion: null,
         kind: { in: ["IMAGE", "VIDEO", "AUDIO", "VOICE", "FILE"] },
+        attachments: { some: {} },
+        conversation: {
+          encryptionMode: "PLAINTEXT",
+          members: { some: { userId: "sender-id", leftAt: null } },
+        },
       },
       data: { text: "Updated caption", editedAt: expect.any(Date) },
     });
