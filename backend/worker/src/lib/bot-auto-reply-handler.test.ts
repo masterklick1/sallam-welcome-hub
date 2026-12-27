@@ -22,7 +22,7 @@ describe("createBotAutoReplyHandler", () => {
     const publish = vi.fn().mockResolvedValue(undefined);
     await createBotAutoReplyHandler({ generate, send, publish })(bot, incoming);
 
-    expect(generate).toHaveBeenCalledWith(bot, "Hi", []);
+    expect(generate).toHaveBeenCalledWith(bot, "Hi", [], "");
     expect(send).toHaveBeenCalledWith(bot, {
       conversationId: "direct-123",
       clientMessageId: "bot-reply:bot-123:message-123",
@@ -39,7 +39,7 @@ describe("createBotAutoReplyHandler", () => {
     const send = vi.fn().mockResolvedValue({ id: "sent-2" });
     await createBotAutoReplyHandler({ loadHistory, generate, send, publish: vi.fn() })(bot, incoming);
     expect(loadHistory).toHaveBeenCalledWith(bot, incoming);
-    expect(generate).toHaveBeenCalledWith(bot, "Hi", history);
+    expect(generate).toHaveBeenCalledWith(bot, "Hi", history, "");
   });
 
   it("loads bot knowledge and passes it to generation", async () => {
