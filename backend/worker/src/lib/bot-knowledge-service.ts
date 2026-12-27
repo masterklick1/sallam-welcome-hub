@@ -5,8 +5,6 @@ import { chunkBotKnowledgeText } from "./bot-knowledge-chunking";
 const MAX_DOCUMENT_BYTES = 1024 * 1024;
 const MAX_DOCUMENTS_PER_BOT = 50;
 const ALLOWED_TEXT_TYPES = new Set(["text/plain"]);
-const SAFE_NAME = /^[^\\x00-\\x1f\\x7f]{1,180}$/;
-
 type Db = PrismaClient;
 
 function safeFileName(value: string): string {
