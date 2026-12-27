@@ -5,7 +5,8 @@ import { extractDocxText } from "./bot-knowledge-extract";
 
 const MAX_DOCUMENT_BYTES = 1024 * 1024;
 const MAX_DOCUMENTS_PER_BOT = 50;
-const TXT_MIME = "text/plain";\nconst DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const TXT_MIME = "text/plain";
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 type Db = PrismaClient;
 
 function safeFileName(value: string): string {
