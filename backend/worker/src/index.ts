@@ -28,6 +28,7 @@ import { createBotAutoReplyHandler } from "./lib/bot-auto-reply-handler";
 import { BotRuntimeService, isolateBotUpdateFailure, requireBotClientMessageId } from "./lib/bot-runtime-service";
 import { isBotRuntimeEnabled } from "./lib/bot-feature";
 import { hasInlineKeyboardCallback, normalizeInlineKeyboard } from "./lib/bot-inline-keyboard";
+import { resolveBotMediaKind, validateBotMediaContentType } from "./lib/bot-media-method";
 
 export interface Env {
   APP_ENV: string;
@@ -1048,7 +1049,8 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       }));
       return json({ success: true, data: message, error: null });
     }
-    if (["/api/v1/bot-api/sendPhoto", "/api/v1/bot-api/sendVideo", "/api/v1/bot-api/sendDocument"].includes(url.pathname)) {
+    const botMediaKind = resolveBotMediaKind(url.pathname);
+    if (botMediaKind) {
       if (!runtime.botRuntimeUserId) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
       if (!env.SALLAM_MEDIA) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Private media storage is not configured.");
       const sender = await prisma.user.findFirst({
@@ -1064,15 +1066,9 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       if (!/^[0-9a-f-]{36}$/i.test(conversationId) || caption.length > 4000) {
         throw new ApiError(422, "VALIDATION_FAILED", "Valid chat_id and caption (up to 4000 characters) are required.");
       }
-      const expectedKind = url.pathname.endsWith("/sendPhoto") ? "IMAGE"
-        : url.pathname.endsWith("/sendVideo") ? "VIDEO" : "FILE";
+      const expectedKind = botMediaKind;
       const contentType = (request.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
-      if (expectedKind === "IMAGE" && !contentType.startsWith("image/")) {
-        throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "sendPhoto requires an image file.");
-      }
-      if (expectedKind === "VIDEO" && !contentType.startsWith("video/")) {
-        throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "sendVideo requires a video file.");
-      }
+      validateBotMediaContentType(expectedKind, contentType);
       const media = new MediaService(prisma, env.SALLAM_MEDIA, sender.id);
       const uploaded = await media.upload(request);
       let prepared: Awaited<ReturnType<MediaService["prepareMessageAttachment"]>> | undefined;
