@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Bot, BookOpen, Copy, Info, KeyRound, Plus, RefreshCw, Save, Send, ShieldOff, Trash2, Webhook } from 'lucide-react'
+import { ArrowLeft, Bot, BookOpen, Copy, ExternalLink, Info, KeyRound, Plus, RefreshCw, Save, Send, ShieldOff, Trash2, Webhook } from 'lucide-react'
 import { useChatStore } from '@/store/chatStore'
 import { useAuthStore } from '@/store/auth'
 import { t as translateNow, useT } from '@/lib/i18n'
 import {
   createBot,
+  getBotUpdateQueueStatus,
   listBotCommands,
   saveBotCommands,
   type BotCommand,
+  type BotUpdateQueueStatus,
   createTestUpdate,
   deleteBot,
   deleteBotWebhook,
@@ -61,6 +63,9 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
   const [commandsSaving, setCommandsSaving] = useState(false)
   const [commandsSaved, setCommandsSaved] = useState(false)
   const [commandsError, setCommandsError] = useState<string | null>(null)
+  const [queueStatus, setQueueStatus] = useState<BotUpdateQueueStatus | null>(null)
+  const [queueLoading, setQueueLoading] = useState(false)
+  const [queueError, setQueueError] = useState<string | null>(null)
 
   const [newName, setNewName] = useState('')
   const [newUsername, setNewUsername] = useState('')
@@ -165,6 +170,26 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
       setCommandsSaving(false)
     }
   }
+  useEffect(() => {
+    let cancelled = false
+    setQueueStatus(null)
+    setQueueError(null)
+    if (!selectedBot) return
+    const refresh = async () => {
+      try {
+        const status = await getBotUpdateQueueStatus(selectedBot.id)
+        if (!cancelled) { setQueueStatus(status); setQueueError(null) }
+      } catch (err) {
+        if (!cancelled) setQueueError(err instanceof Error ? err.message : t('bots.err.queue'))
+      } finally {
+        if (!cancelled) setQueueLoading(false)
+      }
+    }
+    setQueueLoading(true)
+    void refresh()
+    const timer = window.setInterval(() => { void refresh() }, 15000)
+    return () => { cancelled = true; window.clearInterval(timer) }
+  }, [selectedBot?.id, t])
   useEffect(() => {
     setEditName(selectedBot?.display_name ?? '')
     setEditUsername(selectedBot?.username ?? '')
@@ -378,6 +403,11 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
           <p className="text-xs text-gray-500 dark:text-gray-400 flex items-start gap-2"><Info size={14} className="shrink-0 mt-0.5" />{t('bots.currentLimit')}</p>
         </section>
 
+        <a href="/bot-api/" target="_blank" rel="noopener noreferrer" className="flex items-center justify-between gap-3 rounded-xl border border-brand/20 bg-white/70 dark:bg-white/5 px-4 py-3 text-sm font-medium text-brand hover:bg-brand/5 transition">
+          <span className="flex items-center gap-2"><BookOpen size={17} />{t('bots.publicDocs')}</span>
+          <ExternalLink size={15} className="shrink-0" />
+        </a>
+
         <section className="glass dark:glass-dark rounded-2xl p-4">
           <div className="mb-3">
             <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{t('bots.create')}</h2>
@@ -549,6 +579,26 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
                   <button onClick={() => void handleTestUpdate()} disabled={!selectedBotReady} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 text-white text-xs disabled:opacity-50"><Send size={13} />{t('bots.test')}</button>
                 </div>
                 <div className="text-xs text-gray-500 space-y-1"><p>{t('bots.lastWebhookStatus')}: {selectedBot.webhook_last_status ?? t('bots.notChecked')}</p>{selectedBot.webhook_last_error ? <p className="text-red-600">{selectedBot.webhook_last_error}</p> : null}{selectedBot.webhook_last_delivery_at ? <p>{t('bots.lastDelivery')}: {selectedBot.webhook_last_delivery_at}</p> : null}</div>
+                <div className="rounded-xl border border-white/30 dark:border-white/10 bg-white/60 dark:bg-black/10 p-3 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-gray-800 dark:text-gray-200">{t('bots.queueTitle')}</span>
+                    <button type="button" onClick={() => { setQueueLoading(true); void getBotUpdateQueueStatus(selectedBot.id).then(setQueueStatus).catch((err) => setQueueError(err instanceof Error ? err.message : t('bots.err.queue'))).finally(() => setQueueLoading(false)) }} className="text-xs text-brand hover:underline">{t('common.refresh')}</button>
+                  </div>
+                  {queueLoading && !queueStatus ? <p className="text-xs text-gray-500">{t('common.loading')}</p> : queueStatus ? <>
+                    <p className="text-xs text-gray-600 dark:text-gray-300">{t('bots.deliveryMode')}: <strong>{queueStatus.mode === 'webhook' ? 'Webhook' : 'Polling'}</strong></p>
+                    <p className="text-xs text-gray-600 dark:text-gray-300">{t('bots.pendingUpdates')}: <strong className="tabular-nums">{queueStatus.pending_update_count}</strong></p>
+                    {queueStatus.oldest_pending ? <div className="text-[11px] text-gray-500 space-y-0.5">
+                      <p>{t('bots.oldestUpdate')}: #{queueStatus.oldest_pending.update_id} · {new Date(queueStatus.oldest_pending.created_at).toLocaleString()}</p>
+                      <p>{t('bots.deliveryAttempts')}: {queueStatus.oldest_pending.delivery_attempts}</p>
+                      {queueStatus.oldest_pending.next_attempt_at ? <p>{t('bots.nextRetry')}: {new Date(queueStatus.oldest_pending.next_attempt_at).toLocaleString()}</p> : null}
+                      {queueStatus.oldest_pending.last_error ? <p className="text-red-600 dark:text-red-400 break-words">{queueStatus.oldest_pending.last_error}</p> : null}
+                    </div> : <p className="text-[11px] text-emerald-600 dark:text-emerald-400">{t('bots.queueEmpty')}</p>}
+                    {queueStatus.last_webhook_http_status !== null ? <p className="text-[11px] text-gray-500">{t('bots.lastWebhookStatus')}: {queueStatus.last_webhook_http_status}</p> : null}
+                    {queueStatus.last_webhook_error ? <p className="text-[11px] text-red-600 dark:text-red-400 break-words">{queueStatus.last_webhook_error}</p> : null}
+                    {queueStatus.last_webhook_delivery_at ? <p className="text-[11px] text-gray-500">{t('bots.lastDelivery')}: {new Date(queueStatus.last_webhook_delivery_at).toLocaleString()}</p> : null}
+                  </> : null}
+                  {queueError ? <p role="alert" className="text-xs text-red-600 dark:text-red-400 break-words">{queueError}</p> : null}
+                </div>
               </div>
             </details>
           </section>
