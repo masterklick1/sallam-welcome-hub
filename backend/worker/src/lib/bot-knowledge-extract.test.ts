@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractDocxText } from "./bot-knowledge-extract";
+import { extractDocxText, extractPdfText } from "./bot-knowledge-extract";
 
 function storedDocx(xml: string): Uint8Array {
   const name = new TextEncoder().encode("word/document.xml");
@@ -44,5 +44,15 @@ describe("extractDocxText", () => {
 
   it("rejects malformed and non-DOCX archives", async () => {
     await expect(extractDocxText(new Uint8Array([1, 2, 3]))).rejects.toThrow();
+  });
+});
+
+describe("extractPdfText", () => {
+  it("rejects non-PDF content before invoking the PDF parser", async () => {
+    await expect(extractPdfText(new TextEncoder().encode("not a pdf file"))).rejects.toThrow("not a valid PDF");
+  });
+
+  it("rejects files outside the configured size limit", async () => {
+    await expect(extractPdfText(new Uint8Array(1024 * 1024 + 1))).rejects.toThrow("size is outside");
   });
 });
