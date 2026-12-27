@@ -840,7 +840,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
   if (!env.DATABASE_URL) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Bot runtime is not configured.");
   const url = new URL(request.url);
   const getMethods = ["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo", "/api/v1/bot-api/getChat", "/api/v1/bot-api/getChatMember", "/api/v1/bot-api/getChatAdministrators", "/api/v1/bot-api/getChatMemberCount", "/api/v1/bot-api/getChatHistory", "/api/v1/bot-api/getMyCommands"];
-  const postMethods = ["/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage", "/api/v1/bot-api/addChatMember", "/api/v1/bot-api/kickChatMember", "/api/v1/bot-api/promoteChatMember", "/api/v1/bot-api/demoteChatMember", "/api/v1/bot-api/setChatTitle", "/api/v1/bot-api/setChatDescription", "/api/v1/bot-api/editMessageText", "/api/v1/bot-api/deleteMessage", "/api/v1/bot-api/setMyCommands", "/api/v1/bot-api/deleteMyCommands"];
+  const postMethods = ["/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/sendPhoto", "/api/v1/bot-api/sendVideo", "/api/v1/bot-api/sendDocument", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage", "/api/v1/bot-api/addChatMember", "/api/v1/bot-api/kickChatMember", "/api/v1/bot-api/promoteChatMember", "/api/v1/bot-api/demoteChatMember", "/api/v1/bot-api/setChatTitle", "/api/v1/bot-api/setChatDescription", "/api/v1/bot-api/editMessageText", "/api/v1/bot-api/deleteMessage", "/api/v1/bot-api/setMyCommands", "/api/v1/bot-api/deleteMyCommands"];
   if ((getMethods.includes(url.pathname) && request.method !== "GET") ||
       (postMethods.includes(url.pathname) && request.method !== "POST")) {
     throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
@@ -973,6 +973,61 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
         message,
       }));
       return json({ success: true, data: message, error: null });
+    }
+    if (["/api/v1/bot-api/sendPhoto", "/api/v1/bot-api/sendVideo", "/api/v1/bot-api/sendDocument"].includes(url.pathname)) {
+      if (!runtime.botRuntimeUserId) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+      if (!env.SALLAM_MEDIA) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Private media storage is not configured.");
+      const sender = await prisma.user.findFirst({
+        where: { id: runtime.botRuntimeUserId, isBot: true, isActive: true },
+        select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true },
+      });
+      if (!sender) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+
+      const conversationId = url.searchParams.get("chat_id") ?? "";
+      const clientMessageId = requireBotClientMessageId(url.searchParams.get("client_message_id"));
+      const caption = url.searchParams.get("caption") ?? "";
+      const replyToId = url.searchParams.get("reply_to_message_id") ?? "";
+      if (!/^[0-9a-f-]{36}$/i.test(conversationId) || caption.length > 4000) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Valid chat_id and caption (up to 4000 characters) are required.");
+      }
+      const expectedKind = url.pathname.endsWith("/sendPhoto") ? "IMAGE"
+        : url.pathname.endsWith("/sendVideo") ? "VIDEO" : "FILE";
+      const contentType = (request.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+      if (expectedKind === "IMAGE" && !contentType.startsWith("image/")) {
+        throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "sendPhoto requires an image file.");
+      }
+      if (expectedKind === "VIDEO" && !contentType.startsWith("video/")) {
+        throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "sendVideo requires a video file.");
+      }
+      const media = new MediaService(prisma, env.SALLAM_MEDIA, sender.id);
+      const uploaded = await media.upload(request);
+      let prepared: Awaited<ReturnType<MediaService["prepareMessageAttachment"]>> | undefined;
+      try {
+        prepared = await media.prepareMessageAttachment(uploaded.uploadId);
+        const service = new ChatService(prisma, sender.id);
+        const message = await service.sendMessage({
+          conversationId,
+          clientMessageId,
+          text: caption,
+          kind: expectedKind,
+          ...(replyToId ? { replyToId } : {}),
+        }, { sender }, prepared);
+        const duplicate = (message as { duplicate?: boolean }).duplicate === true;
+        await media.finalizeMessageAttachment(prepared).catch((error) => {
+          console.warn("[SALLAM_MEDIA] Bot upload cleanup deferred:", String(error));
+        });
+        if (!duplicate) {
+          ctx?.waitUntil(publishCreatedMessage(env, sender.id, conversationId, message)
+            .catch((error) => console.warn("[SALLAM_RT] bot media relay failed", String(error))));
+        }
+        return json({ success: true, data: message, error: null }, duplicate ? 200 : 201);
+      } catch (error) {
+        if (prepared) await media.rollbackMessageAttachment(prepared).catch((cleanupError) => {
+          console.error("[SALLAM_MEDIA] Bot attachment rollback failed:", cleanupError);
+        });
+        else await media.discardUpload(uploaded.uploadId).catch(() => undefined);
+        throw error;
+      }
     }
     if (url.pathname === "/api/v1/bot-api/sendMessage") {
       const input = await readJsonBody(request);
