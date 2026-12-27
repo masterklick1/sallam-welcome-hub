@@ -41,6 +41,6 @@ Do not share the URL as a production entry point until Access has been enabled a
 
 ## Current scope
 
-Stage 1 contains the protected owner identity endpoint, health endpoint, responsive Russian-first UI shell and fail-closed authorization tests. It intentionally has no production database connection, no user-data access and no mutation endpoints yet.
+The foundation includes the protected owner identity endpoint, health endpoint, responsive Russian-first UI shell and fail-closed authorization tests. The first read-only observability check calls only the existing public SALLAM `/ready` endpoint and returns a redacted API/database health result. It has no direct production database connection, no user-data access and no mutation endpoints.
 
 See [the architecture and delivery plan](../../docs/control-center/architecture.md).
