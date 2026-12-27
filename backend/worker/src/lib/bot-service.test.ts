@@ -755,3 +755,63 @@ describe("BotService owner-managed commands", () => {
     expect(state.update).not.toHaveBeenCalled();
   });
 });
+
+
+describe("BotService owner update queue status", () => {
+  it("returns delivery mode, pending count and oldest retry details for the owner", async () => {
+    const deliveredAt = new Date("2026-12-27T12:30:00.000Z");
+    const nextAttemptAt = new Date("2026-12-27T12:31:00.000Z");
+    const botFindFirst = vi.fn().mockResolvedValue({
+      id: "bot-id",
+      ownerUserId: "owner-id",
+      webhookUrl: "https://hooks.example.test/sallam",
+      webhookLastStatus: 503,
+      webhookLastError: "Webhook returned HTTP 503",
+      webhookLastDeliveryAt: deliveredAt,
+    });
+    const count = vi.fn().mockResolvedValue(3);
+    const findOldest = vi.fn().mockResolvedValue({
+      updateId: 41,
+      createdAt: new Date("2026-12-27T12:00:00.000Z"),
+      deliveryAttempts: 2,
+      nextAttemptAt,
+      lastDeliveryError: "Webhook returned HTTP 503",
+    });
+    const db = {
+      bot: { findFirst: botFindFirst },
+      botUpdate: { count, findFirst: findOldest },
+    } as never;
+
+    const result = await new BotService(db, "owner-id").getUpdateQueueStatus("bot-id");
+    expect(botFindFirst).toHaveBeenCalledWith({ where: { id: "bot-id", ownerUserId: "owner-id" } });
+    expect(count).toHaveBeenCalledWith({ where: { botId: "bot-id" } });
+    expect(findOldest).toHaveBeenCalledWith({
+      where: { botId: "bot-id" },
+      orderBy: { updateId: "asc" },
+      select: { updateId: true, createdAt: true, deliveryAttempts: true, nextAttemptAt: true, lastDeliveryError: true },
+    });
+    expect(result).toMatchObject({
+      mode: "webhook",
+      webhook_url: "https://hooks.example.test/sallam",
+      pending_update_count: 3,
+      oldest_pending: {
+        update_id: 41,
+        delivery_attempts: 2,
+        next_attempt_at: nextAttemptAt.toISOString(),
+        last_error: "Webhook returned HTTP 503",
+      },
+      last_webhook_http_status: 503,
+      last_webhook_error: "Webhook returned HTTP 503",
+      last_webhook_delivery_at: deliveredAt.toISOString(),
+    });
+  });
+
+  it("does not disclose queue information for another owner's bot", async () => {
+    const botFindFirst = vi.fn().mockResolvedValue(null);
+    const count = vi.fn();
+    const db = { bot: { findFirst: botFindFirst }, botUpdate: { count } } as never;
+    await expect(new BotService(db, "other-owner").getUpdateQueueStatus("bot-id"))
+      .rejects.toMatchObject({ status: 404 });
+    expect(count).not.toHaveBeenCalled();
+  });
+});
