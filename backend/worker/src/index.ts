@@ -27,6 +27,7 @@ import { generateBotReply } from "./lib/bot-ai-reply";
 import { createBotAutoReplyHandler } from "./lib/bot-auto-reply-handler";
 import { BotRuntimeService, isolateBotUpdateFailure, requireBotClientMessageId } from "./lib/bot-runtime-service";
 import { normalizeBotChatAction } from "./lib/bot-chat-action";
+import { createBotInlineQuery } from "./lib/bot-inline-query";
 import { isBotRuntimeEnabled } from "./lib/bot-feature";
 import { hasInlineKeyboardCallback, normalizeInlineKeyboard } from "./lib/bot-inline-keyboard";
 import { resolveBotMediaKind, validateBotMediaContentType } from "./lib/bot-media-method";
@@ -192,6 +193,7 @@ type RealtimePayload =
   | { event: "message_created" | "message_updated"; conversationId: string; message: unknown }
   | { event: "conversation_created"; conversationId: string }
   | { event: "bot_callback_answered"; messageId: string; text: string | null; showAlert: boolean }
+  | { event: "bot_inline_results"; botId: string; inlineQueryId: string; results: unknown; cacheTime: number; isPersonal: boolean; nextOffset: string }
   | { event: "conversation_updated"; conversationId: string; disappearAfterSeconds?: number | null; encryptionMode?: "PLAINTEXT" | "E2EE"; pinnedMessageId?: string | null; title?: string | null; description?: string | null; avatarKey?: string | null; removedUserId?: string; deleted?: boolean }
   | { event: "receipts_updated"; conversationId: string; userId: string; readAt: string; receiptUpdates: Array<{ messageId: string; senderId: string; receipts: Array<{ userId: string; status: string; deliveredAt: Date | string | null; readAt: Date | string | null }> }> };
 type MessageReceiptView = { userId: string; status: string; deliveredAt: Date | string | null; readAt: Date | string | null };
@@ -843,11 +845,12 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
     else if (isRead) data = await service.list();
     else if (path === "/api/v1/bots" && request.method === "POST") { data = await service.create(body); status = 201; }
     else {
-      const match = path.match(/^\/api\/v1\/bots\/([0-9a-f-]{36})(?:\/(tokens\/(?:regenerate|revoke)|webhook|chat|updates\/(?:test|incoming)|knowledge(?:\/[0-9a-f-]{36})?))?$/i);
+      const match = path.match(/^\/api\/v1\/bots\/([0-9a-f-]{36})(?:\/(tokens\/(?:regenerate|revoke)|webhook|chat|inline-query|updates\/(?:test|incoming)|knowledge(?:\/[0-9a-f-]{36})?))?$/i);
       if (!match) throw new ApiError(404, "NOT_FOUND", "Route not found.");
       const botId = match[1]!;
       const action = match[2] || "";
-      if (action === "knowledge" && request.method === "GET") {
+      if (action === "inline-query" && request.method === "POST") { data = await createBotInlineQuery(prisma, botId, session.userId, body); status = 202; }
+      else if (action === "knowledge" && request.method === "GET") {
         if (!env.SALLAM_MEDIA) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Knowledge storage is not configured.");
         data = await new BotKnowledgeService(prisma, env.SALLAM_MEDIA, session.userId).list(botId);
       } else if (action === "knowledge" && request.method === "POST") {
@@ -890,7 +893,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
   if (!env.DATABASE_URL) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Bot runtime is not configured.");
   const url = new URL(request.url);
   const getMethods = ["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo", "/api/v1/bot-api/getChat", "/api/v1/bot-api/getChatMember", "/api/v1/bot-api/getChatAdministrators", "/api/v1/bot-api/getChatMemberCount", "/api/v1/bot-api/getChatHistory", "/api/v1/bot-api/getFile", "/api/v1/bot-api/downloadFile", "/api/v1/bot-api/getMyCommands"];
-  const postMethods = ["/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/sendChatAction", "/api/v1/bot-api/sendPhoto", "/api/v1/bot-api/sendVideo", "/api/v1/bot-api/sendDocument", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage", "/api/v1/bot-api/addChatMember", "/api/v1/bot-api/kickChatMember", "/api/v1/bot-api/promoteChatMember", "/api/v1/bot-api/demoteChatMember", "/api/v1/bot-api/setChatTitle", "/api/v1/bot-api/setChatDescription", "/api/v1/bot-api/editMessageText", "/api/v1/bot-api/editMessageCaption", "/api/v1/bot-api/editMessageReplyMarkup", "/api/v1/bot-api/deleteMessage", "/api/v1/bot-api/answerCallbackQuery", "/api/v1/bot-api/setMyCommands", "/api/v1/bot-api/deleteMyCommands"];
+  const postMethods = ["/api/v1/bot-api/answerInlineQuery", "/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/sendChatAction", "/api/v1/bot-api/sendPhoto", "/api/v1/bot-api/sendVideo", "/api/v1/bot-api/sendDocument", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage", "/api/v1/bot-api/addChatMember", "/api/v1/bot-api/kickChatMember", "/api/v1/bot-api/promoteChatMember", "/api/v1/bot-api/demoteChatMember", "/api/v1/bot-api/setChatTitle", "/api/v1/bot-api/setChatDescription", "/api/v1/bot-api/editMessageText", "/api/v1/bot-api/editMessageCaption", "/api/v1/bot-api/editMessageReplyMarkup", "/api/v1/bot-api/deleteMessage", "/api/v1/bot-api/answerCallbackQuery", "/api/v1/bot-api/setMyCommands", "/api/v1/bot-api/deleteMyCommands"];
   if ((getMethods.includes(url.pathname) && request.method !== "GET") ||
       (postMethods.includes(url.pathname) && request.method !== "POST")) {
     throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
@@ -909,6 +912,17 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       const chatService = new ChatService(prisma, sender.id);
       await chatService.setTyping(actionInput.chat_id, true);
       return json({ success: true, data: { ok: true }, error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/answerInlineQuery") {
+      const input = await readJsonBody(request);
+      if (typeof input !== "object" || input === null || Array.isArray(input)) throw new ApiError(422, "VALIDATION_FAILED", "Inline query answer details are invalid.");
+      const answerInput = input as Record<string, unknown>;
+      const result = await runtime.answerInlineQuery(answerInput.inline_query_id, answerInput);
+      if (ctx && result.notify && result.requesterUserId) ctx.waitUntil(publishRealtime(env, [result.requesterUserId], {
+        event: "bot_inline_results", botId: runtime.botId, inlineQueryId: result.inlineQueryId,
+        results: result.results, cacheTime: result.cacheTime, isPersonal: result.isPersonal, nextOffset: result.nextOffset,
+      }));
+      return json({ success: true, data: { ok: result.ok }, error: null });
     }
     if (url.pathname === "/api/v1/bot-api/answerCallbackQuery") {
       const input = await readJsonBody(request);
