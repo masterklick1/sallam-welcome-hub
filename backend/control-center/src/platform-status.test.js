@@ -121,3 +121,24 @@ test("returns a redacted unavailable result when the upstream cannot be reached"
   assert.equal(status.reason, "UPSTREAM_UNREACHABLE");
   assert.equal("message" in status, false);
 });
+
+
+test("reports API liveness separately from database readiness", async () => {
+  const requestedPaths = [];
+  const status = await readSallamPlatformStatus("https://sallam-api.example.workers.dev", async (url) => {
+    requestedPaths.push(url.pathname);
+    if (url.pathname === "/health") {
+      return Response.json({ success: true, data: { service: "sallam-api", status: "ok" } });
+    }
+    return Response.json({
+      success: true,
+      data: { service: "sallam-api", status: "ok", database: "connected" },
+    });
+  });
+
+  assert.deepEqual(requestedPaths.sort(), ["/health", "/ready"]);
+  assert.equal(status.status, "healthy");
+  assert.equal(status.apiLiveness, "healthy");
+  assert.equal(status.apiHealthHttpStatus, 200);
+  assert.equal(status.database, "connected");
+});
