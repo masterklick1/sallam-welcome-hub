@@ -12,7 +12,9 @@ function readU32(view: DataView, offset: number): number {
 }
 
 async function inflateRaw(bytes: Uint8Array): Promise<Uint8Array> {
-  const safeBytes = new Uint8Array(bytes.byteLength);\n  safeBytes.set(bytes);\n  const stream = new Blob([safeBytes.buffer]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  const safeBytes = new Uint8Array(bytes.byteLength);
+  safeBytes.set(bytes);
+  const stream = new Blob([safeBytes.buffer]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
