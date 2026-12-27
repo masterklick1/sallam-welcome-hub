@@ -419,7 +419,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
 
           // The server rate limit is 20 queries per bot per minute. Coalesce
           // rapid typing so the latest stable query is sent at most every 3s.
-          const wait = Math.max(0, 3000 - (Date.now() - inlineLastRequestAtRef.current))
+          const wait = Math.max(0, 3100 - (Date.now() - inlineLastRequestAtRef.current))
           if (wait > 0) await new Promise<void>((resolve) => {
             throttleTimer = window.setTimeout(resolve, wait)
           })
