@@ -5,6 +5,9 @@
   "compatibility_date": "2026-12-27",
   "workers_dev": true,
   "observability": { "enabled": true },
+  "services": [
+    { "binding": "SALLAM_API", "service": "sallam-api" }
+  ],
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
