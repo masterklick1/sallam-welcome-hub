@@ -7,6 +7,12 @@ import type { AppLanguage } from '@/store/userSettingsStore'
 type Row = readonly [string, string, string, string, string]
 
 const rows = {
+  'bot.inline.title': ['Результаты бота', 'Bot results', 'Bot natijalari', 'Бот нәтижелері', 'Натиҷаҳои бот'],
+  'bot.inline.enterQuery': ['Введите запрос после имени бота.', 'Enter a query after the bot name.', 'Bot nomidan keyin soʻrov kiriting.', 'Бот атауынан кейін сұрау енгізіңіз.', 'Пас аз номи бот дархост ворид кунед.'],
+  'bot.inline.searching': ['Ищем результаты…', 'Searching results…', 'Natijalar qidirilmoqda…', 'Нәтижелер ізделуде…', 'Ҷустуҷӯи натиҷаҳо…'],
+  'bot.inline.notFound': ['Бот с таким именем не найден.', 'No bot with this username was found.', 'Bunday nomli bot topilmadi.', 'Мұндай атаумен бот табылмады.', 'Бо ин ном бот ёфт нашуд.'],
+  'bot.inline.noResults': ['Бот пока не предложил результатов.', 'The bot has not returned any results yet.', 'Bot hali natija bermadi.', 'Бот әзірге нәтиже ұсынбады.', 'Бот ҳоло натиҷа пешниҳод накард.'],
+  'bot.inline.timeout': ['Бот не ответил. Попробуйте изменить запрос.', 'The bot did not respond. Try changing your query.', 'Bot javob bermadi. Soʻrovni oʻzgartirib koʻring.', 'Бот жауап бермеді. Сұрауды өзгертіп көріңіз.', 'Бот ҷавоб надод. Дархостро тағйир диҳед.'],
   'common.user': ['Пользователь', 'User', 'Foydalanuvchi', 'Пайдаланушы', 'Корбар'],
   'translation.translate': ['Перевести', 'Translate', 'Tarjima qilish', 'Аудару', 'Тарҷума'],
   'translation.translating': ['Перевод...', 'Translating...', 'Tarjima qilinmoqda...', 'Аударылуда...', 'Тарҷума шуда истодааст...'],
