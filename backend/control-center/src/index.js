@@ -1,4 +1,5 @@
 import { getVerifiedAccessIdentity, isAllowedOwner } from "./access.js";
+import { readSallamPlatformStatus } from "./platform-status.js";
 
 const SECURITY_HEADERS = {
   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'",
@@ -41,6 +42,11 @@ export default {
 
       if (url.pathname === "/api/health" && request.method === "GET") {
         return json({ success: true, data: { service: "sallam-control-center", status: "ok", environment: env.APP_ENV || "unknown" } });
+      }
+
+      if (url.pathname === "/api/platform-status" && request.method === "GET") {
+        const status = await readSallamPlatformStatus(env.SALLAM_API_BASE);
+        return json({ success: true, data: status });
       }
 
       return json({ success: false, error: { code: "NOT_FOUND", message: "Маршрут не найден." } }, 404);
