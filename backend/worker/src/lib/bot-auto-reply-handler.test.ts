@@ -42,6 +42,16 @@ describe("createBotAutoReplyHandler", () => {
     expect(generate).toHaveBeenCalledWith(bot, "Hi", history);
   });
 
+  it("loads bot knowledge and passes it to generation", async () => {
+    const loadKnowledge = vi.fn().mockResolvedValue("Relevant bot knowledge");
+    const generate = vi.fn().mockResolvedValue("Answer");
+    await createBotAutoReplyHandler({
+      loadKnowledge, generate, send: vi.fn().mockResolvedValue({ duplicate: true }), publish: vi.fn(),
+    })(bot, incoming);
+    expect(loadKnowledge).toHaveBeenCalledWith(bot, incoming);
+    expect(generate).toHaveBeenCalledWith(bot, "Hi", [], "Relevant bot knowledge");
+  });
+
   it("does not send or publish an empty model response", async () => {
     const generate = vi.fn().mockResolvedValue("  ");
     const send = vi.fn();
