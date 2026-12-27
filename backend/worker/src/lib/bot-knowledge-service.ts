@@ -1,10 +1,11 @@
 import type { PrismaClient } from "../generated/prisma/client";
 import { ApiError } from "./api-error";
 import { chunkBotKnowledgeText } from "./bot-knowledge-chunking";
+import { extractDocxText } from "./bot-knowledge-extract";
 
 const MAX_DOCUMENT_BYTES = 1024 * 1024;
 const MAX_DOCUMENTS_PER_BOT = 50;
-const ALLOWED_TEXT_TYPES = new Set(["text/plain"]);
+const TXT_MIME = "text/plain";\nconst DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 type Db = PrismaClient;
 
 function safeFileName(value: string): string {
@@ -100,7 +101,7 @@ export class BotKnowledgeService {
   async upload(botId: string, file: File) {
     const bot = await this.ownedBot(botId);
     if (!(file instanceof File) || file.size <= 0) {
-      throw new ApiError(422, "VALIDATION_FAILED", "A non-empty text file is required.");
+      throw new ApiError(422, "VALIDATION_FAILED", "A non-empty TXT or DOCX file is required.");
     }
     if (file.size > MAX_DOCUMENT_BYTES) {
       throw new ApiError(413, "PAYLOAD_TOO_LARGE", "Knowledge text files are limited to 1 MB.");
@@ -128,7 +129,7 @@ export class BotKnowledgeService {
     const fileName = safeFileName(file.name);
     const storageKey = `bot-knowledge/${bot.id}/${id}`;
     await this.bucket.put(storageKey, bytes, {
-      httpMetadata: { contentType: "text/plain; charset=utf-8", cacheControl: "private, no-store" },
+      httpMetadata: { contentType: isDocx ? DOCX_MIME : "text/plain; charset=utf-8", cacheControl: "private, no-store" },
       customMetadata: { botId: bot.id, ownerUserId: this.ownerUserId, documentId: id, fileName },
     });
 
@@ -139,7 +140,7 @@ export class BotKnowledgeService {
           botId: bot.id,
           storageKey,
           fileName,
-          mimeType: "text/plain",
+          mimeType: isDocx ? DOCX_MIME : TXT_MIME,
           sizeBytes: bytes.byteLength,
           status: "READY",
           chunks: { create: chunks.map((content, chunkIndex) => ({ botId: bot.id, chunkIndex, content })) },
