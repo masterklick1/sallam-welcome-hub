@@ -359,8 +359,8 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
             typeof (item as BotInlineArticle).title === 'string' &&
             typeof (item as BotInlineArticle).input_message_content?.message_text === 'string')
         : []
-      setInlineState((current) => current && current.queryId === detail.inlineQueryId
-        ? { ...current, results, loading: false, error: null }
+      setInlineState((current) => current && (!current.queryId || current.queryId === detail.inlineQueryId)
+        ? { ...current, queryId: detail.inlineQueryId, results, loading: false, error: null }
         : current)
     }
     window.addEventListener('sallam-bot-inline-results', handleInlineResults)
