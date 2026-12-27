@@ -425,10 +425,10 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
             <section className="rounded-xl border border-brand/25 bg-brand/5 dark:bg-brand/10 p-3 space-y-3">
               <div className="flex items-center gap-2"><BookOpen size={17} className="text-brand" /><div><h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">База знаний</h3><p className="text-xs text-gray-500">Загружайте TXT-документы, чтобы AI-бот отвечал по вашим материалам.</p></div></div>
               <label className={`flex items-center justify-center gap-2 rounded-xl border border-dashed border-brand/40 px-3 py-4 text-sm font-medium cursor-pointer hover:bg-brand/5 ${knowledgeUploading ? 'opacity-60 pointer-events-none' : ''}`}>
-                <Plus size={16} />{knowledgeUploading ? 'Загрузка…' : 'Добавить TXT-файл'}
-                <input type="file" accept=".txt,text/plain" className="sr-only" disabled={knowledgeUploading || !selectedBotReady} onChange={(event) => { const file = event.target.files?.[0]; void handleKnowledgeUpload(file); event.currentTarget.value = '' }} />
+                <Plus size={16} />{knowledgeUploading ? 'Загрузка…' : 'Добавить TXT или DOCX'}
+                <input type="file" accept=".txt,.docx,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="sr-only" disabled={knowledgeUploading || !selectedBotReady} onChange={(event) => { const file = event.target.files?.[0]; void handleKnowledgeUpload(file); event.currentTarget.value = '' }} />
               </label>
-              <p className="text-[11px] text-gray-500">UTF-8 TXT, до 1 МБ на файл, максимум 50 документов. PDF и DOCX пока не поддерживаются.</p>
+              <p className="text-[11px] text-gray-500">UTF-8 TXT или DOCX, до 1 МБ на файл, максимум 50 документов. PDF пока не поддерживается.</p>
               {knowledgeLoading ? <p className="text-xs text-gray-500">Загрузка списка документов…</p> : knowledgeDocuments.length === 0 ? <p className="text-xs text-gray-500">Документов пока нет.</p> : (
                 <ul className="space-y-2">
                   {knowledgeDocuments.map((document) => (
