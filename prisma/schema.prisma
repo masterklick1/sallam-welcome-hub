@@ -510,6 +510,7 @@ model Bot {
   runtimeUser           User?       @relation("BotRuntimeUser", fields: [runtimeUserId], references: [id], onDelete: SetNull)
   updates               BotUpdate[]
   knowledgeDocuments    BotKnowledgeDocument[]
+  knowledgeChunks       BotKnowledgeChunk[]
 
   @@index([apiTokenPrefix])
   @@index([ownerUserId, createdAt])
