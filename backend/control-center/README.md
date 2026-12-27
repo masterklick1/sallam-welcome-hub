@@ -17,7 +17,8 @@ The Wrangler local Access identity is a development-only fixture. It does not gr
 
 Before deployment, configure the Worker secret:
 
-- `OWNER_EMAIL`: the exact owner email is configured as a Worker variable in `wrangler.jsonc`. Update it there if the account used for Cloudflare Access changes. The Worker rejects all administrative API requests when the variable is missing.
+- `OWNER_EMAIL`: the exact owner email is configured as a Worker variable in `wrangler.jsonc`.
+- `ACCESS_ISSUER` and `ACCESS_AUD`: the Cloudflare Access team issuer and this application's audience tag. These public identifiers are used to verify the signed `Cf-Access-Jwt-Assertion` header with Cloudflare's published signing keys. The Worker rejects requests if the JWT signature, issuer, audience, or owner email does not match.
 
 After the Worker is deployed:
 
@@ -29,7 +30,7 @@ After the Worker is deployed:
 6. The exact allowed email is already configured in `wrangler.jsonc` as `OWNER_EMAIL`; the Access allow policy must use the same email.
 7. Test both the allowed owner and a different email. The latter must receive HTTP 403 from the API.
 
-Cloudflare Access protects the entire Worker before the request reaches it. The Worker then independently checks the verified Access identity against `OWNER_EMAIL`; both checks are required.
+Cloudflare Access protects the entire Worker before the request reaches it. Because Cloudflare's Static Assets router does not forward `ctx.access` to the user Worker, the API independently verifies the signed `Cf-Access-Jwt-Assertion` JWT using `jose`, the configured issuer and audience, and Cloudflare's JWKS endpoint. It then checks the verified email against `OWNER_EMAIL`. Both the outer Access policy and the Worker-side verification are required.
 
 The final URL is assigned by Cloudflare after deployment. It will have the form:
 
