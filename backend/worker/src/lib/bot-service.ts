@@ -146,6 +146,30 @@ export class BotService {
     });
   }
 
+  async listCommands(botId: string) {
+    const bot = await this.ownedBot(botId);
+    return Array.isArray(bot.commands) ? bot.commands : [];
+  }
+
+  async updateCommands(botId: string, value: unknown) {
+    if (!record(value) || !Array.isArray(value.commands) || value.commands.length > 100) {
+      throw new ApiError(422, "VALIDATION_FAILED", "commands must be an array with at most 100 entries.");
+    }
+    const seen = new Set<string>();
+    const commands = value.commands.map((entry) => {
+      if (!record(entry)) throw new ApiError(422, "VALIDATION_FAILED", "Each command must be an object.");
+      const command = typeof entry.command === "string" ? entry.command : "";
+      const description = typeof entry.description === "string" ? entry.description : "";
+      if (!/^[a-z0-9_]{1,32}$/.test(command) || !description.trim() || description.length > 256 || seen.has(command)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Command names must be unique and descriptions must contain 1–256 characters.");
+      }
+      seen.add(command);
+      return { command, description };
+    });
+    const bot = await this.ownedBot(botId);
+    await this.db.bot.update({ where: { id: bot.id }, data: { commands } });
+    return commands;
+  }
   async update(botId: string, value: unknown) {
     if (!record(value)) throw new ApiError(422, "VALIDATION_FAILED", "Bot details are invalid.");
     const current = await this.ownedBot(botId);
