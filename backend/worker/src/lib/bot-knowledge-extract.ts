@@ -124,7 +124,7 @@ export interface PdfOcrConverter {
   toMarkdown?: (files: { name: string; blob: Blob }) => Promise<unknown>;
 }
 
-async function extractScannedPdfText(bytes: Uint8Array, converter?: PdfOcrConverter): Promise<string> {
+export async function extractScannedPdfText(bytes: Uint8Array, converter?: PdfOcrConverter): Promise<string> {
   if (!converter?.toMarkdown) {
     throw new Error("This PDF has no selectable text. Scanned PDF OCR is not configured.");
   }
