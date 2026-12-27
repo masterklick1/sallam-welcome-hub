@@ -6,6 +6,7 @@ import { isTranslationLanguage, translateText, type TranslationAI } from "./tran
 import { createBotMessageDispatcher } from "./bot-message-dispatch";
 import { createBotAutoReplyHandler } from "./bot-auto-reply-handler";
 import { generateBotReply } from "./bot-ai-reply";
+import { searchBotKnowledge } from "./bot-knowledge-service";
 import type { E2EECachedAccessSnapshot, E2EEEarlyDeliveryHooks, E2EEPreparedEnvelope } from "./e2ee-relay-service";
 
 type GatewayEnv = {
@@ -139,10 +140,11 @@ const defaultDatabaseFactory: GatewayDatabaseFactory = async (env) => {
             return [{ role: row.senderId === bot.runtimeUserId ? "assistant" as const : "user" as const, content: content.slice(0, 2000) }];
           });
         },
-        generate: (bot, text, history) => generateBotReply(env.AI, {
+        loadKnowledge: async (bot, incoming) => searchBotKnowledge(prisma, bot.id, incoming.text),
+        generate: (bot, text, history, knowledge) => generateBotReply(env.AI, {
           instructions: bot.instructions,
           welcomeMessage: bot.welcomeMessage,
-        }, text, history),
+        }, text, history, knowledge),
         send: async (bot, message) => new ChatService(prisma, bot.runtimeUserId).sendMessage(message),
         publish: async (bot, conversationId, message) => {
           const receipts = (message as { receipts?: Array<{ userId?: string }> }).receipts ?? [];
