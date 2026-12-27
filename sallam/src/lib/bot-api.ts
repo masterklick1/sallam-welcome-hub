@@ -64,6 +64,18 @@ export function listBots(_ownerUserId?: string): Promise<BotRecord[]> {
 export function createBot(_ownerUserId: string, input: { display_name: string; username: string; about?: string }): Promise<{ bot: BotRecord; api_token: string }> {
   return call('/api/v1/bots', 'POST', input)
 }
+export interface BotUpdateQueueStatus {
+  mode: 'webhook' | 'polling'
+  webhook_url: string | null
+  pending_update_count: number
+  oldest_pending: null | { update_id: number; created_at: string; delivery_attempts: number; next_attempt_at: string | null; last_error: string | null }
+  last_webhook_http_status: number | null
+  last_webhook_error: string | null
+  last_webhook_delivery_at: string | null
+}
+export function getBotUpdateQueueStatus(botId: string): Promise<BotUpdateQueueStatus> {
+  return call(`/api/v1/bots/${encodeURIComponent(botId)}/updates/status`, 'GET')
+}
 export interface BotCommand {
   command: string
   description: string
