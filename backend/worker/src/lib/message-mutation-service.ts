@@ -93,6 +93,11 @@ export class MessageMutationService {
         deletedAt: null,
         encryptionVersion: null,
         kind: { in: ["IMAGE", "VIDEO", "AUDIO", "VOICE", "FILE"] },
+        attachments: { some: {} },
+        conversation: {
+          encryptionMode: "PLAINTEXT",
+          members: { some: { userId: this.userId, leftAt: null } },
+        },
       },
       data: { text: caption || null, editedAt },
     });
@@ -102,6 +107,7 @@ export class MessageMutationService {
       select: { id: true, conversationId: true, senderId: true, kind: true, text: true, editedAt: true, deletedAt: true, createdAt: true, updatedAt: true },
     });
   }
+
   async deleteMessage(messageIdValue: unknown) {
     const message = await this.requireOwnedMessage(messageIdValue);
     const deletedAt = new Date();
