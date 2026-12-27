@@ -638,3 +638,46 @@ describe("BotService behavior settings", () => {
       .rejects.toMatchObject({ status: 422 });
   });
 });
+
+
+describe("BotService callback query updates", () => {
+  it("allocates a monotonic update ID and queues a callback query for the owning bot", async () => {
+    const botUpdateCreate = vi.fn().mockImplementation(async ({ data }) => ({
+      ...data,
+      createdAt: new Date("2026-12-27T12:00:00.000Z"),
+    }));
+    const botUpdateCounter = vi.fn().mockResolvedValue({ nextUpdateId: 18 });
+    const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+      bot: { update: botUpdateCounter },
+      botUpdate: { create: botUpdateCreate },
+    }));
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({
+        id: "bot-id", ownerUserId: "owner-id", webhookUrl: "https://hooks.example.test/bot", webhookSecretHash: "a".repeat(64),
+      }) },
+      $transaction: transaction,
+    } as never;
+
+    const result = await new BotService(db, "owner-id").createCallbackQuery("bot-id", {
+      chatId: "conversation-id", messageId: "message-id", fromUserId: "human-id", data: "confirm:yes",
+    });
+
+    expect(transaction).toHaveBeenCalledOnce();
+    expect(botUpdateCounter).toHaveBeenCalledWith({
+      where: { id: "bot-id" }, data: { nextUpdateId: { increment: 1 } }, select: { nextUpdateId: true },
+    });
+    expect(botUpdateCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        botId: "bot-id", updateId: 17, type: "callback_query",
+        payload: expect.objectContaining({
+          update_id: 17, type: "callback_query",
+          callback_query: expect.objectContaining({
+            id: expect.any(String), from_user_id: "human-id", chat_id: "conversation-id",
+            message_id: "message-id", data: "confirm:yes",
+          }),
+        }),
+      }),
+    });
+    expect(result).toMatchObject({ update_id: 17, webhook: true });
+  });
+});
