@@ -888,7 +888,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
   if (!env.DATABASE_URL) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Bot runtime is not configured.");
   const url = new URL(request.url);
   const getMethods = ["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo", "/api/v1/bot-api/getChat", "/api/v1/bot-api/getChatMember", "/api/v1/bot-api/getChatAdministrators", "/api/v1/bot-api/getChatMemberCount", "/api/v1/bot-api/getChatHistory", "/api/v1/bot-api/getMyCommands"];
-  const postMethods = ["/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/sendPhoto", "/api/v1/bot-api/sendVideo", "/api/v1/bot-api/sendDocument", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage", "/api/v1/bot-api/addChatMember", "/api/v1/bot-api/kickChatMember", "/api/v1/bot-api/promoteChatMember", "/api/v1/bot-api/demoteChatMember", "/api/v1/bot-api/setChatTitle", "/api/v1/bot-api/setChatDescription", "/api/v1/bot-api/editMessageText", "/api/v1/bot-api/editMessageReplyMarkup", "/api/v1/bot-api/deleteMessage", "/api/v1/bot-api/answerCallbackQuery", "/api/v1/bot-api/setMyCommands", "/api/v1/bot-api/deleteMyCommands"];
+  const postMethods = ["/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/sendPhoto", "/api/v1/bot-api/sendVideo", "/api/v1/bot-api/sendDocument", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage", "/api/v1/bot-api/addChatMember", "/api/v1/bot-api/kickChatMember", "/api/v1/bot-api/promoteChatMember", "/api/v1/bot-api/demoteChatMember", "/api/v1/bot-api/setChatTitle", "/api/v1/bot-api/setChatDescription", "/api/v1/bot-api/editMessageText", "/api/v1/bot-api/editMessageCaption", "/api/v1/bot-api/editMessageReplyMarkup", "/api/v1/bot-api/deleteMessage", "/api/v1/bot-api/answerCallbackQuery", "/api/v1/bot-api/setMyCommands", "/api/v1/bot-api/deleteMyCommands"];
   if ((getMethods.includes(url.pathname) && request.method !== "GET") ||
       (postMethods.includes(url.pathname) && request.method !== "POST")) {
     throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
@@ -1015,6 +1015,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       return json({ success: true, data: pinData, error: null });
     }
     if (url.pathname === "/api/v1/bot-api/editMessageText" ||
+        url.pathname === "/api/v1/bot-api/editMessageCaption" ||
         url.pathname === "/api/v1/bot-api/editMessageReplyMarkup" ||
         url.pathname === "/api/v1/bot-api/deleteMessage") {
       const input = await readJsonBody(request);
@@ -1026,12 +1027,15 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       const messageId = typeof botInput.message_id === "string" ? botInput.message_id : "";
       const service = new MessageMutationService(prisma, runtime.botRuntimeUserId);
       const isTextEdit = url.pathname.endsWith("/editMessageText");
+      const isCaptionEdit = url.pathname.endsWith("/editMessageCaption");
       const isMarkupEdit = url.pathname.endsWith("/editMessageReplyMarkup");
       const message = isMarkupEdit
         ? await runtime.editMessageReplyMarkup(messageId, botInput.reply_markup)
         : isTextEdit
           ? await service.editMessage(messageId, { text: botInput.text })
-          : await service.deleteMessage(messageId);
+          : isCaptionEdit
+            ? await service.editMessageCaption(messageId, { caption: botInput.caption })
+            : await service.deleteMessage(messageId);
       if (!message) throw new ApiError(404, "NOT_FOUND", "Message not found.");
       const memberIds = (await prisma.conversationMember.findMany({
         where: { conversationId: message.conversationId, leftAt: null },
