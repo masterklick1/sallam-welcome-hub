@@ -902,7 +902,15 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       }
       const callbackInput = input as Record<string, unknown>;
       const result = await runtime.answerCallbackQuery(callbackInput.callback_query_id, callbackInput);
-      return json({ success: true, data: result, error: null });
+      if (ctx && result.notify && result.requesterUserId) {
+        ctx.waitUntil(publishRealtime(env, [result.requesterUserId], {
+          event: "bot_callback_answered",
+          messageId: result.messageId,
+          text: result.text,
+          showAlert: result.showAlert,
+        }));
+      }
+      return json({ success: true, data: { ok: result.ok }, error: null });
     }
     if (url.pathname === "/api/v1/bot-api/setChatTitle" || url.pathname === "/api/v1/bot-api/setChatDescription") {
       const input = await readJsonBody(request);
