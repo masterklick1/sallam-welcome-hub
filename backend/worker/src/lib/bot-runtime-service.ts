@@ -129,6 +129,40 @@ export class BotRuntimeService {
     };
   }
 
+  async getFile(fileIdValue: string | null) {
+    const fileId = fileIdValue?.trim() ?? "";
+    if (!/^[0-9a-f-]{36}$/i.test(fileId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "A valid file_id is required.");
+    }
+    const attachment = await this.db.attachment.findFirst({
+      where: {
+        id: fileId,
+        message: {
+          deletedAt: null,
+          conversation: {
+            encryptionMode: "PLAINTEXT",
+            members: { some: { userId: this.bot.runtimeUserId, leftAt: null } },
+          },
+        },
+      },
+      select: {
+        id: true,
+        fileName: true,
+        mimeType: true,
+        sizeBytes: true,
+      },
+    });
+    if (!attachment) throw new ApiError(404, "NOT_FOUND", "File not found.");
+    return {
+      file_id: attachment.id,
+      file_unique_id: attachment.id,
+      file_name: attachment.fileName,
+      mime_type: attachment.mimeType,
+      file_size: Number(attachment.sizeBytes),
+      file_path: `/api/v1/bot-api/downloadFile?file_id=${encodeURIComponent(attachment.id)}`,
+    };
+  }
+
   async getChatMemberCount(chatIdValue: string | null) {
     const chatId = chatIdValue?.trim() ?? "";
     if (!/^[0-9a-f-]{36}$/i.test(chatId)) {

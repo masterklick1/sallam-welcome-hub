@@ -709,3 +709,77 @@ describe("SALLAM Bot API inline keyboard editing", () => {
     await expect(runtime.editMessageReplyMarkup(messageId, null)).rejects.toMatchObject({ status: 404 });
   });
 });
+
+
+describe("SALLAM bot runtime file retrieval", () => {
+  const fileId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8";
+
+  it("returns file metadata only for a live attachment in a plaintext chat joined by the bot", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const findFirst = vi.fn().mockResolvedValue({
+      id: fileId,
+      fileName: "report.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 1234n,
+    });
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      attachment: { findFirst },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.getFile(fileId)).resolves.toEqual({
+      file_id: fileId,
+      file_unique_id: fileId,
+      file_name: "report.pdf",
+      mime_type: "application/pdf",
+      file_size: 1234,
+      file_path: `/api/v1/bot-api/downloadFile?file_id=${fileId}`,
+    });
+    expect(findFirst).toHaveBeenCalledWith({
+      where: {
+        id: fileId,
+        message: {
+          deletedAt: null,
+          conversation: {
+            encryptionMode: "PLAINTEXT",
+            members: { some: { userId: bot.runtimeUserId, leftAt: null } },
+          },
+        },
+      },
+      select: { id: true, fileName: true, mimeType: true, sizeBytes: true },
+    });
+  });
+
+  it("does not disclose files from chats the bot has not joined or E2EE chats", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      attachment: { findFirst },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.getFile(fileId)).rejects.toMatchObject({ status: 404 });
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        message: expect.objectContaining({
+          conversation: expect.objectContaining({
+            encryptionMode: "PLAINTEXT",
+            members: { some: { userId: bot.runtimeUserId, leftAt: null } },
+          }),
+        }),
+      }),
+    }));
+  });
+
+  it("rejects malformed file IDs without querying attachments", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const findFirst = vi.fn();
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      attachment: { findFirst },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.getFile("not-a-uuid")).rejects.toMatchObject({ status: 422 });
+    expect(findFirst).not.toHaveBeenCalled();
+  });
+});
