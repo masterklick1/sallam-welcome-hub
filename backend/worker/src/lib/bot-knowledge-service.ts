@@ -22,7 +22,7 @@ export function rankBotKnowledgeChunks<T extends BotKnowledgeSearchRow>(
   query: string,
   limit = 4,
 ): T[] {
-  const terms = [...new Set(query.toLocaleLowerCase().match(/[\\p{L}\\p{N}]{3,}/gu) ?? [])]
+  const terms = [...new Set(query.toLocaleLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])]
     .filter((term) => !STOP_WORDS.has(term))
     .slice(0, 8);
   if (!terms.length || !Number.isInteger(limit) || limit < 1) return [];
@@ -41,7 +41,7 @@ export async function searchBotKnowledge(
   botId: string,
   query: string,
 ): Promise<string> {
-  const terms = [...new Set(query.toLocaleLowerCase().match(/[\\p{L}\\p{N}]{3,}/gu) ?? [])]
+  const terms = [...new Set(query.toLocaleLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])]
     .filter((term) => !STOP_WORDS.has(term))
     .slice(0, 8);
   if (!terms.length) return "";
@@ -58,8 +58,8 @@ export async function searchBotKnowledge(
   const selected = rankBotKnowledgeChunks(rows, query, 4);
   if (!selected.length) return "";
   return selected.map((row, index) =>
-    `[Source ${index + 1}: ${row.document.fileName}]\\n${row.content.slice(0, 1800)}`,
-  ).join("\\n\\n").slice(0, 8000);
+    `[Source ${index + 1}: ${row.document.fileName}]\n${row.content.slice(0, 1800)}`,
+  ).join("\n\n").slice(0, 8000);
 }
 
 export class BotKnowledgeService {
