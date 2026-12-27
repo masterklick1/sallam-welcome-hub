@@ -71,7 +71,7 @@ test("reports degraded when the upstream readiness endpoint is not ready", async
   assert.equal(status.database, "unknown");
   assert.equal(status.httpStatus, 503);
   assert.equal(status.diagnosticCode, "READINESS_CHECK_FAILED");
-  assert.equal(status.upstreamDiagnostics.responseKind, "json_other");
+  assert.equal(status.upstreamDiagnostics.responseKind, "json_error");
 });
 
 test("exposes safe metadata for an upstream 404 without exposing its body", async () => {
