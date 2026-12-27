@@ -45,7 +45,12 @@ export default {
       }
 
       if (url.pathname === "/api/platform-status" && request.method === "GET") {
-        const status = await readSallamPlatformStatus(env.SALLAM_API_BASE);
+        // Use an internal Worker service binding instead of routing through workers.dev.
+        // Keep the public URL fetch as a fallback for local environments without the binding.
+        const apiFetcher = env.SALLAM_API
+          ? (url, init) => env.SALLAM_API.fetch(new Request(url, init))
+          : fetch;
+        const status = await readSallamPlatformStatus(env.SALLAM_API_BASE, apiFetcher);
         return json({ success: true, data: status });
       }
 
