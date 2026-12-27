@@ -13,7 +13,9 @@
   "vars": {
     "APP_ENV": "production",
     "OWNER_EMAIL": "masterklick1@gmail.com",
-    "SALLAM_API_BASE": "https://sallam-api.masterklick1.workers.dev"
+    "SALLAM_API_BASE": "https://sallam-api.masterklick1.workers.dev",
+    "ACCESS_ISSUER": "https://wispy-hill-a034.cloudflareaccess.com",
+    "ACCESS_AUD": "76ae2b72d1c0c996b383b926af0c87573ee14484be6672f417a549016eef0aed"
   },
   "access": {
     "dev": {
