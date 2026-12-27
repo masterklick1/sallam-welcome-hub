@@ -12,6 +12,7 @@
   },
   "vars": {
     "APP_ENV": "production",
+    "OWNER_EMAIL": "masterklick1@gmail.com",
     "SALLAM_API_BASE": "https://sallam-api.masterklick1.workers.dev"
   },
   "access": {
