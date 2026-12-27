@@ -89,7 +89,7 @@ Control Center: https://sallam-control-center.masterklick1.workers.dev
 - `/ready` отдаёт только класс endpoint; полный URL, hostname, логин, пароль и query параметры не раскрываются.
 - Добавлены unit tests для всех классов.
 - Изменены только `database.ts`, `database.test.ts`, `index.ts`; никаких секретов, DB или рабочих подсистем не меняли.
-- На момент проверки GitHub check-runs ещё не появились (0 check-runs); PR остаётся Draft. Перед merge дождаться CI и проверить все jobs.
+- CI run `52146848481` завершился `success`: `worker` и `control-center` jobs зелёные; Prisma generate, typecheck, tests, Prisma validate и migration SQL generation — success. PR #267 переведён в Ready for review, mergeability clean. Merge и production deploy не выполнялись.
 
 ### Следующие шаги
 
