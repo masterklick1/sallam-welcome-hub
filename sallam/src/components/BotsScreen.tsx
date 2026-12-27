@@ -366,6 +366,8 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
         chat_id: chatId,
         text: `Manual test at ${new Date().toISOString()}`,
       })
+      const status = await getBotUpdateQueueStatus(selectedBot.id)
+      setQueueStatus(status)
       await reloadBots(userId)
     } catch (err) {
       setError(err instanceof Error ? err.message : t('bots.err.test'))
