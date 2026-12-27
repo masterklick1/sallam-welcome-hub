@@ -1,4 +1,4 @@
-import { createDatabase, createReusableDatabase } from "./lib/database";
+import { classifyDatabaseEndpoint, createDatabase, createReusableDatabase } from "./lib/database";
 import { isAuthorizedControlCenterMetricsRequest, readControlCenterMetrics } from "./lib/control-center-metrics";
 import { ApiError, errorResponse, readJsonBody } from "./lib/api-error";
 import { AuthService } from "./lib/auth-service";
@@ -1651,6 +1651,7 @@ export default {
               status: "ok",
               environment: env.APP_ENV || "unknown",
               database: "connected",
+              databaseEndpoint: classifyDatabaseEndpoint(env.DATABASE_URL),
               timestamp: new Date().toISOString(),
             },
             error: null,
@@ -1659,7 +1660,7 @@ export default {
         } catch {
           return json({
             success: false,
-            data: { service: "sallam-api", status: "not_ready", environment: env.APP_ENV || "unknown" },
+            data: { service: "sallam-api", status: "not_ready", environment: env.APP_ENV || "unknown", databaseEndpoint: classifyDatabaseEndpoint(env.DATABASE_URL) },
             error: { code: "DATABASE_UNAVAILABLE", message: "Database connectivity check failed." },
             requestId: id,
           }, 503, cors);
