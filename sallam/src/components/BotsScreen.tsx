@@ -5,6 +5,9 @@ import { useAuthStore } from '@/store/auth'
 import { t as translateNow, useT } from '@/lib/i18n'
 import {
   createBot,
+  listBotCommands,
+  saveBotCommands,
+  type BotCommand,
   createTestUpdate,
   deleteBot,
   deleteBotWebhook,
@@ -51,6 +54,13 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
   const [knowledgeLoading, setKnowledgeLoading] = useState(false)
   const [knowledgeUploading, setKnowledgeUploading] = useState(false)
   const [knowledgeError, setKnowledgeError] = useState<string | null>(null)
+  const [botCommands, setBotCommands] = useState<BotCommand[]>([])
+  const [commandName, setCommandName] = useState('')
+  const [commandDescription, setCommandDescription] = useState('')
+  const [commandsLoading, setCommandsLoading] = useState(false)
+  const [commandsSaving, setCommandsSaving] = useState(false)
+  const [commandsSaved, setCommandsSaved] = useState(false)
+  const [commandsError, setCommandsError] = useState<string | null>(null)
 
   const [newName, setNewName] = useState('')
   const [newUsername, setNewUsername] = useState('')
@@ -115,6 +125,46 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
     }
   }
 
+  useEffect(() => {
+    let cancelled = false
+    setBotCommands([])
+    setCommandsError(null)
+    setCommandsSaved(false)
+    if (!selectedBot) return
+    setCommandsLoading(true)
+    void listBotCommands(selectedBot.id)
+      .then((commands) => { if (!cancelled) setBotCommands(commands) })
+      .catch((err) => { if (!cancelled) setCommandsError(err instanceof Error ? err.message : t('bots.err.commands')) })
+      .finally(() => { if (!cancelled) setCommandsLoading(false) })
+    return () => { cancelled = true }
+  }, [selectedBot?.id, t])
+
+  function handleAddCommand() {
+    const command = commandName.trim()
+    const description = commandDescription.trim()
+    if (!/^[a-z0-9_]{1,32}$/.test(command) || !description || description.length > 256 ||
+        botCommands.some((item) => item.command === command) || botCommands.length >= 100) return
+    setBotCommands((current) => [...current, { command, description }])
+    setCommandName('')
+    setCommandDescription('')
+    setCommandsSaved(false)
+  }
+
+  async function handleSaveCommands() {
+    if (!selectedBot || commandsSaving) return
+    setCommandsSaving(true)
+    setCommandsError(null)
+    setCommandsSaved(false)
+    try {
+      const saved = await saveBotCommands(selectedBot.id, botCommands)
+      setBotCommands(saved)
+      setCommandsSaved(true)
+    } catch (err) {
+      setCommandsError(err instanceof Error ? err.message : t('bots.err.commands'))
+    } finally {
+      setCommandsSaving(false)
+    }
+  }
   useEffect(() => {
     setEditName(selectedBot?.display_name ?? '')
     setEditUsername(selectedBot?.username ?? '')
@@ -378,6 +428,38 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
               <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{t('bots.manage')} · {selectedBot.display_name}</h2>
               <p className="text-xs text-gray-500 mt-1">{t('bots.manageHint')}</p>
             </div>
+            <section className="rounded-xl border border-brand/20 bg-brand/5 dark:bg-brand/10 p-3 space-y-3">
+              <div>
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{t('bots.commandsTitle')}</h3>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{t('bots.commandsHelp')}</p>
+                <p className="text-[11px] text-gray-500 mt-1">{t('bots.commandsLimit')}</p>
+              </div>
+              {commandsLoading ? <p className="text-xs text-gray-500">{t('common.loading')}</p> : (
+                <div className="space-y-2">
+                  {botCommands.map((item, index) => (
+                    <div key={index} className="grid grid-cols-1 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)_auto] gap-2 rounded-lg bg-white/60 dark:bg-black/10 p-2">
+                      <label className="grid gap-1 text-[11px] text-gray-500">{t('bots.commandName')}
+                        <input value={item.command} maxLength={32} autoCapitalize="none" autoCorrect="off" onChange={(event) => { const value = event.target.value.toLowerCase(); setBotCommands((current) => current.map((entry, i) => i === index ? { ...entry, command: value } : entry)); setCommandsSaved(false) }} className="min-w-0 px-2 py-2 rounded-lg bg-white dark:bg-[#1a2534] border border-gray-200 dark:border-white/10 text-sm text-gray-900 dark:text-gray-100" />
+                      </label>
+                      <label className="grid gap-1 text-[11px] text-gray-500">{t('bots.commandDescription')}
+                        <input value={item.description} maxLength={256} onChange={(event) => { const value = event.target.value; setBotCommands((current) => current.map((entry, i) => i === index ? { ...entry, description: value } : entry)); setCommandsSaved(false) }} className="min-w-0 px-2 py-2 rounded-lg bg-white dark:bg-[#1a2534] border border-gray-200 dark:border-white/10 text-sm text-gray-900 dark:text-gray-100" />
+                      </label>
+                      <button type="button" onClick={() => { setBotCommands((current) => current.filter((_, i) => i !== index)); setCommandsSaved(false) }} aria-label={t('bots.removeCommand')} className="self-end p-2 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"><Trash2 size={15} /></button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)_auto] gap-2">
+                <input value={commandName} onChange={(event) => setCommandName(event.target.value.toLowerCase().replace(/^\//, ''))} maxLength={32} placeholder={t('bots.commandName')} autoCapitalize="none" autoCorrect="off" className="min-w-0 px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm" />
+                <input value={commandDescription} onChange={(event) => setCommandDescription(event.target.value)} maxLength={256} placeholder={t('bots.commandDescription')} className="min-w-0 px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm" />
+                <button type="button" onClick={handleAddCommand} disabled={!/^[a-z0-9_]{1,32}$/.test(commandName.trim()) || !commandDescription.trim() || botCommands.length >= 100 || botCommands.some((item) => item.command === commandName.trim())} className="px-3 py-2 rounded-xl bg-brand text-white text-xs disabled:opacity-50">{t('bots.addCommand')}</button>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <button type="button" onClick={() => void handleSaveCommands()} disabled={commandsLoading || commandsSaving} className="px-3 py-2 rounded-xl bg-brand text-white text-xs disabled:opacity-50">{commandsSaving ? t('common.loading') : t('bots.saveCommands')}</button>
+                {commandsSaved ? <span role="status" className="text-xs text-emerald-600 dark:text-emerald-400">{t('bots.commandsSaved')}</span> : null}
+              </div>
+              {commandsError ? <p role="alert" className="text-xs text-red-600 dark:text-red-400 break-words">{commandsError}</p> : null}
+            </section>
             <div className="grid gap-3">
               <label className="grid gap-1 text-xs font-medium text-gray-700 dark:text-gray-300">{t('bots.fieldName')}<input value={editName} onChange={(e) => { setEditName(e.target.value); setSettingsSaved(false) }} className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm font-normal w-full" /></label>
               <label className="grid gap-1 text-xs font-medium text-gray-700 dark:text-gray-300">{t('bots.fieldUsername')}<input value={editUsername} onChange={(e) => { setEditUsername(e.target.value.toLowerCase()); setSettingsSaved(false) }} autoCapitalize="none" autoCorrect="off" className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm font-normal w-full" /></label>
