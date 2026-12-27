@@ -4,6 +4,12 @@ const platformSummary = document.getElementById("platform-summary");
 const platformState = document.getElementById("platform-state");
 const refreshButton = document.getElementById("refresh-platform");
 
+const diagnosticMessages = {
+  DATABASE_URL_MISSING: "База данных не настроена: в Worker SALLAM API отсутствует DATABASE_URL.",
+  DATABASE_UNAVAILABLE: "SALLAM API не смог выполнить безопасную проверку подключения к базе данных (SELECT 1).",
+  READINESS_CHECK_FAILED: "Проверка готовности SALLAM API завершилась ошибкой без подробного диагностического кода.",
+};
+
 async function refreshPlatformStatus() {
   platformSummary.textContent = "Проверяем SALLAM API и базу данных…";
   platformState.textContent = "Проверка…";
@@ -17,7 +23,7 @@ async function refreshPlatformStatus() {
       platformState.textContent = "Работает";
       platformState.dataset.state = "healthy";
     } else if (status.status === "degraded") {
-      platformSummary.textContent = "API доступен, но проверка готовности или базы данных не пройдена.";
+      platformSummary.textContent = diagnosticMessages[status.diagnosticCode] || "API доступен, но проверка готовности не пройдена.";
       platformState.textContent = "Есть проблема";
       platformState.dataset.state = "degraded";
     } else {

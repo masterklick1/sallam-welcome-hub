@@ -1,4 +1,15 @@
 const HEALTH_TIMEOUT_MS = 5000;
+const SAFE_DIAGNOSTIC_CODES = new Set([
+  "DATABASE_URL_MISSING",
+  "DATABASE_UNAVAILABLE",
+]);
+
+function safeDiagnosticCode(payload) {
+  const code = payload && typeof payload === "object" ? payload.error?.code : null;
+  return typeof code === "string" && SAFE_DIAGNOSTIC_CODES.has(code)
+    ? code
+    : "READINESS_CHECK_FAILED";
+}
 
 export async function readSallamPlatformStatus(apiBase, fetcher = fetch) {
   let healthUrl;
@@ -29,6 +40,7 @@ export async function readSallamPlatformStatus(apiBase, fetcher = fetch) {
       service: "sallam-api",
       status: healthy ? "healthy" : "degraded",
       database: data?.database === "connected" ? "connected" : "unknown",
+      ...(healthy ? {} : { diagnosticCode: safeDiagnosticCode(payload) }),
       httpStatus: response.status,
       checkedAt: new Date().toISOString(),
     };
