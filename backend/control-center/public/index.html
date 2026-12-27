@@ -57,7 +57,7 @@
     </header>
     <section class="notice" id="notice">Защищённый контур активен. Подключение модулей выполняется поэтапно: сначала доступ и наблюдаемость, затем тестовая лаборатория и операции.</section>
     <section class="grid" aria-label="Модули Control Center">
-      <article class="card"><div class="icon">◈</div><h2>Состояние платформы</h2><p>API, база данных, realtime и состояние развертываний.</p><span class="state">Подключается на этапе 2</span></article>
+      <article class="card" id="platform-status"><div class="icon">◈</div><h2>Состояние платформы</h2><p id="platform-summary">Проверяем доступность SALLAM API и базы данных…</p><span class="state" id="platform-state">Проверка…</span><button id="refresh-platform" type="button" style="margin-top:14px;padding:7px 10px;border:1px solid #40566d;border-radius:8px;background:#1b2b3e;color:#eaf3fc;cursor:pointer">Обновить</button></article>
       <article class="card" id="accounts"><div class="icon">♙</div><h2>Аккаунты и устройства</h2><p>Регистрация, сессии, безопасность и состояние устройств.</p><span class="state">Подключается на этапе 4</span></article>
       <article class="card" id="chats"><div class="icon">▤</div><h2>Чаты и группы</h2><p>Метаданные, участники и диагностика без чтения личной переписки.</p><span class="state">Подключается на этапе 4</span></article>
       <article class="card" id="bots"><div class="icon">⌘</div><h2>Боты и API</h2><p>Команды, вебхуки, очередь обновлений и тестовые сценарии.</p><span class="state">Подключается на этапе 4</span></article>
