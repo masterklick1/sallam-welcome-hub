@@ -27,6 +27,7 @@ import { generateBotReply } from "./lib/bot-ai-reply";
 import { createBotAutoReplyHandler } from "./lib/bot-auto-reply-handler";
 import { BotRuntimeService, isolateBotUpdateFailure, requireBotClientMessageId } from "./lib/bot-runtime-service";
 import { isBotRuntimeEnabled } from "./lib/bot-feature";
+import { hasInlineKeyboardCallback, normalizeInlineKeyboard } from "./lib/bot-inline-keyboard";
 
 export interface Env {
   APP_ENV: string;
@@ -281,7 +282,53 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     let realtimeRecipients: string[] = [];
     let createdMessage: { conversationId: string; message: unknown } | null = null;
     let changedMessageId: string | null = null;
-    if ((path === "/api/calls/ice-servers" || path === "/api/v1/calls/ice-servers") && request.method === "GET") {
+    if (path === "/api/v1/bot-callbacks/answer" && request.method === "POST") {
+      if (!isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) throw new ApiError(404, "NOT_FOUND", "Route not found.");
+      const input = await readJsonBody(request);
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Callback details are invalid.");
+      }
+      const callbackInput = input as Record<string, unknown>;
+      const messageId = typeof callbackInput.message_id === "string" ? callbackInput.message_id : "";
+      const callbackData = typeof callbackInput.data === "string" ? callbackInput.data : "";
+      if (!isUuid(messageId) || !callbackData || new TextEncoder().encode(callbackData).byteLength > 64) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Valid message_id and callback data (1–64 UTF-8 bytes) are required.");
+      }
+      const stored = await prisma.botMessageMarkup.findFirst({
+        where: {
+          messageId,
+          bot: { isActive: true, runtimeUserId: { not: null } },
+          message: {
+            deletedAt: null,
+            sender: { isBot: true, isActive: true },
+            conversation: {
+              encryptionMode: "PLAINTEXT",
+              members: { some: { userId: session.userId, leftAt: null } },
+            },
+          },
+        },
+        select: { botId: true, conversationId: true, replyMarkup: true, bot: { select: { ownerUserId: true } } },
+      });
+      if (!stored || !hasInlineKeyboardCallback(stored.replyMarkup, callbackData)) {
+        throw new ApiError(404, "NOT_FOUND", "Inline keyboard callback is unavailable.");
+      }
+      const botService = new BotService(prisma, stored.bot.ownerUserId);
+      const callback = await botService.createCallbackQuery(stored.botId, {
+        chatId: stored.conversationId,
+        messageId,
+        fromUserId: session.userId,
+        data: callbackData,
+      });
+      if (callback.webhook && ctx) {
+        ctx.waitUntil((async () => {
+          const webhookDb = createDatabase(env);
+          try { await new BotService(webhookDb, stored.bot.ownerUserId).deliverWebhook(stored.botId); }
+          catch (error) { console.warn("[SALLAM_BOT] callback webhook delivery failed", String(error)); }
+          finally { await webhookDb.$disconnect().catch(() => undefined); }
+        })());
+      }
+      data = { callback_query_id: callback.callback_query_id, accepted: true };
+    } else if ((path === "/api/calls/ice-servers" || path === "/api/v1/calls/ice-servers") && request.method === "GET") {
       data = { iceServers: await buildSallamIceServers(env) };
     } else if (path === "/api/v1/calls/authorize" && request.method === "POST") {
       const body = await readJsonBody(request) as Record<string, unknown>;
@@ -1047,18 +1094,28 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
         throw new ApiError(422, "VALIDATION_FAILED", "chat_id and text (1–4000 characters) are required.");
       }
       const clientMessageId = requireBotClientMessageId(botInput.client_message_id);
+      const replyMarkup = botInput.reply_markup === undefined ? null : normalizeInlineKeyboard(botInput.reply_markup);
       const service = new ChatService(prisma, sender.id);
       const message = await service.sendMessage({
         conversationId, clientMessageId, text, kind: "TEXT",
         ...(typeof botInput.reply_to_message_id === "string" ? { replyToId: botInput.reply_to_message_id } : {}),
       }, { sender });
       const duplicate = (message as { duplicate?: boolean }).duplicate === true;
+      if (replyMarkup && !duplicate) {
+        await prisma.botMessageMarkup.create({ data: {
+          messageId: message.id,
+          conversationId,
+          botId: runtime.botId,
+          replyMarkup,
+        } });
+      }
+      const messageWithMarkup = { ...(message as Record<string, unknown>), reply_markup: replyMarkup ?? (message as { reply_markup?: unknown }).reply_markup ?? null };
       if (!duplicate) {
         ctx?.waitUntil(publishCreatedMessage(
-          env, sender.id, conversationId, message,
+          env, sender.id, conversationId, messageWithMarkup,
         ).catch((error) => console.warn("[SALLAM_RT] bot message relay failed", String(error))));
       }
-      return json({ success: true, data: message, error: null }, duplicate ? 200 : 201);
+      return json({ success: true, data: messageWithMarkup, error: null }, duplicate ? 200 : 201);
     }
     if (url.pathname === "/api/v1/bot-api/getChatHistory") {
       if (!runtime.botRuntimeUserId) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
@@ -1573,6 +1630,7 @@ export default {
         url.pathname === "/api/v1/groups" ||
         url.pathname === "/api/v1/groups/discover" ||
         /^\/api\/v1\/groups\/(?:join\/[A-Za-z0-9_-]{16,64}|[0-9a-f-]{36}(?:\/join|\/members(?:\/[0-9a-f-]{36})?|\/invite\/regenerate|\/avatar|\/owner)?)$/i.test(url.pathname) ||
+        url.pathname === "/api/v1/bot-callbacks/answer" ||
         url.pathname === "/api/v1/messages" ||
         url.pathname === "/api/v1/translate" ||
         url.pathname === "/api/v1/media/upload" ||
