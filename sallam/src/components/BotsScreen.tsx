@@ -578,14 +578,14 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
                   <button onClick={() => void handleDeleteWebhook()} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-500 text-white text-xs"><ShieldOff size={13} />{t('bots.deleteWebhook')}</button>
                   <button onClick={() => void handleTestUpdate()} disabled={!selectedBotReady} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 text-white text-xs disabled:opacity-50"><Send size={13} />{t('bots.test')}</button>
                 </div>
-                <div className="text-xs text-gray-500 space-y-1"><p>{t('bots.lastWebhookStatus')}: {selectedBot.webhook_last_status ?? t('bots.notChecked')}</p>{selectedBot.webhook_last_error ? <p className="text-red-600">{selectedBot.webhook_last_error}</p> : null}{selectedBot.webhook_last_delivery_at ? <p>{t('bots.lastDelivery')}: {selectedBot.webhook_last_delivery_at}</p> : null}</div>
+
                 <div className="rounded-xl border border-white/30 dark:border-white/10 bg-white/60 dark:bg-black/10 p-3 space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-gray-800 dark:text-gray-200">{t('bots.queueTitle')}</span>
                     <button type="button" onClick={() => { setQueueLoading(true); void getBotUpdateQueueStatus(selectedBot.id).then(setQueueStatus).catch((err) => setQueueError(err instanceof Error ? err.message : t('bots.err.queue'))).finally(() => setQueueLoading(false)) }} className="text-xs text-brand hover:underline">{t('common.refresh')}</button>
                   </div>
                   {queueLoading && !queueStatus ? <p className="text-xs text-gray-500">{t('common.loading')}</p> : queueStatus ? <>
-                    <p className="text-xs text-gray-600 dark:text-gray-300">{t('bots.deliveryMode')}: <strong>{queueStatus.mode === 'webhook' ? 'Webhook' : 'Polling'}</strong></p>
+                    <p className="text-xs text-gray-600 dark:text-gray-300">{t('bots.deliveryMode')}: <strong>{queueStatus.mode === 'webhook' ? 'Webhook' : t('bots.pollingAvailable')}</strong></p>
                     <p className="text-xs text-gray-600 dark:text-gray-300">{t('bots.pendingUpdates')}: <strong className="tabular-nums">{queueStatus.pending_update_count}</strong></p>
                     {queueStatus.oldest_pending ? <div className="text-[11px] text-gray-500 space-y-0.5">
                       <p>{t('bots.oldestUpdate')}: #{queueStatus.oldest_pending.update_id} · {new Date(queueStatus.oldest_pending.created_at).toLocaleString()}</p>
