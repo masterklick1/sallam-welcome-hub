@@ -17,7 +17,7 @@ function safeFileName(value: string): string {
 
 const STOP_WORDS = new Set(["это", "как", "что", "для", "или", "при", "про", "the", "and", "for", "with", "that", "this", "from", "are", "was"]);
 
-const CJK_RUN = /[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}]+/gu;
+const CJK_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/gu;
 
 /** Unicode-aware query terms; CJK text is split into overlapping bigrams. */
 export function tokenizeBotKnowledgeQuery(query: string): string[] {
@@ -31,7 +31,7 @@ export function tokenizeBotKnowledgeQuery(query: string): string[] {
     }
   }
   const withoutCjk = normalized.replace(CJK_RUN, " ");
-  for (const term of withoutCjk.match(/[\\p{L}\\p{N}]{2,}/gu) ?? []) {
+  for (const term of withoutCjk.match(/[\p{L}\p{N}]{2,}/gu) ?? []) {
     if (!STOP_WORDS.has(term)) terms.add(term);
   }
   return [...terms].slice(0, 8);
