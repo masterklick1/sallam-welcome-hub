@@ -428,7 +428,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
                 <Plus size={16} />{knowledgeUploading ? 'Загрузка…' : 'Добавить TXT, DOCX или PDF'}
                 <input type="file" accept=".txt,.docx,.pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf" className="sr-only" disabled={knowledgeUploading || !selectedBotReady} onChange={(event) => { const file = event.target.files?.[0]; void handleKnowledgeUpload(file); event.currentTarget.value = '' }} />
               </label>
-              <p className="text-[11px] text-gray-500">UTF-8 TXT, DOCX или PDF с текстовым слоем, до 1 МБ и 100 страниц для PDF, максимум 50 документов. Сканированные PDF пока требуют OCR.</p>
+              <p className="text-[11px] text-gray-500">UTF-8 TXT, DOCX и PDF (включая сканы через Workers AI OCR), до 1 МБ и 100 страниц для PDF, максимум 50 документов.</p>
               {knowledgeLoading ? <p className="text-xs text-gray-500">Загрузка списка документов…</p> : knowledgeDocuments.length === 0 ? <p className="text-xs text-gray-500">Документов пока нет.</p> : (
                 <ul className="space-y-2">
                   {knowledgeDocuments.map((document) => (
