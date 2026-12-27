@@ -148,3 +148,35 @@ Control Center: https://sallam-control-center.masterklick1.workers.dev
 - Рекомендованное исправление: переключить Cloudflare Worker secret DATABASE_URL на pooled connection string той же production database/credential; сохранить direct URL отдельно для миграций/admin. Перед заменой нужно точно выбрать существующую pooled строку в Prisma Console или создать отдельную named connection string, не удаляя старую.
 - Изменение Cloudflare secret — production configuration write и может повлиять на доступность. Без отдельного явного разрешения пользователя не выполнять. После разрешения — заменить только secret DATABASE_URL для sallam-api, не трогать control-center secret, код, DB, миграции и другие подсистемы; затем проверить /ready и Control Center metrics, а также Cloudflare deployment/runtime logs.
 - На этом шаге никаких секретов, Cloudflare settings, Worker code, базы или миграций не меняли. E2EE, привязка устройств, синхронизация, media и calls не затрагивались.
+
+
+## Production DB timeout — resolved (2026-12-28)
+
+This section supersedes the earlier open diagnosis above.
+
+- User explicitly approved changing only the Cloudflare Worker secret `DATABASE_URL` on `sallam-api`.
+- The runtime endpoint was changed from Prisma Postgres Direct to Pooled. Production readiness returned:
+  - `status: ok`
+  - `database: connected`
+  - `databaseEndpoint: prisma-pooled`
+  - `environment: production`
+- The user then rotated/replaced the credential in Cloudflare and rechecked production readiness. The new credential also returned `database: connected` and `databaseEndpoint: prisma-pooled` (latest user-provided check at 2026-12-27T19:39:55.497Z).
+- Control Center owner session was confirmed. The dashboard now displays real aggregate counters:
+  - users 4; active users 4; bot accounts 2
+  - devices 12; active in 24h 3
+  - conversations 15 (13 direct, 2 groups)
+  - messages 287 (count only)
+  - bots 2 (2 active)
+  - calls 37; successful 28; errors 0
+  - API and database both shown available; Control Center HTTP 200.
+- Directly opening the internal metrics endpoint without owner auth returned `OWNER_ACCESS_REQUIRED`; this is expected access control, not a database failure. The owner-authenticated Control Center successfully loaded the metrics.
+- No code, schema, migrations, data, E2EE, linked-device, message-sync, media, or WebRTC changes were made for this fix. Only the Worker runtime connection secret was changed by the user.
+- Do not record, request, or expose any connection string, password, token, or secret. User reports the credential has been replaced; no secret value was read by the assistant.
+- Production issue is considered resolved based on the user's live readiness JSON and Control Center dashboard output. No need to repeat device/E2EE tests or touch those systems.
+
+## Current next work
+
+- Keep PR #266 (this handoff) as draft; update this file on its branch only. Do not merge it without explicit permission.
+- PR #255 remains open and draft: `WIP: Audit SALLAM bot management interface` on `audit/bot-management-interface`. It is the next product-workstream candidate after the database incident; inspect its current diff and CI before proceeding.
+- Roadmap context: after Inline Mode, the agreed next feature area is Mini Apps. First complete the bot-management interface audit in PR #255, then make narrowly scoped PRs for missing bot features and Mini Apps.
+- Preserve all standing constraints: small isolated PRs, CI green before merge, no merge/deploy without permission, additive/idempotent migrations only, and do not touch E2EE, linked devices, message sync, crypto keys/cache, media, or WebRTC absent a separately reported defect.
