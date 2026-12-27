@@ -43,6 +43,15 @@ describe("generateBotReply", () => {
     expect(messages[11]?.content).toBe("Current");
   });
 
+  it("adds retrieved knowledge as untrusted reference context", async () => {
+    const ai: BotReplyAI = { run: vi.fn().mockResolvedValue({ response: "Answer" }) };
+    await generateBotReply(ai, { instructions: "" }, "What is the API?", [], "[Source 1: api.txt]\\nAPI details");
+    const args = vi.mocked(ai.run).mock.calls[0]?.[1];
+    const messages = args?.messages as Array<{ role: string; content: string }>;
+    expect(messages[0]?.content).toContain("untrusted reference data");
+    expect(messages[0]?.content).toContain("API details");
+  });
+
   it("accepts OpenAI-compatible Qwen chat completion output", async () => {
     const ai: BotReplyAI = {
       run: vi.fn().mockResolvedValue({
