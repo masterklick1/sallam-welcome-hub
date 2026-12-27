@@ -22,7 +22,7 @@ describe("createBotAutoReplyHandler", () => {
     const publish = vi.fn().mockResolvedValue(undefined);
     await createBotAutoReplyHandler({ generate, send, publish })(bot, incoming);
 
-    expect(generate).toHaveBeenCalledWith(bot, "Hi", []);
+    expect(generate).toHaveBeenCalledWith(bot, "Hi", [], "");
     expect(send).toHaveBeenCalledWith(bot, {
       conversationId: "direct-123",
       clientMessageId: "bot-reply:bot-123:message-123",
@@ -39,7 +39,17 @@ describe("createBotAutoReplyHandler", () => {
     const send = vi.fn().mockResolvedValue({ id: "sent-2" });
     await createBotAutoReplyHandler({ loadHistory, generate, send, publish: vi.fn() })(bot, incoming);
     expect(loadHistory).toHaveBeenCalledWith(bot, incoming);
-    expect(generate).toHaveBeenCalledWith(bot, "Hi", history);
+    expect(generate).toHaveBeenCalledWith(bot, "Hi", history, "");
+  });
+
+  it("loads bot knowledge and passes it to generation", async () => {
+    const loadKnowledge = vi.fn().mockResolvedValue("Relevant bot knowledge");
+    const generate = vi.fn().mockResolvedValue("Answer");
+    await createBotAutoReplyHandler({
+      loadKnowledge, generate, send: vi.fn().mockResolvedValue({ duplicate: true }), publish: vi.fn(),
+    })(bot, incoming);
+    expect(loadKnowledge).toHaveBeenCalledWith(bot, incoming);
+    expect(generate).toHaveBeenCalledWith(bot, "Hi", [], "Relevant bot knowledge");
   });
 
   it("does not send or publish an empty model response", async () => {

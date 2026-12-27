@@ -12,6 +12,56 @@ function safeFileName(value: string): string {
   return name || "knowledge.txt";
 }
 
+const STOP_WORDS = new Set(["это", "как", "что", "для", "или", "при", "про", "the", "and", "for", "with", "that", "this", "from", "are", "was"]);
+
+export type BotKnowledgeSearchRow = { content: string; document: { fileName: string } };
+
+/** Selects a small set of relevant, ready chunks without ever crossing bot boundaries. */
+export function rankBotKnowledgeChunks<T extends BotKnowledgeSearchRow>(
+  rows: T[],
+  query: string,
+  limit = 4,
+): T[] {
+  const terms = [...new Set(query.toLocaleLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])]
+    .filter((term) => !STOP_WORDS.has(term))
+    .slice(0, 8);
+  if (!terms.length || !Number.isInteger(limit) || limit < 1) return [];
+  return rows.map((row, index) => {
+    const haystack = row.content.toLocaleLowerCase();
+    const score = terms.reduce((total, term) => total + (haystack.includes(term) ? 1 : 0), 0);
+    return { row, index, score };
+  }).filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, limit)
+    .map((item) => item.row);
+}
+
+export async function searchBotKnowledge(
+  db: Db,
+  botId: string,
+  query: string,
+): Promise<string> {
+  const terms = [...new Set(query.toLocaleLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])]
+    .filter((term) => !STOP_WORDS.has(term))
+    .slice(0, 8);
+  if (!terms.length) return "";
+  const rows = await db.botKnowledgeChunk.findMany({
+    where: {
+      botId,
+      document: { status: "READY" },
+      OR: terms.map((term) => ({ content: { contains: term, mode: "insensitive" as const } })),
+    },
+    orderBy: [{ documentId: "asc" }, { chunkIndex: "asc" }],
+    take: 40,
+    select: { content: true, document: { select: { fileName: true } } },
+  });
+  const selected = rankBotKnowledgeChunks(rows, query, 4);
+  if (!selected.length) return "";
+  return selected.map((row, index) =>
+    `[Source ${index + 1}: ${row.document.fileName}]\n${row.content.slice(0, 1800)}`,
+  ).join("\n\n").slice(0, 8000);
+}
+
 export class BotKnowledgeService {
   constructor(
     private readonly db: Db,
