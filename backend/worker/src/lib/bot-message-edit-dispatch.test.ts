@@ -62,6 +62,29 @@ describe("Bot message edit dispatcher", () => {
     expect(createService).not.toHaveBeenCalled();
   });
 
+  it("continues dispatching when one bot enqueue fails", async () => {
+    const db = makeDb();
+    db.bot.findMany.mockResolvedValue([
+      { id: "bot-1", ownerUserId: "owner-1", runtimeUserId: "bot-user-1" },
+      { id: "bot-2", ownerUserId: "owner-2", runtimeUserId: "bot-user-2" },
+    ]);
+    const firstService = {
+      createUpdate: vi.fn().mockRejectedValue(new Error("first bot unavailable")),
+      deliverWebhook: vi.fn(),
+    };
+    const secondService = {
+      createUpdate: vi.fn().mockResolvedValue({ webhook: false }),
+      deliverWebhook: vi.fn(),
+    };
+    const createService = vi.fn((_db: unknown, ownerUserId: string) =>
+      ownerUserId === "owner-1" ? firstService : secondService);
+
+    await createBotMessageEditDispatcher(db as never, true, createService as never)(input);
+
+    expect(firstService.createUpdate).toHaveBeenCalledOnce();
+    expect(secondService.createUpdate).toHaveBeenCalledOnce();
+  });
+
   it("does nothing when bot runtime is disabled", async () => {
     const db = makeDb();
     const createService = vi.fn();
