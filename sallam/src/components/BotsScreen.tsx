@@ -529,11 +529,9 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
                   className="mt-0.5 h-4 w-4 accent-brand"
                 />
                 <span className="grid gap-1">
-                  <span className="font-medium text-gray-800 dark:text-gray-100">Автоматические ответы ИИ</span>
+                  <span className="font-medium text-gray-800 dark:text-gray-100">{t('bots.autoReplyTitle')}</span>
                   <span className="text-xs font-normal text-gray-500">
-                    {selectedBotReady
-                      ? 'Бот отвечает на новые сообщения в личных чатах по инструкциям выше. Групповые и E2EE-чаты исключены.'
-                      : 'Настройка станет доступна после завершения создания бота.'}
+                    {selectedBotReady ? t('bots.autoReplyHelp') : t('bots.autoReplyPending')}
                   </span>
                 </span>
               </label>
