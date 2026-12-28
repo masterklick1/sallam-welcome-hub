@@ -548,7 +548,7 @@ export class BotRuntimeService {
     if (allowedUpdatesValue !== null && allowedUpdatesValue !== "") {
       try {
         const parsed: unknown = JSON.parse(allowedUpdatesValue);
-        const supportedUpdates = new Set(["message", "callback_query", "inline_query"]);
+        const supportedUpdates = new Set(["message", "edited_message", "callback_query", "inline_query"]);
         if (!Array.isArray(parsed) || parsed.length > 32 ||
             parsed.some((item) => typeof item !== "string" || !supportedUpdates.has(item))) {
           throw new Error("invalid");
