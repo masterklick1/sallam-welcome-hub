@@ -20,7 +20,7 @@ export function createBotMessageEditDispatcher(
 ) {
   return async (input: BotMessageEditDispatchInput): Promise<void> => {
     if (!enabled) return;
-    if (!input.text.trim() || input.text.length > 4000 || !input.messageId || !input.conversationId) return;
+    if (!input.text.trim() || input.text.length > 10000 || !input.messageId || !input.conversationId) return;
 
     const sender = await db.user.findFirst({
       where: { id: input.senderId, isActive: true, isBot: false },
