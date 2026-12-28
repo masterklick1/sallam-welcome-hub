@@ -10,11 +10,19 @@ export type BotMessageDispatchInput = {
 };
 
 type BotServiceFactory = (db: PrismaClient, ownerUserId: string) => Pick<BotService, "createUpdate" | "deliverWebhook">;
-type AutoReplyBot = { id: string; runtimeUserId: string; autoReplyEnabled: boolean; instructions: string; welcomeMessage: string };
+type AutoReplyBot = { id: string; runtimeUserId: string; username: string; autoReplyEnabled: boolean; instructions: string; welcomeMessage: string };
 type AutoReplyHandler = (bot: AutoReplyBot, input: BotMessageDispatchInput) => Promise<void>;
+
+function removeBotMention(text: string, username: string): string {
+  // Bot usernames are validated to [a-z0-9_], so they are safe in this pattern.
+  const mention = new RegExp(`(^|\\s)@${username}(?=$|\\s|[.,!?;:])`, "i");
+  return text.replace(mention, "$1").replace(/\s+([,!?;:])/g, "$1").trim();
+}
 
 /**
  * Routes a newly persisted plaintext chat message to active bot members.
+ * Group AI replies are opt-in per bot and only run when a member explicitly
+ * mentions that bot. E2EE conversations never enter the AI reply path.
  * The caller schedules this work in the Durable Object background context.
  */
 export function createBotMessageDispatcher(
@@ -46,7 +54,7 @@ export function createBotMessageDispatcher(
 
     const bots = await db.bot.findMany({
       where: { runtimeUserId: { in: memberIds }, isActive: true },
-      select: { id: true, ownerUserId: true, runtimeUserId: true, autoReplyEnabled: true, instructions: true, welcomeMessage: true },
+      select: { id: true, ownerUserId: true, runtimeUserId: true, username: true, autoReplyEnabled: true, instructions: true, welcomeMessage: true },
     });
 
     if (bots.length === 0) console.info("[SALLAM_BOT] dispatch found no active bot members");
@@ -70,19 +78,27 @@ export function createBotMessageDispatcher(
         }
       }
       if (!autoReply) console.error("[SALLAM_BOT] AI handler is not configured");
-      else if (conversation.type !== "DIRECT") console.info("[SALLAM_BOT] AI reply skipped: conversation is not DIRECT");
       else if (conversation.encryptionMode !== "PLAINTEXT") console.info("[SALLAM_BOT] AI reply skipped: conversation is encrypted");
       else if (!bot.autoReplyEnabled) console.info("[SALLAM_BOT] AI reply skipped: owner has disabled auto-reply");
-      else if (autoReply && conversation.type === "DIRECT" && conversation.encryptionMode === "PLAINTEXT"
-        && bot.autoReplyEnabled && bot.runtimeUserId && bot.runtimeUserId !== input.senderId) {
+      else if (conversation.type === "GROUP" && !new RegExp(`(^|\\s)@${bot.username}(?=$|\\s|[.,!?;:])`, "i").test(input.text)) {
+        console.info("[SALLAM_BOT] AI reply skipped: bot was not mentioned in group");
+      } else {
+        const replyInput = conversation.type === "GROUP"
+          ? { ...input, text: removeBotMention(input.text, bot.username) }
+          : input;
+        if (!replyInput.text) {
+          console.info("[SALLAM_BOT] AI reply skipped: message contains only the bot mention");
+          continue;
+        }
         try {
           await autoReply({
             id: bot.id,
             runtimeUserId: bot.runtimeUserId,
+            username: bot.username,
             autoReplyEnabled: bot.autoReplyEnabled,
             instructions: bot.instructions ?? "",
             welcomeMessage: bot.welcomeMessage ?? "",
-          }, input);
+          }, replyInput);
         } catch (error) {
           console.warn("[SALLAM_BOT] automatic reply failed", String(error));
         }
