@@ -197,3 +197,14 @@ A request consumes the general allowance; POST requests also consume the write a
 Cloudflare's built-in Rate Limiting binding is approximate and counts independently per Cloudflare location; it is an abuse guard, not a strict global quota. A strict cross-location quota would require a dedicated coordination service and is deliberately outside this change. Polling clients have a 600-request/minute general allowance per Cloudflare location; the existing inline-query limit (20 per requester per bot per minute) remains separate.
 
 These limits apply to authenticated bot-token API methods. They do not change human-session bot-management routes, message dispatch, queue acknowledgement, E2EE, linked devices, realtime, media storage, or calls. No database migration is required.
+
+
+## Long polling for getUpdates
+
+- `GET /api/v1/bot-api/getUpdates` accepts `timeout` in seconds, from 0 to 25; default is 0 to preserve existing immediate-response behavior.
+- With `timeout > 0`, the Worker checks for matching updates immediately, then waits and checks again until an update arrives, the timeout expires, or the HTTP client disconnects. It uses bounded polling intervals that grow from 250 ms to 1 second.
+- The positive `offset` acknowledgement is applied once before waiting: records with `updateId < offset` are deleted, as in the existing Bot API contract. Clients must still persist/process an update before advancing to `update_id + 1`.
+- A webhook and polling remain mutually exclusive. A configured webhook returns HTTP 409 without waiting.
+- `allowed_updates` filtering is preserved. Only `message`, `callback_query`, and `inline_query` are accepted.
+- The timeout is capped at 25 seconds to leave response/transport headroom. Clients should set their own HTTP request timeout above 25 seconds (the Python guide uses 35 seconds).
+- No DB schema changes or migrations are required. The implementation only reads the existing BotUpdate queue; no acknowledgement/deletion occurs beyond the caller-supplied offset.
