@@ -736,7 +736,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       changedMessageId = path.split("/")[4]!;
     } else if (/^\/api\/v1\/messages\/[0-9a-f-]{36}\/hide$/i.test(path) && request.method === "POST") {
       data = await messageMutations.hideMessage(path.split("/")[4]);
-    } else if (/^\/api\/v1\/messages\/[0-9a-f-]{36}$/i.test(path) && request.method === "PATCH") {
+    } else if (/^\/api\/v1\/messages\/[^/]+$/i.test(path) && request.method === "PATCH") {
       data = await messageMutations.editMessage(path.split("/").pop(), await readJsonBody(request));
       changedMessageId = path.split("/").pop()!;
     } else if (/^\/api\/v1\/messages\/[0-9a-f-]{36}$/i.test(path) && request.method === "DELETE") {
