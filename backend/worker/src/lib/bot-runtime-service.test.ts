@@ -151,6 +151,93 @@ describe("SALLAM bot runtime polling", () => {
     await expect(runtime.getUpdates("-1", "100")).rejects.toThrow();
     await expect(runtime.getUpdates(null, "101")).rejects.toThrow();
   });
+
+  it("returns immediately when an update arrives during long polling", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const update = {
+      updateId: 9,
+      type: "message",
+      payload: { chat_id: "chat-1", text: "arrived" },
+      createdAt: new Date("2026-01-01T00:00:05.000Z"),
+    };
+    const deleteMany = vi.fn().mockResolvedValue({ count: 1 });
+    const findMany = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([update]);
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      botUpdate: { findMany, deleteMany },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+
+    vi.useFakeTimers();
+    try {
+      const pending = runtime.getUpdates("9", "10", null, "5");
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(250);
+      const updates = await pending;
+      expect(deleteMany).toHaveBeenCalledOnce();
+      expect(findMany).toHaveBeenCalledTimes(2);
+      expect(updates).toMatchObject([{ update_id: 9, type: "message", chat_id: "chat-1", text: "arrived" }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("returns an empty array when the long-poll timeout expires", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const findMany = vi.fn().mockResolvedValue([]);
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      botUpdate: { findMany, deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+
+    vi.useFakeTimers();
+    try {
+      const pending = runtime.getUpdates(null, "10", null, "2");
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(2000);
+      await expect(pending).resolves.toEqual([]);
+      expect(findMany.mock.calls.length).toBeGreaterThan(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops waiting when the client aborts the long-poll request", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const findMany = vi.fn().mockResolvedValue([]);
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      botUpdate: { findMany, deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    const controller = new AbortController();
+
+    vi.useFakeTimers();
+    try {
+      const pending = runtime.getUpdates(null, "10", null, "10", controller.signal);
+      await Promise.resolve();
+      controller.abort();
+      await expect(pending).resolves.toEqual([]);
+      expect(findMany).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects long-poll timeouts outside the supported range", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const findMany = vi.fn();
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      botUpdate: { findMany, deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.getUpdates(null, "10", null, "26")).rejects.toMatchObject({ status: 422 });
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
+
 });
 
 
