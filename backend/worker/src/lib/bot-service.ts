@@ -352,18 +352,29 @@ export class BotService {
     };
   }
 
-  async createUpdate(botId: string, value: unknown, type: "message" | "test") {
+  async createUpdate(botId: string, value: unknown, type: "message" | "test" | "edited_message") {
     if (!record(value)) throw new ApiError(422, "VALIDATION_FAILED", "Update payload is invalid.");
     const chatId = text(value.chat_id, 128);
     const message = text(value.text, 4000);
     if (!chatId || !message) throw new ApiError(422, "VALIDATION_FAILED", "Chat ID and message text are required.");
+    const messageId = typeof value.message_id === "string" ? value.message_id.trim() : "";
+    const fromUserId = typeof value.from_user_id === "string" ? value.from_user_id.trim() : "";
+    const editedAt = type === "edited_message" && typeof value.edited_at === "string" && value.edited_at.length <= 40
+      ? new Date(value.edited_at)
+      : null;
+    if (type === "edited_message" &&
+        (!messageId || messageId.length > 64 || !fromUserId || fromUserId.length > 64 ||
+          !editedAt || !Number.isFinite(editedAt.getTime()))) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Edited message metadata is invalid.");
+    }
     const bot = await this.ownedBot(botId);
     const payloadBase = {
       type,
       chat_id: chatId,
       text: message,
-      ...(typeof value.message_id === "string" && value.message_id.length <= 64 ? { message_id: value.message_id } : {}),
-      ...(typeof value.from_user_id === "string" && value.from_user_id.length <= 64 ? { from_user_id: value.from_user_id } : {}),
+      ...(messageId && messageId.length <= 64 ? { message_id: messageId } : {}),
+      ...(fromUserId && fromUserId.length <= 64 ? { from_user_id: fromUserId } : {}),
+      ...(type === "edited_message" && editedAt ? { edited_at: editedAt.toISOString() } : {}),
       created_at: (() => {
         const supplied = typeof value.created_at === "string" && value.created_at.length <= 40
           ? new Date(value.created_at)
