@@ -50,12 +50,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "22.18"
+          node-version: "22.19.0"
           cache: npm
           cache-dependency-path: backend/worker/package.json
       - run: npm install --no-audit --no-fund --legacy-peer-deps
       - run: npm run prisma:generate
       - run: npm run typecheck
+      - name: Validate Worker bundle and Wrangler bindings
+        run: npx wrangler deploy --dry-run --config wrangler.jsonc
       - run: npm test
       - run: npm run prisma:validate
       - name: Generate initial database migration SQL
