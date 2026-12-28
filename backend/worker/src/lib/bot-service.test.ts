@@ -224,6 +224,49 @@ describe("BotService.createUpdate message context", () => {
     expect(result.payload).not.toHaveProperty("from_user_id");
     expect(state.transaction).toHaveBeenCalledOnce();
   });
+
+  it("persists edited_message metadata with the monotonic update ID", async () => {
+    const state = makeDatabase(9);
+    const editedAt = "2026-12-28T08:45:00.000Z";
+    const result = await new BotService(state.db, "owner-id").createUpdate("bot-id", {
+      chat_id: "conversation-id",
+      text: "Edited text",
+      message_id: "message-id",
+      from_user_id: "sender-id",
+      created_at: "2026-12-28T08:00:00.000Z",
+      edited_at: editedAt,
+    }, "edited_message");
+
+    expect(result).toMatchObject({ update_id: 8, type: "edited_message" });
+    expect(state.botUpdateCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        botId: "bot-id",
+        updateId: 8,
+        type: "edited_message",
+        payload: expect.objectContaining({
+          update_id: 8,
+          type: "edited_message",
+          chat_id: "conversation-id",
+          text: "Edited text",
+          message_id: "message-id",
+          from_user_id: "sender-id",
+          edited_at: editedAt,
+        }),
+      }),
+    });
+  });
+
+  it("rejects edited_message without valid sender and edit timestamp", async () => {
+    const state = makeDatabase(2);
+    await expect(new BotService(state.db, "owner-id").createUpdate("bot-id", {
+      chat_id: "conversation-id",
+      text: "Edited text",
+      message_id: "message-id",
+      from_user_id: "sender-id",
+      edited_at: "not-a-date",
+    }, "edited_message")).rejects.toMatchObject({ status: 422 });
+    expect(state.transaction).not.toHaveBeenCalled();
+  });
 });
 
 
