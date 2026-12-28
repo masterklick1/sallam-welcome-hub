@@ -229,4 +229,55 @@ describe("Bot API end-to-end flow", () => {
       where: { botId, updateId: { lt: 2 } },
     });
   });
+
+  it("wakes an HTTP long poll when a new update is enqueued", async () => {
+    const state = await makeState();
+    const env = makeEnv(state.db);
+    const botService = new BotService(state.db as never, ownerId);
+
+    vi.useFakeTimers();
+    try {
+      const pendingResponse = worker.fetch(new Request(
+        "https://api.example.test/api/v1/bot-api/getUpdates?limit=10&timeout=2",
+        { headers: { authorization: `Bearer ${token}` } },
+      ), env);
+      for (let index = 0; index < 10; index += 1) await Promise.resolve();
+      expect(state.findMany).toHaveBeenCalledOnce();
+
+      await vi.advanceTimersByTimeAsync(250);
+      await botService.createUpdate(botId, {
+        chat_id: conversationId,
+        text: "Arrived while polling",
+        message_id: "incoming-long-poll",
+        from_user_id: "human-user-3",
+      }, "message");
+      await vi.advanceTimersByTimeAsync(500);
+
+      const response = await pendingResponse;
+      const body = await response.json() as {
+        success: boolean;
+        data: Array<{ update_id: number; text: string }>;
+      };
+      expect(response.status).toBe(200);
+      expect(body.success).toBe(true);
+      expect(body.data).toMatchObject([{ update_id: 1, text: "Arrived while polling" }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps webhook and polling mutually exclusive over the HTTP route", async () => {
+    const state = await makeState();
+    state.bot.webhookUrl = "https://bot.example.test/webhook";
+    const env = makeEnv(state.db);
+
+    const response = await worker.fetch(new Request(
+      "https://api.example.test/api/v1/bot-api/getUpdates?timeout=25",
+      { headers: { authorization: `Bearer ${token}` } },
+    ), env);
+
+    expect(response.status).toBe(409);
+    expect(state.findMany).not.toHaveBeenCalled();
+  });
+
 });
