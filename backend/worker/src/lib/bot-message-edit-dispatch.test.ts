@@ -53,7 +53,7 @@ describe("Bot message edit dispatcher", () => {
     const db = makeDb(null);
     const createService = vi.fn();
 
-    await createBotMessageEditDispatcher(db, true, createService as never)(input);
+    await createBotMessageEditDispatcher(db as never, true, createService as never)(input);
 
     expect(db.conversation.findFirst).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ encryptionMode: "PLAINTEXT" }),
