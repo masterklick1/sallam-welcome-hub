@@ -1259,7 +1259,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       return json({ success: true, data: runtime.getMe(), error: null });
     }
     if (url.pathname === "/api/v1/bot-api/getUpdates") {
-      return json({ success: true, data: await runtime.getUpdates(url.searchParams.get("offset"), url.searchParams.get("limit"), url.searchParams.get("allowed_updates")), error: null });
+      return json({ success: true, data: await runtime.getUpdates(url.searchParams.get("offset"), url.searchParams.get("limit"), url.searchParams.get("allowed_updates"), url.searchParams.get("timeout"), request.signal), error: null });
     }
     if (url.pathname === "/api/v1/bot-api/getWebhookInfo") {
       return json({ success: true, data: await runtime.getWebhookInfo(), error: null });
