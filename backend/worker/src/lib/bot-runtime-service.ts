@@ -44,6 +44,22 @@ function safeEqual(left: string, right: string): boolean {
   return difference === 0;
 }
 
+function waitForBotUpdatePoll(delayMs: number, signal?: AbortSignal): Promise<void> {
+  if (delayMs <= 0 || signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, delayMs);
+    signal?.addEventListener("abort", finish, { once: true });
+  });
+}
+
 export class BotRuntimeService {
   constructor(private readonly db: Db, private readonly bot: RuntimeBot) {}
 
@@ -510,15 +526,23 @@ export class BotRuntimeService {
     };
   }
 
-  async getUpdates(offsetValue: string | null, limitValue: string | null, allowedUpdatesValue: string | null = null) {
+  async getUpdates(
+    offsetValue: string | null,
+    limitValue: string | null,
+    allowedUpdatesValue: string | null = null,
+    timeoutValue: string | null = null,
+    signal?: AbortSignal,
+  ) {
     if (this.bot.webhookUrl) {
       throw new ApiError(409, "CONFLICT", "Disable the webhook before using long polling.");
     }
     const offset = offsetValue === null || offsetValue === "" ? null : Number(offsetValue);
     const limit = limitValue === null || limitValue === "" ? 100 : Number(limitValue);
+    const timeout = timeoutValue === null || timeoutValue === "" ? 0 : Number(timeoutValue);
     if ((offset !== null && (!Number.isSafeInteger(offset) || offset < 0)) ||
-        !Number.isInteger(limit) || limit < 1 || limit > 100) {
-      throw new ApiError(422, "VALIDATION_FAILED", "Update offset or limit is invalid.");
+        !Number.isInteger(limit) || limit < 1 || limit > 100 ||
+        !Number.isInteger(timeout) || timeout < 0 || timeout > 25) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Update offset, limit, or timeout is invalid.");
     }
     let allowedUpdates: string[] | null = null;
     if (allowedUpdatesValue !== null && allowedUpdatesValue !== "") {
@@ -537,7 +561,8 @@ export class BotRuntimeService {
     if (offset !== null && offset > 0) {
       await this.db.botUpdate.deleteMany({ where: { botId: this.bot.id, updateId: { lt: offset } } });
     }
-    const updates = await this.db.botUpdate.findMany({
+
+    const queryUpdates = () => this.db.botUpdate.findMany({
       where: {
         botId: this.bot.id,
         ...(offset === null ? {} : { updateId: { gte: offset } }),
@@ -547,7 +572,8 @@ export class BotRuntimeService {
       take: limit,
       select: { updateId: true, type: true, payload: true, createdAt: true },
     });
-    return updates.map((update) => {
+
+    const toPublicUpdates = (updates: Awaited<ReturnType<typeof queryUpdates>>) => updates.map((update) => {
       const payload = typeof update.payload === "object" && update.payload !== null && !Array.isArray(update.payload)
         ? update.payload as Record<string, unknown>
         : {};
@@ -563,6 +589,20 @@ export class BotRuntimeService {
           : update.createdAt.toISOString(),
       };
     });
+
+    const deadline = Date.now() + timeout * 1000;
+    let pollDelayMs = 250;
+    while (true) {
+      const updates = await queryUpdates();
+      if (updates.length > 0 || timeout === 0 || signal?.aborted) {
+        return toPublicUpdates(updates);
+      }
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) return [];
+      await waitForBotUpdatePoll(Math.min(pollDelayMs, remainingMs), signal);
+      if (signal?.aborted) return [];
+      pollDelayMs = Math.min(pollDelayMs * 2, 1000);
+    }
   }
 }
 
