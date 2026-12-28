@@ -372,9 +372,12 @@ export class BotService {
       type,
       chat_id: chatId,
       text: message,
-      ...(messageId && messageId.length <= 64 ? { message_id: messageId } : {}),
-      ...(fromUserId && fromUserId.length <= 64 ? { from_user_id: fromUserId } : {}),
-      ...(type === "edited_message" && editedAt ? { edited_at: editedAt.toISOString() } : {}),
+      ...(type === "edited_message"
+        ? { message_id: messageId, from_user_id: fromUserId, edited_at: editedAt!.toISOString() }
+        : {
+            ...(typeof value.message_id === "string" && value.message_id.length <= 64 ? { message_id: value.message_id } : {}),
+            ...(typeof value.from_user_id === "string" && value.from_user_id.length <= 64 ? { from_user_id: value.from_user_id } : {}),
+          }),
       created_at: (() => {
         const supplied = typeof value.created_at === "string" && value.created_at.length <= 40
           ? new Date(value.created_at)
