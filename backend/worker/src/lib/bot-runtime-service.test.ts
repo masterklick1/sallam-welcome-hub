@@ -118,12 +118,12 @@ describe("SALLAM bot runtime polling", () => {
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
 
-    await runtime.getUpdates(null, "100", JSON.stringify(["message", "callback_query", "inline_query"]));
+    await runtime.getUpdates(null, "100", JSON.stringify(["message", "edited_message", "callback_query", "inline_query"]));
     expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({
-      where: { botId: bot.id, type: { in: ["message", "callback_query", "inline_query"] } },
+      where: { botId: bot.id, type: { in: ["message", "edited_message", "callback_query", "inline_query"] } },
     }));
 
-    await expect(runtime.getUpdates(null, "100", JSON.stringify(["edited_message"])))
+    await expect(runtime.getUpdates(null, "100", JSON.stringify(["message_reaction"])))
       .rejects.toMatchObject({ status: 422 });
     await expect(runtime.getUpdates(null, "100", JSON.stringify(["message", 7])))
       .rejects.toMatchObject({ status: 422 });
