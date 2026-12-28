@@ -3,7 +3,7 @@
   "info": {
     "title": "SALLAM Bot API",
     "version": "1.0.0",
-    "description": "SALLAM bot runtime API. All methods require Authorization: Bearer <bot token>. Responses use {success,data,error}. Consult https://sallam-go.lovable.app/bot-api/ for detailed guides, webhook signature rules, queue acknowledgement, and examples. Supported method families also include chat/member metadata, chat history, private attachment retrieval, bot message edits/deletion, group administration actions, and raw photo/video/document uploads. See the HTML guide for request details and limitations."
+    "description": "SALLAM bot runtime API. All methods require Authorization: Bearer <bot token>. Responses use {success,data,error}. Consult https://sallam-go.lovable.app/bot-api/ for detailed guides, webhook signature rules, queue acknowledgement, and examples. Supported method families also include chat/member metadata, chat history, private attachment retrieval, bot message edits/deletion, group administration actions, and raw photo/video/document uploads. See the HTML guide for request details and limitations.\\n\\nSupported incoming update types: message, callback_query, inline_query. getUpdates.allowed_updates accepts only these values. Webhook delivery uses the SALLAM-specific HMAC-SHA256 contract documented in BOT_RUNTIME_IDENTITY.md."
   },
   "servers": [
     {
@@ -147,7 +147,8 @@
           "409": {
             "description": "Webhook is configured; disable it before polling"
           }
-        }
+        },
+        "description": " Supported allowed_updates values: message, callback_query, inline_query."
       }
     },
     "/getWebhookInfo": {
@@ -1053,6 +1054,132 @@
       "post": {
         "summary": "Send a document",
         "description": "Raw file bytes. Query: chat_id and client_message_id; optional caption and reply_to_message_id. Header X-File-Name contains the URL-encoded filename.",
+        "parameters": [
+          {
+            "name": "chat_id",
+            "in": "query",
+            "required": true,
+            "description": "SALLAM conversation UUID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "client_message_id",
+            "in": "query",
+            "required": true,
+            "description": "Stable 8–128 character idempotency key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "caption",
+            "in": "query",
+            "required": false,
+            "description": "Optional caption",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reply_to_message_id",
+            "in": "query",
+            "required": false,
+            "description": "Optional reply message UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Message created"
+          },
+          "4XX": {
+            "description": "Validation, authorization or access error"
+          }
+        }
+      }
+    },
+    "/sendAudio": {
+      "post": {
+        "summary": "Send audio",
+        "description": "Raw audio bytes. Query: chat_id and client_message_id; optional caption and reply_to_message_id. Header X-File-Name contains the URL-encoded filename. Audio MIME types supported by SALLAM validation.",
+        "parameters": [
+          {
+            "name": "chat_id",
+            "in": "query",
+            "required": true,
+            "description": "SALLAM conversation UUID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "client_message_id",
+            "in": "query",
+            "required": true,
+            "description": "Stable 8–128 character idempotency key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "caption",
+            "in": "query",
+            "required": false,
+            "description": "Optional caption",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reply_to_message_id",
+            "in": "query",
+            "required": false,
+            "description": "Optional reply message UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Message created"
+          },
+          "4XX": {
+            "description": "Validation, authorization or access error"
+          }
+        }
+      }
+    },
+    "/sendVoice": {
+      "post": {
+        "summary": "Send a voice message",
+        "description": "Raw OGG or WebM voice bytes. Query: chat_id and client_message_id; optional caption and reply_to_message_id. Header X-File-Name contains the URL-encoded filename.",
         "parameters": [
           {
             "name": "chat_id",
