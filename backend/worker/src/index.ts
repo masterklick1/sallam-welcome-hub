@@ -22,12 +22,11 @@ import { isTranslationLanguage, translateText, type TranslationAI } from "./lib/
 import { buildSallamIceServers } from "./lib/ice-servers";
 import { isHumanCallPair } from "./lib/call-identity";
 import { BotService } from "./lib/bot-service";
-import { BotKnowledgeService } from "./lib/bot-knowledge-service";
+import { BotKnowledgeService, searchBotKnowledge } from "./lib/bot-knowledge-service";
 import { createBotMessageDispatcher } from "./lib/bot-message-dispatch";
 import { generateBotReply } from "./lib/bot-ai-reply";
 import { createBotAutoReplyHandler } from "./lib/bot-auto-reply-handler";
 import { loadBotConversationHistory } from "./lib/bot-history";
-import { searchBotKnowledge } from "./lib/bot-knowledge-service";
 import { BotRuntimeService, isolateBotUpdateFailure, requireBotClientMessageId } from "./lib/bot-runtime-service";
 import { normalizeBotChatAction } from "./lib/bot-chat-action";
 import { createBotInlineQuery } from "./lib/bot-inline-query";
