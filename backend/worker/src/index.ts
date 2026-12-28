@@ -780,8 +780,9 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
             : typeof edited.editedAt === "string" ? edited.editedAt : new Date().toISOString();
           if (typeof edited.id === "string" && typeof edited.text === "string") {
             ctx.waitUntil((async () => {
-              const botDb = createDatabase(env);
+              let botDb: ReturnType<typeof createDatabase> | null = null;
               try {
+                botDb = createDatabase(env);
                 await createBotMessageEditDispatcher(botDb, isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED))({
                   senderId: session.userId,
                   conversationId,
@@ -793,7 +794,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
               } catch (error) {
                 console.warn("[SALLAM_BOT] edited-message dispatch failed", String(error));
               } finally {
-                await botDb.$disconnect().catch(() => undefined);
+                if (botDb) await botDb.$disconnect().catch(() => undefined);
               }
             })());
           }
