@@ -322,3 +322,12 @@ This section supersedes the earlier open diagnosis above.
 3. Only after all required checks are green, mark PR #277 ready, review final diff, and merge under the user's standing instruction.
 4. Verify the post-merge Worker deployment and confirm the three Rate Limiting bindings are present in the deployed `sallam-api` settings. Do not call the feature published before this confirmation.
 5. Leave the 21 pending BotUpdate rows untouched; no polling offset, webhook toggle, acknowledgement, or delete operation for queue diagnosis.
+
+
+### PR #277 — CI correction
+
+- First final-head CI run `52247020656` failed only at the added Wrangler dry run: the Worker CI job used Node `22.18.0`, while npm resolved Wrangler `4.176.2`, which requires Node `>=22.19.0`. Typecheck had passed before that step.
+- Corrected the Worker CI setup-node version to `22.19.0`, matching the already-working Control Center and production deploy workflows.
+- New current PR head: `60486232138f8b2a3e39dcff914dd303a0a5ad82`.
+- New CI run: `52247137692` — still in progress at last check; Control Center completed successfully, Worker job was in setup.
+- Prisma preview build for this same commit: `bld_ubl2e28lrcwqndoc18cumztb`, state `running`. Previous preview builds were automatically cancelled when newer commits arrived; no production deploy.
