@@ -107,15 +107,17 @@
       <li>Убедитесь, что Webhook для этого бота отключён.</li>
       <li>Сохраните токен в переменную окружения <code>SALLAM_BOT_TOKEN</code>.</li>
       <li>Проверьте токен вызовом <code>getMe</code>.</li>
-      <li>Запрашивайте <code>getUpdates</code> с небольшим интервалом.</li>
+      <li>Используйте <code>timeout=25</code> для long polling: сервер ждёт событие до 25 секунд и отвечает сразу, когда оно появляется. Значение <code>timeout=0</code> возвращает ответ немедленно.</li>
       <li>Обработайте каждое событие. Только после успешной обработки передвиньте <code>offset</code> на <code>update_id + 1</code>.</li>
     </ol>
     <h3>Параметры getUpdates</h3>
     <table><thead><tr><th>Параметр</th><th>Тип</th><th>Назначение</th></tr></thead><tbody>
       <tr><td><code>offset</code></td><td>integer</td><td>Запрашивать события начиная с этого ID. Передача положительного offset подтверждает и удаляет события с ID меньше него.</td></tr>
       <tr><td><code>limit</code></td><td>integer</td><td>Количество событий в ответе, от 1 до 100. По умолчанию 100.</td></tr>
+      <tr><td><code>timeout</code></td><td>integer</td><td>Время ожидания новых событий в секундах: от 0 до 25. По умолчанию 0 (немедленный ответ).</td></tr>
       <tr><td><code>allowed_updates</code></td><td>JSON array</td><td>Необязательный фильтр типов событий. Поддерживаются только <code>message</code>, <code>callback_query</code> и <code>inline_query</code>.</td></tr>
     </tbody></table>
+    <div class="note">Для <code>getUpdates</code> действует ориентировочный лимит 120 запросов в минуту на бота в одной точке Cloudflare. Ожидание внутри long-poll запроса считается одним запросом.</div>
     <div class="note bad"><b>Не подтверждайте событие до его обработки.</b> Если передвинуть offset раньше времени, SALLAM удалит более старые обновления из очереди. Сначала сохраните результат обработки у себя, затем подтвердите событие следующим offset.</div>
     <h3>Проверка через cURL</h3>
     <pre><button class="copy">Копировать</button><code>export SALLAM_BOT_TOKEN="ВСТАВЬТЕ_СВОЙ_ТОКЕН"
@@ -125,7 +127,7 @@ curl -sS \
 
 curl -sS \
   -H "Authorization: Bearer $SALLAM_BOT_TOKEN" \
-  "https://sallam-api.masterklick1.workers.dev/api/v1/bot-api/getUpdates?limit=10"</code></pre>
+  "https://sallam-api.masterklick1.workers.dev/api/v1/bot-api/getUpdates?limit=10&timeout=25"</code></pre>
     <p class="small">Не вставляйте реальный токен в публичный терминал или запись экрана. Команды выше выполняйте на своём компьютере или сервере.</p><div class="card"><h3>Поддерживаемые типы Updates</h3><p>Bot API доставляет три типа входящих событий. Укажите только эти значения в <code>allowed_updates</code>:</p><ul><li><code>message</code> — новое сообщение в диалоге с ботом; содержит объект сообщения.</li><li><code>callback_query</code> — нажатие callback-кнопки; содержит <code>id</code>, <code>from_user_id</code>, <code>chat_id</code>, <code>message_id</code> и <code>data</code>.</li><li><code>inline_query</code> — inline-запрос; содержит <code>id</code>, публичные поля отправителя <code>from</code>, текст <code>query</code> и <code>offset</code>.</li></ul><p>Пример: <code>["message","callback_query","inline_query"]</code>. Другие имена типов сейчас не поддерживаются.</p></div>
   </section>
 
@@ -291,7 +293,7 @@ createServer(async (req, res) => {
     <div class="card" id="endpointList">
       <h3>Получение данных — GET</h3>
       <div class="endpoint"><span class="method">GET</span><div><div class="path">/getMe</div><div class="desc">Проверить токен и получить профиль бота.</div></div></div>
-      <div class="endpoint"><span class="method">GET</span><div><div class="path">/getUpdates?offset=&limit=&allowed_updates=</div><div class="desc">Получить очередь событий и подтвердить ранее обработанные offset.</div></div></div>
+      <div class="endpoint"><span class="method">GET</span><div><div class="path">/getUpdates?offset=&limit=&allowed_updates=&timeout=</div><div class="desc">Получить события, при необходимости ждать их до 25 секунд и подтвердить ранее обработанные offset.</div></div></div>
       <div class="endpoint"><span class="method">GET</span><div><div class="path">/getWebhookInfo</div><div class="desc">Состояние Webhook и количество ожидающих обновлений.</div></div></div>
       <div class="endpoint"><span class="method">GET</span><div><div class="path">/getMyCommands</div><div class="desc">Получить список команд бота.</div></div></div>
       <div class="endpoint"><span class="method">GET</span><div><div class="path">/getChat?chat_id=...</div><div class="desc">Метаданные чата, в котором состоит бот.</div></div></div>
@@ -369,7 +371,7 @@ async function main() {
   let offset = 0;
   while (true) {
     try {
-      const updates = await call("getUpdates", { offset, limit: 100 });
+      const updates = await call("getUpdates", { offset, limit: 100, timeout: 25 });
       for (const update of updates) {
         if (update.type === "message" && update.text) {
           await sendMessage(
@@ -385,7 +387,7 @@ async function main() {
       console.error("Polling error:", error.message);
       await sleep(2000);
     }
-    await sleep(1000);
+
   }
 }
 
@@ -411,7 +413,7 @@ def get(method, params=None):
         url,
         headers={"Authorization": "Bearer " + TOKEN}
     )
-    with urllib.request.urlopen(request, timeout=15) as response:
+    with urllib.request.urlopen(request, timeout=35) as response:
         payload = json.loads(response.read().decode("utf-8"))
     if not payload.get("success"):
         raise RuntimeError(payload.get("error", {}).get("message", "API error"))
@@ -422,7 +424,7 @@ print("Connected:", get("getMe")["username"])
 offset = 0
 while True:
     try:
-        updates = get("getUpdates", {"offset": offset, "limit": 50})
+        updates = get("getUpdates", {"offset": offset, "limit": 50, "timeout": 25})
         for update in updates:
             print("Update:", update["update_id"], update["type"])
             # Сохраните событие в своей базе до подтверждения offset.
@@ -430,7 +432,7 @@ while True:
     except Exception as error:
         print("Polling error:", error)
         time.sleep(2)
-    time.sleep(1)</code></pre>
+</code></pre>
     <h3>Формат ответа API</h3>
     <pre><button class="copy">Копировать</button><code>{
   "success": true,

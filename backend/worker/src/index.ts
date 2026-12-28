@@ -41,6 +41,7 @@ export interface Env {
   DATABASE_URL?: string;
   BOT_RUNTIME_ENABLED?: string;
   BOT_API_RATE_LIMITER?: BotApiRateLimitBinding;
+  BOT_API_POLL_RATE_LIMITER?: BotApiRateLimitBinding;
   BOT_API_WRITE_RATE_LIMITER?: BotApiRateLimitBinding;
   BOT_API_MEDIA_RATE_LIMITER?: BotApiRateLimitBinding;
   SALLAM_VERIFICATION_SECRET?: string;
@@ -917,6 +918,9 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
     const runtime = await BotRuntimeService.authenticate(prisma, request.headers.get("authorization"));
     const rateLimitKey = `bot:${runtime.botId}`;
     await enforceBotApiRateLimit(env.BOT_API_RATE_LIMITER, rateLimitKey, "requests");
+    if (url.pathname === "/api/v1/bot-api/getUpdates") {
+      await enforceBotApiRateLimit(env.BOT_API_POLL_RATE_LIMITER, rateLimitKey, "polling");
+    }
     if (request.method === "POST") {
       await enforceBotApiRateLimit(env.BOT_API_WRITE_RATE_LIMITER, rateLimitKey, "writes");
     }
@@ -1259,7 +1263,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       return json({ success: true, data: runtime.getMe(), error: null });
     }
     if (url.pathname === "/api/v1/bot-api/getUpdates") {
-      return json({ success: true, data: await runtime.getUpdates(url.searchParams.get("offset"), url.searchParams.get("limit"), url.searchParams.get("allowed_updates")), error: null });
+      return json({ success: true, data: await runtime.getUpdates(url.searchParams.get("offset"), url.searchParams.get("limit"), url.searchParams.get("allowed_updates"), url.searchParams.get("timeout"), request.signal), error: null });
     }
     if (url.pathname === "/api/v1/bot-api/getWebhookInfo") {
       return json({ success: true, data: await runtime.getWebhookInfo(), error: null });

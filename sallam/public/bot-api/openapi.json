@@ -111,7 +111,7 @@
     },
     "/getUpdates": {
       "get": {
-        "summary": "Read pending updates and acknowledge earlier offsets",
+        "summary": "Read pending updates with optional long polling and acknowledge earlier offsets",
         "parameters": [
           {
             "name": "offset",
@@ -132,6 +132,17 @@
             }
           },
           {
+            "name": "timeout",
+            "in": "query",
+            "description": "Long-poll wait time in seconds. 0 returns immediately; maximum is 25.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 25,
+              "default": 0
+            }
+          },
+          {
             "name": "allowed_updates",
             "in": "query",
             "description": "JSON-encoded array of update type strings",
@@ -148,7 +159,7 @@
             "description": "Webhook is configured; disable it before polling"
           }
         },
-        "description": " Supported allowed_updates values: message, callback_query, inline_query."
+        "description": "Long polling waits until an update arrives or timeout expires. timeout must be 0–25 seconds. getUpdates is limited to approximately 120 requests per minute per bot per Cloudflare location. Supported allowed_updates values: message, callback_query, inline_query."
       }
     },
     "/getWebhookInfo": {

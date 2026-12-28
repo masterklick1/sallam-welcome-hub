@@ -20,6 +20,11 @@
       "simple": { "limit": 120, "period": 60 }
     },
     {
+      "name": "BOT_API_POLL_RATE_LIMITER",
+      "namespace_id": "9826122804",
+      "simple": { "limit": 120, "period": 60 }
+    },
+    {
       "name": "BOT_API_MEDIA_RATE_LIMITER",
       "namespace_id": "9826122803",
       "simple": { "limit": 20, "period": 60 }
