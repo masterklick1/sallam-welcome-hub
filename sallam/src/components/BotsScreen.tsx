@@ -66,6 +66,8 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
   const [queueStatus, setQueueStatus] = useState<BotUpdateQueueStatus | null>(null)
   const [queueLoading, setQueueLoading] = useState(false)
   const [queueError, setQueueError] = useState<string | null>(null)
+  const [isTestingUpdate, setIsTestingUpdate] = useState(false)
+  const [testUpdateResult, setTestUpdateResult] = useState<{ botId: string; updateId: number; createdAt: string } | null>(null)
 
   const [newName, setNewName] = useState('')
   const [newUsername, setNewUsername] = useState('')
@@ -292,6 +294,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
 
   async function handleRegenerateToken() {
     if (!userId || !selectedBot) return
+    if (!window.confirm(t('bots.confirmRegenerateToken', { name: selectedBot.display_name }))) return
     setError(null)
     try {
       const data = await regenerateBotToken(userId, selectedBot.id)
@@ -304,6 +307,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
 
   async function handleRevokeToken() {
     if (!userId || !selectedBot) return
+    if (!window.confirm(t('bots.confirmRevokeToken', { name: selectedBot.display_name }))) return
     setError(null)
     try {
       const data = await revokeBotToken(userId, selectedBot.id)
@@ -331,6 +335,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
 
   async function handleDeleteWebhook() {
     if (!userId || !selectedBot) return
+    if (!window.confirm(t('bots.confirmDeleteWebhook', { name: selectedBot.display_name }))) return
     setError(null)
     try {
       const updated = await deleteBotWebhook(userId, selectedBot.id)
@@ -358,19 +363,28 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
   }
 
   async function handleTestUpdate() {
-    if (!userId || !selectedBot) return
+    if (!userId || !selectedBot || isTestingUpdate) return
     setError(null)
+    setQueueError(null)
+    setTestUpdateResult(null)
+    setIsTestingUpdate(true)
     try {
       const chatId = `bot:${selectedBot.id}`
-      await createTestUpdate(userId, selectedBot.id, {
+      const update = await createTestUpdate(userId, selectedBot.id, {
         chat_id: chatId,
         text: `Manual test at ${new Date().toISOString()}`,
       })
-      const status = await getBotUpdateQueueStatus(selectedBot.id)
-      setQueueStatus(status)
-      await reloadBots(userId)
+      setTestUpdateResult({ botId: selectedBot.id, updateId: update.update_id, createdAt: update.created_at })
+      try {
+        const status = await getBotUpdateQueueStatus(selectedBot.id)
+        setQueueStatus(status)
+      } catch (statusError) {
+        setQueueError(statusError instanceof Error ? statusError.message : t('bots.err.queue'))
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : t('bots.err.test'))
+    } finally {
+      setIsTestingUpdate(false)
     }
   }
 
@@ -573,12 +587,13 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
               <summary className="cursor-pointer list-none flex items-center justify-between gap-3 p-3"><span className="flex items-center gap-2 text-sm font-semibold"><Webhook size={16} />{t('bots.webhookTitle')}</span><span className="text-xs text-gray-500">{t('bots.developerOnly')}</span></summary>
               <div className="px-3 pb-3 space-y-3">
                 <p className="text-xs text-gray-500">{t('bots.webhookHelp')}</p>
+                <p className="text-xs text-gray-500">{t('bots.deliveryModeGuide')}</p>
                 <label className="grid gap-1 text-xs font-medium">{t('bots.webhookUrlLabel')}<input value={webhookUrl} onChange={(e) => setWebhookUrl(e.target.value)} placeholder="https://your-domain.com/sallam-webhook" type="url" autoCapitalize="none" className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm font-normal w-full" /></label>
                 <label className="grid gap-1 text-xs font-medium">{t('bots.webhookSecretLabel')}<input value={webhookSecret} onChange={(e) => setWebhookSecret(e.target.value)} placeholder={t('bots.webhookSecretPlaceholder')} type="password" minLength={16} autoComplete="new-password" className="px-3 py-2.5 rounded-xl bg-white/70 dark:bg-[#1a2534] border border-white/40 dark:border-white/10 text-sm font-normal w-full" /><span className="text-[11px] font-normal text-gray-500">{t('bots.webhookSecretHint')}</span></label>
                 <div className="flex flex-wrap gap-2">
                   <button onClick={() => void handleSetWebhook()} disabled={!webhookUrl.trim() || webhookSecret.length < 16} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs disabled:opacity-50"><Webhook size={13} />{t('bots.saveWebhook')}</button>
                   <button onClick={() => void handleDeleteWebhook()} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-500 text-white text-xs"><ShieldOff size={13} />{t('bots.deleteWebhook')}</button>
-                  <button onClick={() => void handleTestUpdate()} disabled={!selectedBotReady} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 text-white text-xs disabled:opacity-50"><Send size={13} />{t('bots.test')}</button>
+                  <button onClick={() => void handleTestUpdate()} disabled={!selectedBotReady || isTestingUpdate} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 text-white text-xs disabled:opacity-50"><Send size={13} />{isTestingUpdate ? t('bots.testing') : t('bots.test')}</button>
                 </div>
 
                 <div className="rounded-xl border border-white/30 dark:border-white/10 bg-white/60 dark:bg-black/10 p-3 space-y-1.5">
@@ -600,6 +615,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
                     {queueStatus.last_webhook_delivery_at ? <p className="text-[11px] text-gray-500">{t('bots.lastDelivery')}: {new Date(queueStatus.last_webhook_delivery_at).toLocaleString()}</p> : null}
                   </> : null}
                   {queueError ? <p role="alert" className="text-xs text-red-600 dark:text-red-400 break-words">{queueError}</p> : null}
+                  {testUpdateResult?.botId === selectedBot.id ? <div role="status" className="rounded-lg border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/70 dark:bg-emerald-950/20 p-2 space-y-1"><p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">{t('bots.testCreated', { id: testUpdateResult.updateId })}</p><p className="text-[11px] text-gray-600 dark:text-gray-300">{t('bots.testCreatedAt', { date: new Date(testUpdateResult.createdAt).toLocaleString() })}</p><p className="text-[11px] text-gray-600 dark:text-gray-300">{t('bots.testSyntheticNotice')}</p></div> : null}
                 </div>
               </div>
             </details>
