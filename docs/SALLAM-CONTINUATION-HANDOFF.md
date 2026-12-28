@@ -203,7 +203,7 @@ This section supersedes the earlier open diagnosis above.
 - Post-merge Worker deployment для PR #274, run `52235147457`, attempt 2 — success. Причина первой неудачи была PostgreSQL advisory-lock timeout P1002; повторный запуск завершился успешно.
 - PR #275 merged: `22d64b4487655510cd7b364ac6cf8e68abd1f6b4`. Добавлен service-level полный тест QR pairing flow. Изменение тестовое, production runtime logic не менялась.
 - PR #275 CI run `52237860407` — success: jobs `worker` и `control-center` прошли; worker typecheck, tests, Prisma validate и migration SQL generation завершились успешно.
-- Post-merge Worker deployment для PR #275: run `52237995354`. На момент последней проверки run был `in_progress`; не заявлять deployment success, пока не проверен финальный conclusion и шаг `Deploy only SALLAM Worker`.
+- Post-merge Worker deployment для PR #275: run `52237995354` — success. Шаг `Apply database changes` завершился success, `No pending migrations to apply`, `New tables: none`; Worker `sallam-api` deployed, Cloudflare Version ID `a922f4f3-08e9-4426-aeaf-c7cdf8d19e89`.
 
 ### Привязка устройств — аудит актуального main
 
