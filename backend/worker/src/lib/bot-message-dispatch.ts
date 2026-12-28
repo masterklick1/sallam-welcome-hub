@@ -16,7 +16,7 @@ type AutoReplyHandler = (bot: AutoReplyBot, input: BotMessageDispatchInput) => P
 function removeBotMention(text: string, username: string): string {
   // Bot usernames are validated to [a-z0-9_], so they are safe in this pattern.
   const mention = new RegExp(`(^|\\s)@${username}(?=$|\\s|[.,!?;:])`, "i");
-  return text.replace(mention, "$1").replace(/\\s+([,!?;:])/g, "$1").trim();
+  return text.replace(mention, "$1").replace(/\s+([,!?;:])/g, "$1").trim();
 }
 
 /**
