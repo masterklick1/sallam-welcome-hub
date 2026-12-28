@@ -736,7 +736,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       changedMessageId = path.split("/")[4]!;
     } else if (/^\/api\/v1\/messages\/[0-9a-f-]{36}\/hide$/i.test(path) && request.method === "POST") {
       data = await messageMutations.hideMessage(path.split("/")[4]);
-    } else if (/^\/api\/v1\/messages\/[^/]+$/i.test(path) && request.method === "PATCH") {
+    } else if (/^\/api\/v1\/messages\/[0-9a-f-]{36}$/i.test(path) && request.method === "PATCH") {
       data = await messageMutations.editMessage(path.split("/").pop(), await readJsonBody(request));
       changedMessageId = path.split("/").pop()!;
     } else if (/^\/api\/v1\/messages\/[0-9a-f-]{36}$/i.test(path) && request.method === "DELETE") {
@@ -770,7 +770,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
         const senderId = typeof changed.senderId === "string" ? [changed.senderId] : [];
         realtimeRecipients = [...new Set([...receiptsOf(changed).map((receipt) => receipt.userId), ...senderId, session.userId])];
 
-        if (request.method === "PATCH" && /^\/api\/v1\/messages\/[^/]+$/i.test(path) && ctx && isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) {
+        if (request.method === "PATCH" && /^\/api\/v1\/messages\/[0-9a-f-]{36}$/i.test(path) && ctx && isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) {
           const edited = data as { id?: unknown; text?: unknown; createdAt?: unknown; editedAt?: unknown };
           const createdAt = edited.createdAt instanceof Date
             ? edited.createdAt.toISOString()
