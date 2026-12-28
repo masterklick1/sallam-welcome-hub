@@ -182,3 +182,18 @@ The production Bot API currently emits these three update types:
 - `inline_query`: an inline request. The payload includes `update_id`, `type`, `id`, `from` (public SALLAM ID, username and display name), `query`, and `offset`.
 
 `getUpdates.allowed_updates` currently supports only `message`, `callback_query`, and `inline_query`. Other names do not enable additional event types.
+
+
+## Bot API request limits
+
+Authenticated token-based `/api/v1/bot-api/*` requests are guarded by Cloudflare Workers Rate Limiting bindings, keyed by the authenticated bot ID:
+
+- 600 requests per 60 seconds per bot across the Bot API.
+- 120 POST requests per 60 seconds per bot.
+- 20 media uploads per 60 seconds per bot (`sendPhoto`, `sendVideo`, `sendDocument`, `sendAudio`, `sendVoice`).
+
+A request consumes the general allowance; POST requests also consume the write allowance; media uploads consume all three. A rejected request returns HTTP 429 with `Retry-After: 60`. Missing or unavailable limiter bindings fail closed with HTTP 503 so production cannot silently run without the configured protection.
+
+Cloudflare's built-in Rate Limiting binding is approximate and counts independently per Cloudflare location; it is an abuse guard, not a strict global quota. A strict cross-location quota would require a dedicated coordination service and is deliberately outside this change. Polling clients have a 600-request/minute general allowance; the existing inline-query limit (20 per requester per bot per minute) remains separate.
+
+These limits apply to authenticated bot-token API methods. They do not change human-session bot-management routes, message dispatch, queue acknowledgement, E2EE, linked devices, realtime, media storage, or calls. No database migration is required.
