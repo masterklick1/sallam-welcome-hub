@@ -3,7 +3,7 @@
   "info": {
     "title": "SALLAM Bot API",
     "version": "1.0.0",
-    "description": "SALLAM bot runtime API. All methods require Authorization: Bearer <bot token>. Responses use {success,data,error}. Consult https://sallam-go.lovable.app/bot-api/ for detailed guides, webhook signature rules, queue acknowledgement, and examples. Supported method families also include chat/member metadata, chat history, private attachment retrieval, bot message edits/deletion, group administration actions, and raw photo/video/document uploads. See the HTML guide for request details and limitations.\\n\\nSupported incoming update types: message, callback_query, inline_query. getUpdates.allowed_updates accepts only these values. Webhook delivery uses the SALLAM-specific HMAC-SHA256 contract documented in BOT_RUNTIME_IDENTITY.md."
+    "description": "SALLAM bot runtime API. All methods require Authorization: Bearer <bot token>. Responses use {success,data,error}. Consult https://sallam-go.lovable.app/bot-api/ for detailed guides, webhook signature rules, queue acknowledgement, and examples. Supported method families also include chat/member metadata, chat history, private attachment retrieval, bot message edits/deletion, group administration actions, and raw photo/video/document uploads. See the HTML guide for request details and limitations.\n\nSupported incoming update types: message, callback_query, inline_query. getUpdates.allowed_updates accepts only these values. Webhook delivery uses the SALLAM-specific HMAC-SHA256 contract documented in BOT_RUNTIME_IDENTITY.md."
   },
   "servers": [
     {
