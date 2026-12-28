@@ -23,7 +23,7 @@ function makeDb(conversation: unknown = {
         runtimeUserId: "bot-user",
       }]),
     },
-  } as never;
+  };
 }
 
 describe("Bot message edit dispatcher", () => {
@@ -35,7 +35,7 @@ describe("Bot message edit dispatcher", () => {
     };
     const createService = vi.fn(() => service);
 
-    await createBotMessageEditDispatcher(db, true, createService as never)(input);
+    await createBotMessageEditDispatcher(db as never, true, createService as never)(input);
 
     expect(createService).toHaveBeenCalledWith(db, "bot-owner");
     expect(service.createUpdate).toHaveBeenCalledWith("bot-1", {
@@ -66,7 +66,7 @@ describe("Bot message edit dispatcher", () => {
     const db = makeDb();
     const createService = vi.fn();
 
-    await createBotMessageEditDispatcher(db, false, createService as never)(input);
+    await createBotMessageEditDispatcher(db as never, false, createService as never)(input);
 
     expect(db.user.findFirst).not.toHaveBeenCalled();
     expect(db.conversation.findFirst).not.toHaveBeenCalled();
