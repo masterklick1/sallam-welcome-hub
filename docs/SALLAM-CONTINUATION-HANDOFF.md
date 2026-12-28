@@ -340,3 +340,30 @@ This section supersedes the earlier open diagnosis above.
 - Control Center job: authorization tests and bundle/static asset validation — successful.
 - The Wrangler dry run confirms the new `ratelimits` configuration is accepted by the resolved Wrangler version.
 - Prisma preview build `bld_ubl2e28lrcwqndoc18cumztb` was still `running` at the last read-only status check; the PR remains draft until that check resolves.
+
+
+### PR #277 — merged and production deployment confirmed
+
+- PR #277 merged squash into `main`: commit `4d90409d2432d50cad959ae4575e4997c0b7e6e6`.
+- Post-merge Worker deployment run `52247372027`: **success**. Worker tests, typecheck, Prisma validation, database-change step, and Worker deploy all succeeded.
+- Cloudflare production Worker: `sallam-api`.
+- Confirmed latest Cloudflare deployment:
+  - Deployment ID: `1cb83204-dabd-4341-9dee-285a00343597`.
+  - Worker Version ID: `f17387c6-4463-4539-980f-4eaebc2eb6c4`.
+  - Created: `2026-12-28T07:24:49.592719Z`.
+  - Traffic: 100% to this version.
+- Read-only Cloudflare Worker settings confirm all three production Rate Limiting bindings:
+  - `BOT_API_RATE_LIMITER`: namespace `9826122801`, 600 / 60s.
+  - `BOT_API_WRITE_RATE_LIMITER`: namespace `9826122802`, 120 / 60s.
+  - `BOT_API_MEDIA_RATE_LIMITER`: namespace `9826122803`, 20 / 60s.
+- No Prisma schema changes or DB migrations were added. No E2EE, realtime, calls, media storage, linked-device, or message pipeline changes.
+- PR link: https://github.com/masterklick1/sallam-welcome-hub/pull/277
+- Deployment link: https://github.com/masterklick1/sallam-welcome-hub/actions/runs/52247372027
+
+### Next task after rate limiting
+
+Begin a source-level audit of Bot API polling behavior and client usage:
+1. Inspect `getUpdates` implementation, offset acknowledgement semantics, timeout handling, `allowed_updates`, and pagination.
+2. Inspect all SALLAM bot clients that call `getUpdates`; determine whether they poll continuously, back off on empty responses/429, and advance offsets correctly.
+3. Decide whether long polling is missing or only partially implemented; do not duplicate existing behavior.
+4. Add focused tests before any behavior change. Keep the existing pending queue untouched; do not use positive offsets, acknowledgements, webhook changes, or deletes as a diagnostic.
