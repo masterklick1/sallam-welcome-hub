@@ -8,6 +8,23 @@
   "observability": { "enabled": true },
   // Every 15 minutes: erase disappearing messages whose lifetime ended.
   "triggers": { "crons": ["* * * * *", "*/15 * * * *"] },
+  "ratelimits": [
+    {
+      "name": "BOT_API_RATE_LIMITER",
+      "namespace_id": "9826122801",
+      "simple": { "limit": 600, "period": 60 }
+    },
+    {
+      "name": "BOT_API_WRITE_RATE_LIMITER",
+      "namespace_id": "9826122802",
+      "simple": { "limit": 120, "period": 60 }
+    },
+    {
+      "name": "BOT_API_MEDIA_RATE_LIMITER",
+      "namespace_id": "9826122803",
+      "simple": { "limit": 20, "period": 60 }
+    }
+  ],
   "durable_objects": {
     "bindings": [
       { "name": "SALLAM_REALTIME", "class_name": "SallamUserGateway" }
