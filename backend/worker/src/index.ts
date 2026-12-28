@@ -770,7 +770,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
         const senderId = typeof changed.senderId === "string" ? [changed.senderId] : [];
         realtimeRecipients = [...new Set([...receiptsOf(changed).map((receipt) => receipt.userId), ...senderId, session.userId])];
 
-        if (request.method === "PATCH" && /^\/api\/v1\/messages\/[0-9a-f-]{36}$/i.test(path) && ctx) {
+        if (request.method === "PATCH" && /^\/api\/v1\/messages\/[^/]+$/i.test(path) && ctx) {
           const edited = data as { id?: unknown; text?: unknown; createdAt?: unknown; editedAt?: unknown };
           const createdAt = edited.createdAt instanceof Date
             ? edited.createdAt.toISOString()
