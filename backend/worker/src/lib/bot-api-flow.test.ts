@@ -29,7 +29,7 @@ const runtimeUserId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f5";
 const ownerId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6";
 const conversationId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f7";
 
-async function makeState() {
+async function makeState(webhookUrl: string | null = null) {
   const now = new Date("2026-12-28T08:00:00.000Z");
   const bot = {
     id: botId,
@@ -43,7 +43,7 @@ async function makeState() {
     apiTokenHash: await hashOpaqueToken(token),
     apiTokenPrefix: token.slice(0, 16),
     apiTokenRevokedAt: null,
-    webhookUrl: null,
+    webhookUrl,
     webhookSecretHash: null,
     webhookLastStatus: null,
     webhookLastError: null,
@@ -267,8 +267,7 @@ describe("Bot API end-to-end flow", () => {
   });
 
   it("keeps webhook and polling mutually exclusive over the HTTP route", async () => {
-    const state = await makeState();
-    state.bot.webhookUrl = "https://bot.example.test/webhook";
+    const state = await makeState("https://bot.example.test/webhook");
     const env = makeEnv(state.db);
 
     const response = await worker.fetch(new Request(
