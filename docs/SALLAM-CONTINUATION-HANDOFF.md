@@ -2,10 +2,10 @@
 
 > Рабочий журнал для продолжения разработки в новом чате. Обновлять после каждого существенного шага: что проверено, что изменено, текущий статус, что осталось и точный следующий шаг. Не считать гипотезы подтверждёнными фактами.
 
-**Дата обновления:** 2026-12-28 (PR #268 merged; handoff refreshed)  
+**Дата обновления:** 2026-12-28 (PR #275 merged; linked-device flow audited)  
 **Основной репозиторий:** `masterklick1/sallam-welcome-hub`  
 **Основная ветка:** `main`  
-**Последний подтверждённый commit main:** `6ee8055ae0089989114758d62c634d387835b003` (PR #268)  
+**Последний подтверждённый commit main:** `22d64b4487655510cd7b364ac6cf8e68abd1f6b4` (PR #275)  
 **Handoff PR:** [#266](https://github.com/masterklick1/sallam-welcome-hub/pull/266) (draft; журнал ведётся в этой ветке).
 **Cloudflare account:** SALLAM production account (ID хранится в рабочем контексте; секреты в документацию не записывать).
 
@@ -191,3 +191,54 @@ This section supersedes the earlier open diagnosis above.
 - PR #255 is being closed as superseded by #268; its audit document remains useful as historical evidence but is no longer an active implementation PR.
 - PR #268 pre-merge checks were green as recorded in the working context. Its post-merge push CI and production deployment are not yet confirmed here. Do not infer deployment from merge.
 - This refresh changes documentation only. No runtime code, database, migrations, secrets, production configuration, user data, E2EE, linked devices, media, or calls are changed.
+
+
+## Актуальное состояние — 2026-12-28, после PR #274 и #275
+
+Этот раздел новее предыдущей дорожной карты выше и имеет приоритет при продолжении работы.
+
+### Подтверждённые изменения main
+
+- PR #274 merged: `d28e0e04408dd2c576a30e5807652c9a91cec6b3`. Исправлен контекст AI-ботов в группах: бот получает последние plaintext-сообщения участников после собственного вступления в группу; E2EE исключён.
+- Post-merge Worker deployment для PR #274, run `52235147457`, attempt 2 — success. Причина первой неудачи была PostgreSQL advisory-lock timeout P1002; повторный запуск завершился успешно.
+- PR #275 merged: `22d64b4487655510cd7b364ac6cf8e68abd1f6b4`. Добавлен service-level полный тест QR pairing flow. Изменение тестовое, production runtime logic не менялась.
+- PR #275 CI run `52237860407` — success: jobs `worker` и `control-center` прошли; worker typecheck, tests, Prisma validate и migration SQL generation завершились успешно.
+- Post-merge Worker deployment для PR #275: run `52237995354`. На момент последней проверки run был `in_progress`; не заявлять deployment success, пока не проверен финальный conclusion и шаг `Deploy only SALLAM Worker`.
+
+### Привязка устройств — аудит актуального main
+
+**Важное уточнение:** старый handoff/вложенный файл ошибочно перечислял QR-экран и список устройств как ещё не реализованные. В актуальном `main` они уже присутствуют. Не создавать их повторно.
+
+Подтверждено чтением исходников:
+- `backend/worker/src/lib/linked-device-service.ts`: создание короткоживущего QR challenge (TTL 2 минуты), хранение SHA-256 hash секрета, подтверждение challenge авторизованным пользователем, однократное получение сессии вторым устройством, список устройств и отзыв устройства/сессий.
+- `backend/worker/src/index.ts`: маршруты `POST /api/v1/devices/link/request`, `POST /api/v1/devices/link/approve`, `POST /api/v1/devices/link/claim`, `GET /api/v1/devices`, `DELETE /api/v1/devices/:id`, `POST /api/v1/devices/revoke-others`. Approve и device-management требуют access-token; request/claim — публичные этапы QR handshake.
+- `sallam/src/components/auth/DeviceLinkPanel.tsx`: QR generation, approval flow, camera scan и manual paste fallback; login mode polls claim endpoint, saves returned session and reloads.
+- `sallam/src/components/auth/LoginScreen.tsx`: QR login entry point.
+- `sallam/src/components/SettingsScreen.tsx`: device list, refresh, revoke single device and end other sessions.
+- `sallam/src/lib/sallam-api.ts`: client API functions для QR pairing и device management.
+- `backend/worker/src/lib/linked-device-service.test.ts`: unit tests для challenge, approval, single-use claim и revoke semantics. PR #275 добавил отдельный end-to-end service-state test, который проходит полный цикл create → approve → claim → повторный claim rejected.
+
+### Состояние базы / миграции — подтверждено deployment logs
+
+Во время успешного deployment PR #274 (run `52235147457`) workflow подключился к production Prisma Postgres:
+- найдено 22 миграции;
+- Prisma сообщил `No pending migrations to apply`;
+- в диагностическом snapshot таблицы `DeviceLinkChallenge` было 4 записи, `Device` — 12 записей, `DeviceKeyBundle` — 3 записи, `DeviceOneTimePreKey` — 600 записей.
+Это подтверждает, что migration `20261215000300_linked_devices_foundation` уже применена к текущей базе; повторно запускать/создавать её не нужно. Схему и данные вручную не меняли.
+
+### Что ещё НЕ подтверждено
+
+- Нет подтверждённого реального пользовательского E2E-теста на двух физических устройствах/двух независимых браузерах с фактической авторизацией.
+- Unit/service-state test PR #275 проверяет последовательность и атомарность сервиса через fake Prisma adapter; он не доказывает, что камера, QR UI, production auth/session persistence и мобильная оболочка работают вместе на реальных устройствах.
+- Синхронизацию обычных сообщений между несколькими активными устройствами нужно проверять отдельно после подтверждения реальной привязки. Не менять E2EE/Signal/key bundles/cache в рамках такого теста.
+
+### Точный следующий шаг
+
+1. Проверить финальный статус deployment run `52237995354` и подтвердить текущий main SHA.
+2. Выполнить реальный smoke test QR pairing: открыть SALLAM на новом браузере/устройстве, создать QR, на уже авторизованном устройстве открыть Settings → Devices, отсканировать QR (или использовать manual paste), подтвердить имя устройства; убедиться, что новое устройство входит в тот же аккаунт с отдельной сессией и отображается в списке устройств.
+3. Проверить отрицательные сценарии: истёкший QR и повторное использование уже consumed QR не должны выдавать сессию; чужой пользователь не должен получить доступ без подтверждения на авторизованном аккаунте.
+4. Проверить отзыв только тестового второго устройства и убедиться, что его сессия перестаёт работать, а основное устройство остаётся авторизованным.
+5. После этого — отдельный read-only тест синхронизации сообщений между двумя сессиями. Не менять E2EE, криптоключи, media, calls или realtime architecture без обнаруженного дефекта.
+6. Android PR #206 остаётся отдельным draft; Codemagic APK/AAB и native camera flow ещё не подтверждены. Не объявлять Android/iOS multi-device production-ready до реального build/device test.
+
+Все изменения PR #275 были тестовыми. Не требуется повторно создавать миграцию, QR UI, routes, device list или revoke flow.
