@@ -355,7 +355,7 @@ export class BotService {
   async createUpdate(botId: string, value: unknown, type: "message" | "test" | "edited_message") {
     if (!record(value)) throw new ApiError(422, "VALIDATION_FAILED", "Update payload is invalid.");
     const chatId = text(value.chat_id, 128);
-    const message = text(value.text, 4000);
+    const message = text(value.text, type === "edited_message" ? 10000 : 4000);
     if (!chatId || !message) throw new ApiError(422, "VALIDATION_FAILED", "Chat ID and message text are required.");
     const messageId = typeof value.message_id === "string" ? value.message_id.trim() : "";
     const fromUserId = typeof value.from_user_id === "string" ? value.from_user_id.trim() : "";
