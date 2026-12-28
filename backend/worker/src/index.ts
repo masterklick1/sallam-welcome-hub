@@ -31,6 +31,7 @@ import { BotRuntimeService, isolateBotUpdateFailure, requireBotClientMessageId }
 import { normalizeBotChatAction } from "./lib/bot-chat-action";
 import { createBotInlineQuery } from "./lib/bot-inline-query";
 import { isBotRuntimeEnabled } from "./lib/bot-feature";
+import { enforceBotApiRateLimit, type BotApiRateLimitBinding } from "./lib/bot-api-rate-limit";
 import { hasInlineKeyboardCallback, normalizeInlineKeyboard } from "./lib/bot-inline-keyboard";
 import { resolveBotMediaKind, validateBotMediaContentType } from "./lib/bot-media-method";
 
@@ -39,6 +40,9 @@ export interface Env {
   ALLOWED_ORIGINS: string;
   DATABASE_URL?: string;
   BOT_RUNTIME_ENABLED?: string;
+  BOT_API_RATE_LIMITER?: BotApiRateLimitBinding;
+  BOT_API_WRITE_RATE_LIMITER?: BotApiRateLimitBinding;
+  BOT_API_MEDIA_RATE_LIMITER?: BotApiRateLimitBinding;
   SALLAM_VERIFICATION_SECRET?: string;
   SALLAM_ACCESS_TOKEN_SECRET?: string;
   RESEND_API_KEY?: string;
@@ -911,6 +915,20 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
   const prisma = createDatabase(env);
   try {
     const runtime = await BotRuntimeService.authenticate(prisma, request.headers.get("authorization"));
+    const rateLimitKey = `bot:${runtime.botId}`;
+    await enforceBotApiRateLimit(env.BOT_API_RATE_LIMITER, rateLimitKey, "requests");
+    if (request.method === "POST") {
+      await enforceBotApiRateLimit(env.BOT_API_WRITE_RATE_LIMITER, rateLimitKey, "writes");
+    }
+    if ([
+      "/api/v1/bot-api/sendPhoto",
+      "/api/v1/bot-api/sendVideo",
+      "/api/v1/bot-api/sendDocument",
+      "/api/v1/bot-api/sendAudio",
+      "/api/v1/bot-api/sendVoice",
+    ].includes(url.pathname)) {
+      await enforceBotApiRateLimit(env.BOT_API_MEDIA_RATE_LIMITER, rateLimitKey, "media");
+    }
     if (url.pathname === "/api/v1/bot-api/sendChatAction") {
       const actionInput = normalizeBotChatAction(await readJsonBody(request));
       if (!runtime.botRuntimeUserId) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
