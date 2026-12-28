@@ -159,7 +159,7 @@
             "description": "Webhook is configured; disable it before polling"
           }
         },
-        "description": "Long polling waits until an update arrives or timeout expires. timeout must be 0–25 seconds. Supported allowed_updates values: message, callback_query, inline_query."
+        "description": "Long polling waits until an update arrives or timeout expires. timeout must be 0–25 seconds. getUpdates is limited to approximately 120 requests per minute per bot per Cloudflare location. Supported allowed_updates values: message, callback_query, inline_query."
       }
     },
     "/getWebhookInfo": {
