@@ -117,6 +117,7 @@
       <tr><td><code>timeout</code></td><td>integer</td><td>Время ожидания новых событий в секундах: от 0 до 25. По умолчанию 0 (немедленный ответ).</td></tr>
       <tr><td><code>allowed_updates</code></td><td>JSON array</td><td>Необязательный фильтр типов событий. Поддерживаются только <code>message</code>, <code>callback_query</code> и <code>inline_query</code>.</td></tr>
     </tbody></table>
+    <div class="note">Для <code>getUpdates</code> действует ориентировочный лимит 120 запросов в минуту на бота в одной точке Cloudflare. Ожидание внутри long-poll запроса считается одним запросом.</div>
     <div class="note bad"><b>Не подтверждайте событие до его обработки.</b> Если передвинуть offset раньше времени, SALLAM удалит более старые обновления из очереди. Сначала сохраните результат обработки у себя, затем подтвердите событие следующим offset.</div>
     <h3>Проверка через cURL</h3>
     <pre><button class="copy">Копировать</button><code>export SALLAM_BOT_TOKEN="ВСТАВЬТЕ_СВОЙ_ТОКЕН"
