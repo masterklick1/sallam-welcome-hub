@@ -7,6 +7,7 @@ import { createBotMessageDispatcher } from "./bot-message-dispatch";
 import { createBotAutoReplyHandler } from "./bot-auto-reply-handler";
 import { generateBotReply } from "./bot-ai-reply";
 import { searchBotKnowledge } from "./bot-knowledge-service";
+import { loadBotConversationHistory } from "./bot-history";
 import type { E2EECachedAccessSnapshot, E2EEEarlyDeliveryHooks, E2EEPreparedEnvelope } from "./e2ee-relay-service";
 
 type GatewayEnv = {
@@ -120,26 +121,7 @@ const defaultDatabaseFactory: GatewayDatabaseFactory = async (env) => {
       env.BOT_RUNTIME_ENABLED === "true",
       undefined,
       createBotAutoReplyHandler({
-        loadHistory: async (bot, incoming) => {
-          const rows = await prisma.message.findMany({
-            where: {
-              conversationId: incoming.conversationId,
-              id: { not: incoming.messageId },
-              deletedAt: null,
-              text: { not: null },
-              senderId: { in: [incoming.senderId, bot.runtimeUserId] },
-              conversation: { encryptionMode: "PLAINTEXT", type: "DIRECT" },
-            },
-            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-            take: 10,
-            select: { senderId: true, text: true },
-          });
-          return rows.reverse().flatMap((row) => {
-            const content = row.text?.trim();
-            if (!content) return [];
-            return [{ role: row.senderId === bot.runtimeUserId ? "assistant" as const : "user" as const, content: content.slice(0, 2000) }];
-          });
-        },
+        loadHistory: (bot, incoming) => loadBotConversationHistory(prisma, bot.runtimeUserId, incoming),
         loadKnowledge: async (bot, incoming) => searchBotKnowledge(prisma, bot.id, incoming.text),
         generate: (bot, text, history, knowledge) => generateBotReply(env.AI, {
           instructions: bot.instructions,
