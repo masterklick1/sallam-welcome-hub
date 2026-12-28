@@ -2,17 +2,17 @@
 
 > Рабочий журнал для продолжения разработки в новом чате. Обновлять после каждого существенного шага: что проверено, что изменено, текущий статус, что осталось и точный следующий шаг. Не считать гипотезы подтверждёнными фактами.
 
-**Дата обновления:** 2026-12-27 (PR #267 deployed; production readiness/metrics rechecked)  
+**Дата обновления:** 2026-12-28 (PR #268 merged; handoff refreshed)  
 **Основной репозиторий:** `masterklick1/sallam-welcome-hub`  
 **Основная ветка:** `main`  
-**Последний подтверждённый commit main:** `334080d2e3f1cb828157ab8ad1ed0670715f3b33`  
+**Последний подтверждённый commit main:** `6ee8055ae0089989114758d62c634d387835b003` (PR #268)  
 **Handoff PR:** [#266](https://github.com/masterklick1/sallam-welcome-hub/pull/266) (draft; журнал ведётся в этой ветке).
 **Cloudflare account:** SALLAM production account (ID хранится в рабочем контексте; секреты в документацию не записывать).
 
 ## Правила работы — обязательно
 
 - Все изменения — небольшими изолированными PR; не коммитить напрямую в `main`.
-- Не сливать PR и не деплоить без разрешения пользователя.
+- Merge готовых небольших PR разрешён пользователем в рамках текущей работы; перед merge обязательны актуальные зелёные CI и проверка diff. Production deploy не выполнять без отдельного разрешения.
 - Перед merge проверить актуальные head SHA, mergeability и все CI checks; не оставлять красные проверки.
 - После разрешённого merge проверить Cloudflare deployment workflows до заявления об успешном деплое.
 - DB migrations только additive/idempotent.
@@ -111,7 +111,7 @@ Control Center: https://sallam-control-center.masterklick1.workers.dev
 
 ## Другие открытые задачи / PR
 
-- PR #255 — draft: аудит интерфейса управления ботами (`audit/bot-management-interface`). Это отдельная задача, не смешивать с DB connectivity.
+- PR #255 — закрыт как superseded: его подтверждённые UX-пункты реализованы в PR #268; повторно их не внедрять.
 - Уточнять актуальный статус PR/CI через GitHub непосредственно перед действиями: этот файл не заменяет live-проверку.
 
 ## Последний рабочий шаг (2026-12-27)
@@ -176,7 +176,18 @@ This section supersedes the earlier open diagnosis above.
 
 ## Current next work
 
-- Keep PR #266 (this handoff) as draft; update this file on its branch only. Do not merge it without explicit permission.
-- PR #255 remains open and draft: `WIP: Audit SALLAM bot management interface` on `audit/bot-management-interface`. It is the next product-workstream candidate after the database incident; inspect its current diff and CI before proceeding.
-- Roadmap context: after Inline Mode, the agreed next feature area is Mini Apps. First complete the bot-management interface audit in PR #255, then make narrowly scoped PRs for missing bot features and Mini Apps.
-- Preserve all standing constraints: small isolated PRs, CI green before merge, no merge/deploy without permission, additive/idempotent migrations only, and do not touch E2EE, linked devices, message sync, crypto keys/cache, media, or WebRTC absent a separately reported defect.
+- Keep PR #266 as the living handoff document; this PR remains documentation-only.
+- PR #255 was closed on 2026-12-28 as superseded by PR #268. Its original findings were compared against the #268 diff: token regeneration/revocation confirmations, webhook removal confirmation, webhook-vs-polling guidance, and synthetic test-result clarity are implemented in #268. The remaining responsive/accessibility acceptance item is not yet verified and must be tested separately; do not duplicate the implemented changes.
+- PR #268 merged into main at `6ee8055ae0089989114758d62c634d387835b003`; changed only `BotsScreen.tsx` and `i18n-app.ts`. Pre-merge Frontend CI and reported typecheck/E2EE media tests/production build were successful. Post-merge push workflow/deployment status was not confirmed at the time of this handoff update; do not claim production deployment.
+- Roadmap: continue the bot-platform audit from current main and open PRs, verify only genuinely missing capabilities, then prioritize Mini Apps as the next feature area after the bot-management audit. Do not reimplement existing Bot API, command editor, update queue, or #268 UX improvements.
+- Preserve all standing constraints: small isolated PRs, CI green before merge, no production deploy without separate approval, additive/idempotent migrations only, and do not touch E2EE, linked devices, message sync, crypto keys/cache, media, or WebRTC absent a separately reported defect.
+
+
+## Handoff refresh — 2026-12-28
+
+- Reconciled this document against the latest known main commit after PR #268: `6ee8055ae0089989114758d62c634d387835b003`.
+- PR #268 is merged. It implements the previously identified bot-management UX safety improvements: confirmations for token regeneration/revocation and webhook removal; nontechnical Webhook/Polling guidance; clearer synthetic test-update feedback; five-locale copy.
+- PR #255 audit was compared line-by-line with #268. All four functional UX gaps and synthetic-test clarity from that audit are covered by #268. The remaining item is responsive/mobile and accessibility acceptance testing across supported locales; this is a verification task, not a reason to repeat the code changes.
+- PR #255 is being closed as superseded by #268; its audit document remains useful as historical evidence but is no longer an active implementation PR.
+- PR #268 pre-merge checks were green as recorded in the working context. Its post-merge push CI and production deployment are not yet confirmed here. Do not infer deployment from merge.
+- This refresh changes documentation only. No runtime code, database, migrations, secrets, production configuration, user data, E2EE, linked devices, media, or calls are changed.
