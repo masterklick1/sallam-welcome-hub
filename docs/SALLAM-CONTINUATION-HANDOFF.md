@@ -394,3 +394,29 @@ Begin a source-level audit of Bot API polling behavior and client usage:
 3. Use test database/fixtures only. Never use the production `admin_bot` queue for test acknowledgements or deletes.
 4. Keep synthetic `test` events in the production queue untouched until their intended public semantics are decided; the 21-row snapshot included both `message` and `test` types.
 5. After E2E coverage, audit public update type parity and separate synthetic test-event semantics from real update delivery if needed.
+
+
+### PR #279 — Bot API HTTP-flow tests merged
+
+- PR #279 merged test-only as commit `3a4971a3b62b9923dcccd7f8391901342a13bc0a`.
+- Worker CI and Prisma preview passed. No runtime files changed, so no production Worker deployment was required.
+- Added Worker HTTP-flow coverage for bot-token `sendMessage`, incoming update creation, `getUpdates`, offset acknowledgement, long-poll wake-up, and webhook/polling conflict. Tests use an in-memory fake Prisma adapter; production queue is untouched.
+
+### Bot API update type audit
+
+- Public selectable update types before this stage: `message`, `callback_query`, `inline_query`.
+- Existing SALLAM UI test action intentionally enqueues synthetic `test` events. They may appear in unfiltered polling/webhook delivery and count toward pending queue totals; they are not real user messages and are not selectable through `allowed_updates`. Existing rows must not be deleted/acknowledged during diagnostics.
+- SALLAM already supports human message edits through `MessageMutationService.editMessage`, but did not emit a bot update for them.
+- Message edits reject encrypted message records; the new dispatcher additionally requires conversation `encryptionMode=PLAINTEXT`, active human sender, active bot membership, and active bot owner. E2EE conversations are excluded.
+
+### PR #280 — edited_message update support (in progress)
+
+- Adds `edited_message` to `BotUpdate` generation and `getUpdates.allowed_updates`.
+- On a successful human text edit, a background dispatcher queues the edited text, message ID, sender ID, original creation time, and edit time for active bots in the same plaintext conversation. Webhook delivery uses the existing retry pipeline; polling uses the existing queue.
+- The bot runtime feature flag is checked before opening the background DB client. Per-bot failures are isolated so one bot cannot block others.
+- No DB schema changes or migrations. Existing message edit response, realtime event, E2EE paths, and ordinary message pipeline remain unchanged.
+- Public OpenAPI and Bot API guide describe the new type and clarify the synthetic `test` event semantics.
+
+### Next after PR #280
+
+Audit and implement `message_reaction` updates using the existing reaction mutation route. Preserve E2EE isolation, deliver only to active bot members in plaintext conversations, and keep synthetic test events unchanged. Then audit membership events (`chat_member`) separately.
