@@ -420,3 +420,10 @@ Begin a source-level audit of Bot API polling behavior and client usage:
 ### Next after PR #280
 
 Audit and implement `message_reaction` updates using the existing reaction mutation route. Preserve E2EE isolation, deliver only to active bot members in plaintext conversations, and keep synthetic test events unchanged. Then audit membership events (`chat_member`) separately.
+
+
+- Latest PR #280 head: `1c2ffabea639553916734fd0deae3b28980b0e73`.
+- Worker CI, Control Center CI, and Frontend CI all completed successfully after fixing the test-fixture type error.
+- Worker validation included TypeScript, Wrangler bundle/bindings, all Worker tests, Prisma schema validation, and initial migration SQL generation.
+- Prisma Preview did not start: workspace build quota reached 100 builds in 24 hours. This is an external workspace quota failure, not an application/build error. Do not retry repeatedly; leave PR #280 draft and do not merge until Preview is available or the project owner explicitly resolves the quota.
+- Preserved the existing UUID-only PATCH route matcher and original message/test update payload metadata behavior.
