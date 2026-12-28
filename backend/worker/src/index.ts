@@ -22,10 +22,11 @@ import { isTranslationLanguage, translateText, type TranslationAI } from "./lib/
 import { buildSallamIceServers } from "./lib/ice-servers";
 import { isHumanCallPair } from "./lib/call-identity";
 import { BotService } from "./lib/bot-service";
-import { BotKnowledgeService } from "./lib/bot-knowledge-service";
+import { BotKnowledgeService, searchBotKnowledge } from "./lib/bot-knowledge-service";
 import { createBotMessageDispatcher } from "./lib/bot-message-dispatch";
 import { generateBotReply } from "./lib/bot-ai-reply";
 import { createBotAutoReplyHandler } from "./lib/bot-auto-reply-handler";
+import { loadBotConversationHistory } from "./lib/bot-history";
 import { BotRuntimeService, isolateBotUpdateFailure, requireBotClientMessageId } from "./lib/bot-runtime-service";
 import { normalizeBotChatAction } from "./lib/bot-chat-action";
 import { createBotInlineQuery } from "./lib/bot-inline-query";
@@ -795,10 +796,14 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
                 isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED),
                 undefined,
                 createBotAutoReplyHandler({
-                  generate: (bot, text) => generateBotReply(env.AI, {
+                  loadHistory: (bot, incoming) =>
+                    loadBotConversationHistory(botDb, bot.runtimeUserId, incoming),
+                  loadKnowledge: (bot, incoming) =>
+                    searchBotKnowledge(botDb, bot.id, incoming.text),
+                  generate: (bot, text, history, knowledge) => generateBotReply(env.AI, {
                     instructions: bot.instructions,
                     welcomeMessage: bot.welcomeMessage,
-                  }, text),
+                  }, text, history, knowledge),
                   send: async (bot, message) => new ChatService(botDb, bot.runtimeUserId).sendMessage(message),
                   publish: async (bot, conversationId, message) => {
                     await publishCreatedMessage(env, bot.runtimeUserId, conversationId, message);
