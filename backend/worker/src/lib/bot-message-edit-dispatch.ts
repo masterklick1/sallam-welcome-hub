@@ -52,21 +52,25 @@ export function createBotMessageEditDispatcher(
 
     for (const bot of bots) {
       if (!bot.runtimeUserId || bot.runtimeUserId === input.senderId) continue;
-      const service = createService(db, bot.ownerUserId);
-      const update = await service.createUpdate(bot.id, {
-        chat_id: input.conversationId,
-        text: input.text,
-        message_id: input.messageId,
-        from_user_id: input.senderId,
-        created_at: input.createdAt,
-        edited_at: input.editedAt,
-      }, "edited_message");
-      if (update.webhook) {
-        try {
-          await service.deliverWebhook(bot.id);
-        } catch (error) {
-          console.warn("[SALLAM_BOT] edited-message webhook delivery failed", String(error));
+      try {
+        const service = createService(db, bot.ownerUserId);
+        const update = await service.createUpdate(bot.id, {
+          chat_id: input.conversationId,
+          text: input.text,
+          message_id: input.messageId,
+          from_user_id: input.senderId,
+          created_at: input.createdAt,
+          edited_at: input.editedAt,
+        }, "edited_message");
+        if (update.webhook) {
+          try {
+            await service.deliverWebhook(bot.id);
+          } catch (error) {
+            console.warn("[SALLAM_BOT] edited-message webhook delivery failed", String(error));
+          }
         }
+      } catch (error) {
+        console.warn("[SALLAM_BOT] edited-message update enqueue failed", String(error));
       }
     }
   };
