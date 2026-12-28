@@ -132,7 +132,7 @@ describe("createBotMessageDispatcher", () => {
     expect(autoReply).toHaveBeenCalledWith(expect.objectContaining({
       id: "bot-id",
       username: "sallam_helper",
-    }), { ...mentioned, text: "Hey , can you summarize this?" });
+    }), { ...mentioned, text: "Hey, can you summarize this?" });
     expect(state.createUpdate).toHaveBeenCalledOnce();
   });
 
