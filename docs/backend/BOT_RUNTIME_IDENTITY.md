@@ -178,10 +178,13 @@ The SALLAM client includes the inline composer integration and result picker. `g
 The production Bot API currently emits these three update types:
 
 - `message`: a new message in a conversation with the bot. The update carries the message payload.
+- `edited_message`: a human-edited plaintext message in a conversation with the bot. The update carries `chat_id`, `message_id`, `from_user_id`, the new `text`, `created_at`, and `edited_at`. E2EE conversations are excluded.
 - `callback_query`: a callback button click. The payload includes `id`, `from_user_id`, `chat_id`, `message_id`, `data`, and `created_at`.
 - `inline_query`: an inline request. The payload includes `update_id`, `type`, `id`, `from` (public SALLAM ID, username and display name), `query`, and `offset`.
 
-`getUpdates.allowed_updates` currently supports only `message`, `callback_query`, and `inline_query`. Other names do not enable additional event types.
+`getUpdates.allowed_updates` currently supports `message`, `edited_message`, `callback_query`, and `inline_query`. Other names do not enable additional event types.
+
+The Bot Management UI can enqueue a synthetic `test` event to verify delivery. It is not a user message and is not selectable through `allowed_updates`; it may appear in an unfiltered polling response or webhook delivery. Pending queue counts include these test events. Do not remove or acknowledge existing test rows during diagnostics.
 
 
 ## Bot API request limits
@@ -206,6 +209,6 @@ These limits apply to authenticated bot-token API methods. They do not change hu
 - With `timeout > 0`, the Worker checks for matching updates immediately, then waits and checks again until an update arrives, the timeout expires, or the HTTP client disconnects. It uses bounded polling intervals that grow from 250 ms to 1 second.
 - The positive `offset` acknowledgement is applied once before waiting: records with `updateId < offset` are deleted, as in the existing Bot API contract. Clients must still persist/process an update before advancing to `update_id + 1`.
 - A webhook and polling remain mutually exclusive. A configured webhook returns HTTP 409 without waiting.
-- `allowed_updates` filtering is preserved. Only `message`, `callback_query`, and `inline_query` are accepted.
+- `allowed_updates` filtering now accepts `message`, `edited_message`, `callback_query`, and `inline_query`. The synthetic `test` event remains available only in unfiltered queue delivery.
 - The timeout is capped at 25 seconds to leave response/transport headroom. Clients should set their own HTTP request timeout above 25 seconds (the Python guide uses 35 seconds).
 - No DB schema changes or migrations are required. The implementation only reads the existing BotUpdate queue; no acknowledgement/deletion occurs beyond the caller-supplied offset.
