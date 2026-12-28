@@ -73,6 +73,90 @@ describe("LinkedDeviceService device pairing", () => {
     })).rejects.toMatchObject({ code: "PAIRING_EXPIRED" });
   });
 
+  it("completes the full QR approval flow and prevents a second claim", async () => {
+    const challenges = new Map<string, {
+      secretHash: string;
+      expiresAt: Date;
+      approvedByUserId: string | null;
+      approvedAt: Date | null;
+      consumedAt: Date | null;
+    }>();
+    const sessions = vi.fn().mockResolvedValue({ id: SESSION });
+    const devices = vi.fn().mockResolvedValue({ id: DEVICE, userId: USER });
+
+    const matches = (record: typeof challenges extends Map<string, infer V> ? V : never, where: Record<string, unknown>) => {
+      if (where.secretHash !== record.secretHash) return false;
+      const expiry = where.expiresAt as { gt?: Date } | undefined;
+      if (expiry?.gt && record.expiresAt <= expiry.gt) return false;
+      if (where.approvedAt === null && record.approvedAt !== null) return false;
+      if (where.approvedAt && typeof where.approvedAt === "object" && record.approvedAt === null) return false;
+      if (where.consumedAt === null && record.consumedAt !== null) return false;
+      return true;
+    };
+
+    const updateChallenge = vi.fn(async ({ where, data }: {
+      where: Record<string, unknown>;
+      data: Record<string, unknown>;
+    }) => {
+      const record = challenges.get(String(where.id));
+      if (!record || !matches(record, where)) return { count: 0 };
+      Object.assign(record, data);
+      return { count: 1 };
+    });
+
+    const challengeModel = {
+      create: vi.fn(async ({ data }: { data: { id: string; secretHash: string; expiresAt: Date } }) => {
+        challenges.set(data.id, {
+          secretHash: data.secretHash,
+          expiresAt: data.expiresAt,
+          approvedByUserId: null,
+          approvedAt: null,
+          consumedAt: null,
+        });
+        return {};
+      }),
+      updateMany: updateChallenge,
+      findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
+        const record = challenges.get(String(where.id));
+        if (!record || !matches(record, where)) return null;
+        return { id: String(where.id), approvedByUserId: record.approvedByUserId };
+      }),
+    };
+
+    const db = {
+      deviceLinkChallenge: challengeModel,
+      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+        deviceLinkChallenge: challengeModel,
+        device: { upsert: devices },
+        session: { create: sessions },
+      })),
+    };
+    const service = makeService(db);
+
+    const challenge = await service.createChallenge({ deviceName: "Second browser" });
+    const payload = JSON.parse(challenge.qrPayload) as { challengeId: string; secret: string };
+    expect(challenges.get(challenge.challengeId)?.secretHash).not.toBe(payload.secret);
+
+    await expect(service.approveChallenge(USER, payload)).resolves.toEqual({ approved: true });
+    const claimed = await service.claimApprovedDevice({
+      ...payload,
+      installationId: "second-browser-installation",
+      deviceName: "Second browser",
+    });
+
+    expect(claimed).toMatchObject({ status: "approved", userId: USER, tokenType: "Bearer" });
+    expect(devices).toHaveBeenCalledOnce();
+    expect(sessions).toHaveBeenCalledOnce();
+
+    await expect(service.claimApprovedDevice({
+      ...payload,
+      installationId: "second-browser-installation",
+      deviceName: "Second browser",
+    })).resolves.toEqual({ status: "pending" });
+    expect(devices).toHaveBeenCalledOnce();
+    expect(sessions).toHaveBeenCalledOnce();
+  });
+
   it("does not create a device or session before the challenge is approved", async () => {
     const findFirst = vi.fn().mockResolvedValue(null);
     const upsert = vi.fn();
