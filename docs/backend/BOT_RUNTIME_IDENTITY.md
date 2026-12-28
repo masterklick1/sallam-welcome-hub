@@ -178,7 +178,7 @@ The SALLAM client includes the inline composer integration and result picker. `g
 The production Bot API currently emits these three update types:
 
 - `message`: a new message in a conversation with the bot. The update carries the message payload.
-- `edited_message`: a human-edited plaintext message in a conversation with the bot. The update carries `chat_id`, `message_id`, `from_user_id`, the new `text`, `created_at`, and `edited_at`. E2EE conversations are excluded.
+- `edited_message`: a human-edited plaintext message in a conversation with the bot. The update carries `chat_id`, `message_id`, `from_user_id`, the new `text` (up to 10,000 characters), `created_at`, and `edited_at`. E2EE conversations are excluded.
 - `callback_query`: a callback button click. The payload includes `id`, `from_user_id`, `chat_id`, `message_id`, `data`, and `created_at`.
 - `inline_query`: an inline request. The payload includes `update_id`, `type`, `id`, `from` (public SALLAM ID, username and display name), `query`, and `offset`.
 
