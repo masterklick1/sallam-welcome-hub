@@ -109,6 +109,41 @@ describe("SALLAM bot runtime polling", () => {
     bot.webhookUrl = null;
   });
 
+  it("accepts only the three update types produced by SALLAM", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const findMany = vi.fn().mockResolvedValue([]);
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      botUpdate: { findMany, deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+
+    await runtime.getUpdates(null, "100", JSON.stringify(["message", "callback_query", "inline_query"]));
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { botId: bot.id, type: { in: ["message", "callback_query", "inline_query"] } },
+    }));
+
+    await expect(runtime.getUpdates(null, "100", JSON.stringify(["edited_message"])))
+      .rejects.toMatchObject({ status: 422 });
+    await expect(runtime.getUpdates(null, "100", JSON.stringify(["message", 7])))
+      .rejects.toMatchObject({ status: 422 });
+    expect(findMany).toHaveBeenCalledOnce();
+  });
+
+  it("treats an empty allowed_updates array as all supported update types", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const findMany = vi.fn().mockResolvedValue([]);
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      botUpdate: { findMany, deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await runtime.getUpdates(null, "100", "[]");
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { botId: bot.id },
+    }));
+  });
+
   it("validates offset and limit before querying", async () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const db = { bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) } } as never;
