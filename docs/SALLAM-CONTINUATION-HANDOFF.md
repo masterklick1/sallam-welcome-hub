@@ -367,3 +367,30 @@ Begin a source-level audit of Bot API polling behavior and client usage:
 2. Inspect all SALLAM bot clients that call `getUpdates`; determine whether they poll continuously, back off on empty responses/429, and advance offsets correctly.
 3. Decide whether long polling is missing or only partially implemented; do not duplicate existing behavior.
 4. Add focused tests before any behavior change. Keep the existing pending queue untouched; do not use positive offsets, acknowledgements, webhook changes, or deletes as a diagnostic.
+
+
+### PR #278 — Bot API long polling merged and deployed
+
+- PR #278 merged squash into `main`: commit `7ab882ba27e3a3b14379db1d4c97d512f677b92d`.
+- CI run `52248139271`: Worker + Control Center success.
+- Frontend CI run `52248139282`: success, including E2EE media tests and production build.
+- Prisma preview check: success.
+- Post-merge Worker deployment run `52248668364`: **success**.
+- Cloudflare production Worker `sallam-api` now serves version `6d41da72-a622-4e06-9d35-42d72b99201b`, deployment ID `84f01468-9e5b-4ecc-8302-6aa1636e4f2a`, with 100% traffic.
+- Read-only Cloudflare settings confirm four production Rate Limiting bindings:
+  - General Bot API: 600 / 60s per bot per location.
+  - POST methods: 120 / 60s per bot per location.
+  - `getUpdates`: 120 / 60s per bot per location.
+  - Media uploads: 20 / 60s per bot per location.
+- Long polling is now available with `timeout=0..25` seconds; default `0` preserves immediate-response behavior. Polling checks immediately, then every 250ms→1s, returns when updates arrive or timeout expires, and stops waiting on request abort.
+- Offset acknowledgement remains unchanged and is applied once before waiting. Webhook and polling remain mutually exclusive. No DB migrations.
+- Public OpenAPI and Node/Python examples updated; Python client timeout is 35 seconds for a 25-second server wait.
+- Runtime long polling has passed service tests and production deployment, but has not yet been exercised with a live external bot token. Do not claim live-client verification.
+
+### Next task: Bot API end-to-end coverage
+
+1. Inspect existing Bot API service and route tests; identify missing end-to-end coverage without duplicating service-level tests.
+2. Add isolated integration tests for token authentication → incoming message/update creation → `getUpdates` retrieval/offset acknowledgement → `sendMessage` response, including long-poll wake-up and webhook conflict.
+3. Use test database/fixtures only. Never use the production `admin_bot` queue for test acknowledgements or deletes.
+4. Keep synthetic `test` events in the production queue untouched until their intended public semantics are decided; the 21-row snapshot included both `message` and `test` types.
+5. After E2E coverage, audit public update type parity and separate synthetic test-event semantics from real update delivery if needed.
