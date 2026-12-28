@@ -190,9 +190,10 @@ Authenticated token-based `/api/v1/bot-api/*` requests are guarded by Cloudflare
 
 - 600 requests per 60 seconds per bot per Cloudflare location across the Bot API.
 - 120 POST requests per 60 seconds per bot per Cloudflare location.
+- 120 `getUpdates` polling requests per 60 seconds per bot per Cloudflare location.
 - 20 media uploads per 60 seconds per bot per Cloudflare location (`sendPhoto`, `sendVideo`, `sendDocument`, `sendAudio`, `sendVoice`).
 
-A request consumes the general allowance; POST requests also consume the write allowance; media uploads consume all three. A rejected request returns HTTP 429 with `Retry-After: 60`. Missing or unavailable limiter bindings fail closed with HTTP 503 so production cannot silently run without the configured protection.
+A request consumes the general allowance; POST requests also consume the write allowance; `getUpdates` also consumes the polling allowance; media uploads consume the general, write, and media allowances. A rejected request returns HTTP 429 with `Retry-After: 60`. Missing or unavailable limiter bindings fail closed with HTTP 503 so production cannot silently run without the configured protection.
 
 Cloudflare's built-in Rate Limiting binding is approximate and counts independently per Cloudflare location; it is an abuse guard, not a strict global quota. A strict cross-location quota would require a dedicated coordination service and is deliberately outside this change. Polling clients have a 600-request/minute general allowance per Cloudflare location; the existing inline-query limit (20 per requester per bot per minute) remains separate.
 
