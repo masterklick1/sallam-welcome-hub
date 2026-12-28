@@ -67,7 +67,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
   const [queueLoading, setQueueLoading] = useState(false)
   const [queueError, setQueueError] = useState<string | null>(null)
   const [isTestingUpdate, setIsTestingUpdate] = useState(false)
-  const [testUpdateResult, setTestUpdateResult] = useState<{ updateId: number; createdAt: string } | null>(null)
+  const [testUpdateResult, setTestUpdateResult] = useState<{ botId: string; updateId: number; createdAt: string } | null>(null)
 
   const [newName, setNewName] = useState('')
   const [newUsername, setNewUsername] = useState('')
@@ -374,7 +374,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
         chat_id: chatId,
         text: `Manual test at ${new Date().toISOString()}`,
       })
-      setTestUpdateResult({ updateId: update.update_id, createdAt: update.created_at })
+      setTestUpdateResult({ botId: selectedBot.id, updateId: update.update_id, createdAt: update.created_at })
       try {
         const status = await getBotUpdateQueueStatus(selectedBot.id)
         setQueueStatus(status)
@@ -615,7 +615,7 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
                     {queueStatus.last_webhook_delivery_at ? <p className="text-[11px] text-gray-500">{t('bots.lastDelivery')}: {new Date(queueStatus.last_webhook_delivery_at).toLocaleString()}</p> : null}
                   </> : null}
                   {queueError ? <p role="alert" className="text-xs text-red-600 dark:text-red-400 break-words">{queueError}</p> : null}
-                  {testUpdateResult ? <div role="status" className="rounded-lg border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/70 dark:bg-emerald-950/20 p-2 space-y-1"><p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">{t('bots.testCreated', { id: testUpdateResult.updateId })}</p><p className="text-[11px] text-gray-600 dark:text-gray-300">{t('bots.testCreatedAt', { date: new Date(testUpdateResult.createdAt).toLocaleString() })}</p><p className="text-[11px] text-gray-600 dark:text-gray-300">{t('bots.testSyntheticNotice')}</p></div> : null}
+                  {testUpdateResult?.botId === selectedBot.id ? <div role="status" className="rounded-lg border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/70 dark:bg-emerald-950/20 p-2 space-y-1"><p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">{t('bots.testCreated', { id: testUpdateResult.updateId })}</p><p className="text-[11px] text-gray-600 dark:text-gray-300">{t('bots.testCreatedAt', { date: new Date(testUpdateResult.createdAt).toLocaleString() })}</p><p className="text-[11px] text-gray-600 dark:text-gray-300">{t('bots.testSyntheticNotice')}</p></div> : null}
                 </div>
               </div>
             </details>
