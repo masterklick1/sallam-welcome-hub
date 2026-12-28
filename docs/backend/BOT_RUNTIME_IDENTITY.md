@@ -170,6 +170,15 @@ answer wins; repeated answers are idempotent and do not emit duplicate realtime
 events. Results are sent to the requesting user only via the
 `bot_inline_results` realtime event. Expired or cross-bot query IDs return 404.
 
-This is the backend/API foundation. The official composer UI and result picker
-are a separate client stage; `getMe.supports_inline_queries` remains false
-until that client integration is shipped.
+The SALLAM client includes the inline composer integration and result picker. `getMe.supports_inline_queries` is therefore `true` for this runtime.
+
+
+## Supported incoming Updates
+
+The production Bot API currently emits these three update types:
+
+- `message`: a new message in a conversation with the bot. The update carries the message payload.
+- `callback_query`: a callback button click. The payload includes `id`, `from_user_id`, `chat_id`, `message_id`, `data`, and `created_at`.
+- `inline_query`: an inline request. The payload includes `update_id`, `type`, `id`, `from` (public SALLAM ID, username and display name), `query`, and `offset`.
+
+`getUpdates.allowed_updates` currently supports only `message`, `callback_query`, and `inline_query`. Other names do not enable additional event types.
