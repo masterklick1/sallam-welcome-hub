@@ -2,12 +2,11 @@ import type { PrismaClient } from "../generated/prisma/client";
 import type { BotMessageDispatchInput } from "./bot-message-dispatch";
 import type { BotConversationTurn } from "./bot-ai-reply";
 
-type BotHistoryDatabase = Pick<PrismaClient, "message">;
+type BotHistoryDatabase = Pick<PrismaClient, "message" | "conversationMember">;
 
 /**
- * Loads the latest plaintext context visible to a bot in its current chat.
- * Direct chats naturally contain the two participants; group chats include
- * messages from all current and former participants still present in history.
+ * Loads recent plaintext context visible to a bot in its current chat.
+ * Group context is limited to messages sent after the bot joined the chat.
  * Encrypted conversations are deliberately excluded.
  */
 export async function loadBotConversationHistory(
@@ -15,10 +14,21 @@ export async function loadBotConversationHistory(
   botRuntimeUserId: string,
   incoming: BotMessageDispatchInput,
 ): Promise<BotConversationTurn[]> {
+  const membership = await db.conversationMember.findFirst({
+    where: {
+      conversationId: incoming.conversationId,
+      userId: botRuntimeUserId,
+      leftAt: null,
+    },
+    select: { joinedAt: true },
+  });
+  if (!membership) return [];
+
   const rows = await db.message.findMany({
     where: {
       conversationId: incoming.conversationId,
       id: { not: incoming.messageId },
+      createdAt: { gte: membership.joinedAt },
       deletedAt: null,
       text: { not: null },
       conversation: {
