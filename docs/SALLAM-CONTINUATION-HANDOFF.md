@@ -288,3 +288,37 @@ This section supersedes the earlier open diagnosis above.
 2. Подготовить один изолированный PR для общего Bot API rate limiting только после чтения всех route entry points, auth flow и текущих тестов.
 3. Для queue оставить существующие записи нетронутыми. Не чистить synthetic `test` rows автоматически и не продвигать polling offset ради диагностики. Сначала определить ожидаемую семантику тестовых событий и совместимость с polling clients.
 4. Не повторять аудит QR/linked devices и не трогать E2EE, crypto keys/cache, message sync, media или WebRTC.
+
+
+## Rate limiting audit and PR #277 — 2026-12-28
+
+### Existing coverage confirmed by source inspection
+
+- No shared rate-limit middleware is present in `backend/worker/src/index.ts`; the bot-token handler authenticates a token and then dispatches Bot API methods without a common quota check.
+- Existing bot-specific protection is limited to inline queries: `createBotInlineQuery` allows 20 queries per requester per bot per minute. This is a human-session route, not a general token-authenticated Bot API guard.
+- Registration verification attempt exhaustion and password-reset verification lockouts return 429. `ApiError` already supports `RATE_LIMITED` and `Retry-After`.
+- The Cloudflare account's seven existing Worker scripts were inspected read-only; none currently has a Rate Limiting binding.
+
+### PR #277 — open draft
+
+- PR: https://github.com/masterklick1/sallam-welcome-hub/pull/277
+- Branch: `security/bot-api-rate-limits`
+- Current head after documentation precision fix: `b98b7bccc67a130d6d182b8f3061d2d959e85f0d`.
+- Adds three Cloudflare Workers Rate Limiting bindings, keyed by authenticated bot ID:
+  - General Bot API: 600 requests / 60 seconds / bot / Cloudflare location.
+  - POST methods: 120 requests / 60 seconds / bot / Cloudflare location.
+  - Media uploads: 20 requests / 60 seconds / bot / Cloudflare location.
+- 429 responses include `Retry-After: 60`; missing/unavailable bindings fail closed with 503.
+- Existing inline-query limit remains unchanged. No DB migrations.
+- Source/docs/tests changed only in `index.ts`, `wrangler.jsonc`, `bot-api-rate-limit.ts`, its test, and `BOT_RUNTIME_IDENTITY.md`.
+- Cloudflare Rate Limiting is approximate and per location; it is not a strict global quota. A strict cross-location limit would require a separate coordination service; this PR deliberately does not touch the existing realtime Durable Object.
+- CI run `52246723284` on the earlier code head completed successfully for Worker and Control Center. After the documentation update, current head CI run `52246886218` is still running/queued; do not use the earlier run as final validation.
+- Prisma Cloud deploy check for the preview branch is still in progress. No production deployment has been performed.
+
+### Exact next step
+
+1. Wait for all checks on PR #277's current head to finish, including the Prisma Cloud deploy check.
+2. If any check fails, inspect logs and fix narrowly; rerun CI.
+3. Only after all required checks are green, mark PR #277 ready, review final diff, and merge under the user's standing instruction.
+4. Verify the post-merge Worker deployment and confirm the three Rate Limiting bindings are present in the deployed `sallam-api` settings. Do not call the feature published before this confirmation.
+5. Leave the 21 pending BotUpdate rows untouched; no polling offset, webhook toggle, acknowledgement, or delete operation for queue diagnosis.
