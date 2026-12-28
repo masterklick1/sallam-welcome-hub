@@ -242,3 +242,49 @@ This section supersedes the earlier open diagnosis above.
 6. Android PR #206 остаётся отдельным draft; Codemagic APK/AAB и native camera flow ещё не подтверждены. Не объявлять Android/iOS multi-device production-ready до реального build/device test.
 
 Все изменения PR #275 были тестовыми. Не требуется повторно создавать миграцию, QR UI, routes, device list или revoke flow.
+
+
+## Актуальное состояние — 2026-12-28, PR #276 и read-only аудит Bot API queue
+
+### PR #276 — AI history + knowledge context
+
+- PR #276 merged squash в `main`: commit `809307436b632cbd6be89633f785752764d67db6`.
+- CI run `52240084943`: success; jobs `worker` и `control-center` зелёные.
+- Post-merge Worker deployment run `52240715450`: success. Подтверждены шаги typecheck, tests, Prisma validate, Apply database changes и Deploy only SALLAM Worker.
+- Реализация подключает существующие `loadBotConversationHistory` и `searchBotKnowledge` к production AI reply handler. Миграций не добавлялось.
+- E2EE, отправка сообщений/idempotency, realtime, linked devices и WebRTC не менялись.
+
+### BotUpdate queue — только read-only inspection
+
+Через Prisma workspace подтверждены production project `idealistic-salmon-camel`, production branch `main`, default database `Development` со статусом `ready`. Выполнен агрегированный SQL SELECT по очереди; содержимое payload не выбиралось.
+
+Снимок на момент запроса:
+- Bot: `admin_bot`.
+- Pending rows: **21**.
+- Webhook выключен; режим — polling.
+- Старейшая запись: `2026-12-26T07:36:30.656Z`; самая новая: `2026-12-27T12:35:55.437Z`.
+- Для всех 21 строк: `deliveryAttempts = 0`, нет `lastDeliveryError`, действующих lease и запланированных retry.
+- Среди типов присутствуют `message` и `test`. Точное распределение по типам и отдельные update IDs не получены: последующие read-only detail SELECT вернули `Resource not found`. Не пытаться восстанавливать их догадками.
+
+### Подтверждённая семантика кода
+
+- `BotService.createUpdate` создаёт типы `message` и `test`.
+- `POST /api/v1/bots/:id/updates/test` создаёт синтетическое событие типа `test`; кнопка тестирования в `BotsScreen.tsx` вызывает именно этот маршрут. UI явно помечает результат как synthetic test.
+- `POST /api/v1/bots/:id/updates/incoming` и production message dispatcher создают `message`.
+- `BotRuntimeService.getUpdates` допускает `allowed_updates` только для `message`, `callback_query`, `inline_query`. Без фильтра метод возвращает события всех типов. При положительном offset метод сначала удаляет записи с `updateId < offset`; это acknowledgement/destructive operation.
+- Поэтому синтетические `test` события попадают в ту же таблицу и счётчик pending, что и реальные updates. При фильтре `allowed_updates` они могут быть скрыты из ответа; последующее продвижение offset может удалить более старые записи. Это подтверждённая семантика кода, но не доказательство точной причины текущего backlog.
+- Webhook dispatcher не запускался для этих записей: у бота webhook выключен, у всех строк ноль delivery attempts.
+
+### Ограничения и безопасность проверки
+
+- Не вызывались `getUpdates` с offset, `deleteWebhook` с `drop_pending_updates`, `setWebhook` с удалением очереди и любые операции acknowledgement/delete.
+- Никакие BotUpdate, Bot, пользовательские данные, secrets, настройки и миграции не менялись.
+- Payloads и тексты сообщений не читались.
+- Число 21 — снимок на время SQL SELECT, не обещание текущего live count.
+
+### Следующий точный шаг
+
+1. Отдельно проверить, какие API rate limits уже существуют для Bot API routes и какие группы маршрутов обходят их; не менять код до завершения проверки.
+2. Подготовить один изолированный PR для общего Bot API rate limiting только после чтения всех route entry points, auth flow и текущих тестов.
+3. Для queue оставить существующие записи нетронутыми. Не чистить synthetic `test` rows автоматически и не продвигать polling offset ради диагностики. Сначала определить ожидаемую семантику тестовых событий и совместимость с polling clients.
+4. Не повторять аудит QR/linked devices и не трогать E2EE, crypto keys/cache, message sync, media или WebRTC.
