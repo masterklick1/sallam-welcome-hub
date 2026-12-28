@@ -331,3 +331,12 @@ This section supersedes the earlier open diagnosis above.
 - New current PR head: `60486232138f8b2a3e39dcff914dd303a0a5ad82`.
 - New CI run: `52247137692` — still in progress at last check; Control Center completed successfully, Worker job was in setup.
 - Prisma preview build for this same commit: `bld_ubl2e28lrcwqndoc18cumztb`, state `running`. Previous preview builds were automatically cancelled when newer commits arrived; no production deploy.
+
+
+### PR #277 — GitHub Actions green
+
+- Final current-head workflow run `52247137692`: **success**.
+- Worker job: install, Prisma generate, typecheck, `wrangler deploy --dry-run --config wrangler.jsonc`, unit tests, Prisma validate, initial schema SQL generation, artifact upload — all successful.
+- Control Center job: authorization tests and bundle/static asset validation — successful.
+- The Wrangler dry run confirms the new `ratelimits` configuration is accepted by the resolved Wrangler version.
+- Prisma preview build `bld_ubl2e28lrcwqndoc18cumztb` was still `running` at the last read-only status check; the PR remains draft until that check resolves.
