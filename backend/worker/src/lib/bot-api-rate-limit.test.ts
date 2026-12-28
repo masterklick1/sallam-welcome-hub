@@ -18,6 +18,15 @@ describe("Bot API rate limiting", () => {
     });
   });
 
+  it("returns 429 when the per-bot polling budget is exhausted", async () => {
+    const limit = vi.fn().mockResolvedValue({ success: false });
+    await expect(enforceBotApiRateLimit({ limit }, "bot:123", "polling")).rejects.toMatchObject({
+      status: 429,
+      code: "RATE_LIMITED",
+      retryAfterSeconds: 60,
+    });
+  });
+
   it("fails closed when the required binding is missing", async () => {
     await expect(enforceBotApiRateLimit(undefined, "bot:123", "requests")).rejects.toMatchObject({
       status: 503,
