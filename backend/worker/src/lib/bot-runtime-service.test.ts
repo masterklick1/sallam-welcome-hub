@@ -1104,12 +1104,12 @@ describe("SALLAM Bot API group membership methods", () => {
     const db = {
       bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
       conversationMember: {
-        findFirst: vi.fn().mockResolvedValue({ id: "member-row", conversation: { type: "GROUP" } }),
+        findFirst: vi.fn().mockResolvedValue({ id: "member-row", role: "ADMIN", conversation: { type: "GROUP" } }),
         updateMany,
       },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
-    await expect(runtime.leaveChat("7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6")).resolves.toBe(true);
+    await expect(runtime.leaveChat("7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6")).resolves.toEqual({ role: "ADMIN" });
     expect(updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: "member-row", leftAt: null },
       data: { leftAt: expect.any(Date) },
