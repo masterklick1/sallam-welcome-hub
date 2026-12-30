@@ -24,6 +24,7 @@ import { isHumanCallPair } from "./lib/call-identity";
 import { BotService } from "./lib/bot-service";
 import { BotKnowledgeService, searchBotKnowledge } from "./lib/bot-knowledge-service";
 import { createBotMessageDispatcher } from "./lib/bot-message-dispatch";
+import { createBotMessageEditDispatcher } from "./lib/bot-message-edit-dispatch";
 import { generateBotReply } from "./lib/bot-ai-reply";
 import { createBotAutoReplyHandler } from "./lib/bot-auto-reply-handler";
 import { loadBotConversationHistory } from "./lib/bot-history";
@@ -824,6 +825,36 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
         // Receipts name everyone but the sender; a reaction by a recipient must reach the sender too.
         const senderId = typeof changed.senderId === "string" ? [changed.senderId] : [];
         realtimeRecipients = [...new Set([...receiptsOf(changed).map((receipt) => receipt.userId), ...senderId, session.userId])];
+
+        if (request.method === "PATCH" && /^\\/api\\/v1\\/messages\\/[0-9a-f-]{36}$/i.test(path) && ctx && isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) {
+          const edited = data as { id?: unknown; text?: unknown; createdAt?: unknown; editedAt?: unknown };
+          const createdAt = edited.createdAt instanceof Date
+            ? edited.createdAt.toISOString()
+            : typeof edited.createdAt === "string" ? edited.createdAt : new Date().toISOString();
+          const editedAt = edited.editedAt instanceof Date
+            ? edited.editedAt.toISOString()
+            : typeof edited.editedAt === "string" ? edited.editedAt : new Date().toISOString();
+          if (typeof edited.id === "string" && typeof edited.text === "string") {
+            ctx.waitUntil((async () => {
+              let botDb: ReturnType<typeof createDatabase> | null = null;
+              try {
+                botDb = createDatabase(env);
+                await createBotMessageEditDispatcher(botDb, isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED))({
+                  senderId: session.userId,
+                  conversationId,
+                  messageId: edited.id,
+                  text: edited.text,
+                  createdAt,
+                  editedAt,
+                });
+              } catch (error) {
+                console.warn("[SALLAM_BOT] edited-message dispatch failed", String(error));
+              } finally {
+                if (botDb) await botDb.$disconnect().catch(() => undefined);
+              }
+            })());
+          }
+        }
       }
     }
     if (createdMessage) {
