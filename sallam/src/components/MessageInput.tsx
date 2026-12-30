@@ -166,8 +166,18 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
     ? [...activeChatMessages].reverse().find((message) => message.replyKeyboard !== undefined)
     : undefined
   const replyKeyboard = replyKeyboardMessage?.replyKeyboard ?? null
-  const [hiddenReplyKeyboardMessageId, setHiddenReplyKeyboardMessageId] = useState<string | null>(null)
-  useEffect(() => { setHiddenReplyKeyboardMessageId(null) }, [activeChatId, replyKeyboardMessage?.id])
+  const [hiddenReplyKeyboardMessageIds, setHiddenReplyKeyboardMessageIds] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return []
+    try {
+      const stored = JSON.parse(window.localStorage.getItem('sallam:hidden-reply-keyboards') || '[]')
+      return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : []
+    } catch {
+      return []
+    }
+  })
+  const [replyKeyboardSending, setReplyKeyboardSending] = useState(false)
+  const [replyKeyboardError, setReplyKeyboardError] = useState<string | null>(null)
+  const replyKeyboardSendingRef = useRef(false)
   const [inlineDraft, setInlineDraft] = useState('')
   const [inlineState, setInlineState] = useState<{
     username: string
@@ -557,14 +567,25 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
 
   // в”Ђв”Ђ Send в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
   const handleReplyKeyboardPress = async (text: string) => {
+    if (replyKeyboardSendingRef.current) return
+    replyKeyboardSendingRef.current = true
+    setReplyKeyboardSending(true)
+    setReplyKeyboardError(null)
     try {
       await sendMessage(text)
       if (replyKeyboardMessage?.replyKeyboardOneTime) {
-        setHiddenReplyKeyboardMessageId(replyKeyboardMessage.id)
+        setHiddenReplyKeyboardMessageIds((current) => {
+          const next = [...new Set([...current, replyKeyboardMessage.id])].slice(-500)
+          try { window.localStorage.setItem('sallam:hidden-reply-keyboards', JSON.stringify(next)) } catch { /* Storage is optional. */ }
+          return next
+        })
       }
     } catch (error) {
       console.error('Reply keyboard send failed:', error)
-      window.alert(error instanceof Error ? error.message : 'Не удалось отправить ответ. Попробуйте ещё раз.')
+      setReplyKeyboardError(error instanceof Error ? error.message : t('common.error'))
+    } finally {
+      replyKeyboardSendingRef.current = false
+      setReplyKeyboardSending(false)
     }
   }
 
@@ -971,7 +992,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
 
       {/* Bot reply keyboard stays above the composer until replaced or removed by the bot. */}
       {sallamMode && !isE2EEChat && replyKeyboard?.keyboard?.length &&
-        hiddenReplyKeyboardMessageId !== replyKeyboardMessage?.id && (
+        !hiddenReplyKeyboardMessageIds.includes(replyKeyboardMessage?.id ?? '') && (
         <div className={`mb-2 grid gap-1.5 rounded-xl border border-slate-200 bg-slate-50/90 p-2 dark:border-slate-700 dark:bg-slate-900/60 ${replyKeyboardMessage?.replyKeyboardResize ? 'max-w-xl' : ''}`}>
           {replyKeyboard.keyboard.map((row, rowIndex) => (
             <div key={rowIndex} className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${row.length}, minmax(0, 1fr))` }}>
@@ -980,7 +1001,8 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
                   key={`${rowIndex}:${buttonIndex}`}
                   type="button"
                   onClick={() => { void handleReplyKeyboardPress(buttonText) }}
-                  className="min-h-10 rounded-lg border border-brand/15 bg-white px-3 py-2 text-sm font-medium text-gray-800 shadow-sm transition-colors hover:bg-brand/5 active:bg-brand/10 dark:border-slate-600 dark:bg-slate-800 dark:text-gray-100 dark:hover:bg-slate-700"
+                  disabled={replyKeyboardSending}
+                  className="min-h-10 rounded-lg border border-brand/15 bg-white px-3 py-2 text-sm font-medium text-gray-800 shadow-sm transition-colors hover:bg-brand/5 active:bg-brand/10 disabled:cursor-wait disabled:opacity-60 dark:border-slate-600 dark:bg-slate-800 dark:text-gray-100 dark:hover:bg-slate-700"
                   aria-label={buttonText}
                 >
                   {buttonText}
@@ -988,6 +1010,9 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
               ))}
             </div>
           ))}
+          {replyKeyboardError && (
+            <p role="status" className="px-1 pt-1 text-xs text-red-600 dark:text-red-400">{replyKeyboardError}</p>
+          )}
         </div>
       )}
 
