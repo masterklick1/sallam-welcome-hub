@@ -166,6 +166,7 @@ export const tg: Record<BaseTranslationKey, string> = {
 
   'input.unsupported': 'Танҳо тасвирҳо ва файлҳои PDF дастгирӣ мешаванд.',
   'input.sendFailed': 'Фиристодани файл муяссар нашуд.',
+  'input.replySendFailed': 'Фиристодани ҷавоб муяссар нашуд. Боз кӯшиш кунед.',
   'input.sampleText': 'матн',
   'input.replyTo': 'Ҷавоб: {name}',
   'input.user': 'Корбар',
