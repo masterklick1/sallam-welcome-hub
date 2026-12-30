@@ -30,6 +30,7 @@ import { loadBotConversationHistory } from "./lib/bot-history";
 import { BotRuntimeService, isolateBotUpdateFailure, requireBotClientMessageId } from "./lib/bot-runtime-service";
 import { normalizeBotChatAction } from "./lib/bot-chat-action";
 import { createBotInlineQuery } from "./lib/bot-inline-query";
+import { purgeExpiredBotReceipts } from "./lib/bot-receipt-purge";
 import { isBotRuntimeEnabled } from "./lib/bot-feature";
 import { enforceBotApiRateLimit, type BotApiRateLimitBinding } from "./lib/bot-api-rate-limit";
 import { hasInlineKeyboardCallback, normalizeInlineKeyboard } from "./lib/bot-inline-keyboard";
@@ -1851,6 +1852,7 @@ export default {
     try {
       const result = await purgeExpiredMessages(prisma, env.SALLAM_MEDIA);
       const encrypted = await new E2EERelayService(prisma).purgeExpiredEnvelopes();
+      await purgeExpiredBotReceipts(prisma);
       if (result.deleted || encrypted.deleted) console.log("[SALLAM_PURGE]", JSON.stringify({ messages: result.deleted, encryptedEnvelopes: encrypted.deleted }));
     } catch (error) {
       console.error("[SALLAM_PURGE] failed", error instanceof Error ? error.message : String(error));
