@@ -124,7 +124,7 @@ export function mapSallamMessageToMessage(message: SallamMessage, currentUserId:
     isEncrypted: message.encryptionVersion != null,
     isForwarded: message.isForwarded === true,
     ...(message.reply_markup && 'inline_keyboard' in message.reply_markup ? { inlineKeyboard: message.reply_markup.inline_keyboard } : {}),
-    ...(message.reply_markup && 'keyboard' in message.reply_markup ? { replyKeyboard: message.reply_markup.keyboard, replyKeyboardResize: message.reply_markup.resize_keyboard, replyKeyboardOneTime: message.reply_markup.one_time_keyboard } : {}),
+    ...(message.reply_markup && 'keyboard' in message.reply_markup ? { replyKeyboard: { keyboard: message.reply_markup.keyboard }, replyKeyboardResize: message.reply_markup.resize_keyboard, replyKeyboardOneTime: message.reply_markup.one_time_keyboard } : {}),
     ...(message.reply_markup && 'remove_keyboard' in message.reply_markup ? { replyKeyboard: null } : {}),
     edited: !!message.editedAt,
     deleted: !!message.deletedAt,
