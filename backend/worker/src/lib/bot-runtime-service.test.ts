@@ -23,7 +23,13 @@ const bot = {
 describe("SALLAM bot membership updates", () => {
   it("queues a privacy-safe my_chat_member update with a monotonic ID", async () => {
     const createdAt = new Date("2026-12-30T10:00:00.000Z");
-    const create = vi.fn().mockImplementation(async ({ data }) => ({ ...data, createdAt }));
+    const create = vi.fn().mockImplementation(async ({ data }: {
+      data: { botId: string; updateId: number; type: string; payload: Record<string, unknown> };
+    }) => ({ ...data, createdAt }));
+    const transaction = {
+      bot: { update: vi.fn().mockResolvedValue({ nextUpdateId: 2 }) },
+      botUpdate: { create },
+    };
     const db = {
       bot: {
         findFirst: vi.fn().mockResolvedValue({
@@ -43,10 +49,7 @@ describe("SALLAM bot membership updates", () => {
             id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f7", username: "owner", displayName: "Owner", isBot: false,
           }),
       },
-      $transaction: vi.fn(async (callback) => callback({
-        bot: { update: vi.fn().mockResolvedValue({ nextUpdateId: 2 }) },
-        botUpdate: { create },
-      })),
+      $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)),
     } as never;
 
     const result = await enqueueBotChatMemberUpdate(db, {
