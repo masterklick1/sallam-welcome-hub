@@ -921,7 +921,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
   if (!env.DATABASE_URL) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Bot runtime is not configured.");
   const url = new URL(request.url);
   const getMethods = ["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo", "/api/v1/bot-api/getChat", "/api/v1/bot-api/getChatMember", "/api/v1/bot-api/getChatAdministrators", "/api/v1/bot-api/getChatMemberCount", "/api/v1/bot-api/getChatHistory", "/api/v1/bot-api/getFile", "/api/v1/bot-api/downloadFile", "/api/v1/bot-api/getMyCommands"];
-  const postMethods = ["/api/v1/bot-api/forwardMessage", "/api/v1/bot-api/copyMessage", "/api/v1/bot-api/answerInlineQuery", "/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/sendChatAction", "/api/v1/bot-api/sendPhoto", "/api/v1/bot-api/sendVideo", "/api/v1/bot-api/sendDocument", "/api/v1/bot-api/sendAudio", "/api/v1/bot-api/sendVoice", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage", "/api/v1/bot-api/addChatMember", "/api/v1/bot-api/kickChatMember", "/api/v1/bot-api/promoteChatMember", "/api/v1/bot-api/demoteChatMember", "/api/v1/bot-api/setChatTitle", "/api/v1/bot-api/setChatDescription", "/api/v1/bot-api/editMessageText", "/api/v1/bot-api/editMessageCaption", "/api/v1/bot-api/editMessageReplyMarkup", "/api/v1/bot-api/deleteMessage", "/api/v1/bot-api/answerCallbackQuery", "/api/v1/bot-api/setMyCommands", "/api/v1/bot-api/deleteMyCommands"];
+  const postMethods = ["/api/v1/bot-api/leaveChat", "/api/v1/bot-api/exportChatInviteLink", "/api/v1/bot-api/forwardMessage", "/api/v1/bot-api/copyMessage", "/api/v1/bot-api/answerInlineQuery", "/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/sendChatAction", "/api/v1/bot-api/sendPhoto", "/api/v1/bot-api/sendVideo", "/api/v1/bot-api/sendDocument", "/api/v1/bot-api/sendAudio", "/api/v1/bot-api/sendVoice", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage", "/api/v1/bot-api/addChatMember", "/api/v1/bot-api/kickChatMember", "/api/v1/bot-api/promoteChatMember", "/api/v1/bot-api/demoteChatMember", "/api/v1/bot-api/setChatTitle", "/api/v1/bot-api/setChatDescription", "/api/v1/bot-api/editMessageText", "/api/v1/bot-api/editMessageCaption", "/api/v1/bot-api/editMessageReplyMarkup", "/api/v1/bot-api/deleteMessage", "/api/v1/bot-api/answerCallbackQuery", "/api/v1/bot-api/setMyCommands", "/api/v1/bot-api/deleteMyCommands"];
   if ((getMethods.includes(url.pathname) && request.method !== "GET") ||
       (postMethods.includes(url.pathname) && request.method !== "POST")) {
     throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
@@ -1170,6 +1170,30 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
         else await media.discardUpload(uploaded.uploadId).catch(() => undefined);
         throw error;
       }
+    }
+    if (url.pathname === "/api/v1/bot-api/leaveChat") {
+      const input = await readJsonBody(request);
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Chat details are invalid.");
+      }
+      const chatId = (input as Record<string, unknown>).chat_id;
+      await runtime.leaveChat(chatId);
+      if (typeof chatId === "string" && ctx) {
+        const memberIds = (await prisma.conversationMember.findMany({
+          where: { conversationId: chatId, leftAt: null },
+          select: { userId: true },
+        })).map((member) => member.userId);
+        ctx.waitUntil(publishRealtime(env, memberIds, { event: "conversation_updated", conversationId: chatId }));
+      }
+      return json({ success: true, data: { ok: true }, error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/exportChatInviteLink") {
+      const input = await readJsonBody(request);
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Chat details are invalid.");
+      }
+      const inviteLink = await runtime.exportChatInviteLink((input as Record<string, unknown>).chat_id);
+      return json({ success: true, data: { invite_link: inviteLink }, error: null });
     }
     if (url.pathname === "/api/v1/bot-api/forwardMessage" || url.pathname === "/api/v1/bot-api/copyMessage") {
       const input = await readJsonBody(request);
