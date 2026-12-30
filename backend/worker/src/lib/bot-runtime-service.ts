@@ -5,6 +5,23 @@ import { normalizeInlineKeyboard } from "./bot-inline-keyboard";
 import { normalizeInlineQueryAnswer } from "./bot-inline-query";
 
 type Db = PrismaClient;
+
+export const BOT_API_SUPPORTED_UPDATES = [
+  "message",
+  "edited_message",
+  "callback_query",
+  "inline_query",
+  "my_chat_member",
+] as const;
+
+export function normalizeBotAllowedUpdates(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length > 32 ||
+      value.some((item) => typeof item !== "string" ||
+        !BOT_API_SUPPORTED_UPDATES.includes(item as typeof BOT_API_SUPPORTED_UPDATES[number]))) {
+    throw new ApiError(422, "VALIDATION_FAILED", "allowed_updates must be a JSON array of supported update types.");
+  }
+  return value.length ? [...new Set(value as string[])] : null;
+}
 type RuntimeBot = {
   id: string;
   runtimeUserId: string;
@@ -562,6 +579,9 @@ export class BotRuntimeService {
     if (input.drop_pending_updates !== undefined && typeof input.drop_pending_updates !== "boolean") {
       throw new ApiError(422, "VALIDATION_FAILED", "drop_pending_updates must be a boolean.");
     }
+    if (input.allowed_updates !== undefined) {
+      throw new ApiError(422, "VALIDATION_FAILED", "setWebhook allowed_updates is not supported yet because webhook filters are not persisted. Use getUpdates allowed_updates with long polling.");
+    }
     const secretDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
     const secretHash = Array.from(new Uint8Array(secretDigest), (byte) => byte.toString(16).padStart(2, "0")).join("");
     await this.db.$transaction(async (tx) => {
@@ -623,12 +643,7 @@ export class BotRuntimeService {
     if (allowedUpdatesValue !== null && allowedUpdatesValue !== "") {
       try {
         const parsed: unknown = JSON.parse(allowedUpdatesValue);
-        const supportedUpdates = new Set(["message", "callback_query", "inline_query"]);
-        if (!Array.isArray(parsed) || parsed.length > 32 ||
-            parsed.some((item) => typeof item !== "string" || !supportedUpdates.has(item))) {
-          throw new Error("invalid");
-        }
-        allowedUpdates = parsed.length ? [...new Set(parsed)] : null;
+        allowedUpdates = normalizeBotAllowedUpdates(parsed);
       } catch {
         throw new ApiError(422, "VALIDATION_FAILED", "allowed_updates must be a JSON array of update types.");
       }
