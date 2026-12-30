@@ -658,7 +658,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       const parts = path.split("/");
       const input = await readJsonBody(request) as Record<string, unknown>;
       const result = await service.changeGroupMemberRole(parts[4]!, parts[6]!, input.role);
-      if (result.targetIsBot) {
+      if (result.targetIsBot && result.previousRole !== result.role) {
         const targetBot = await prisma.bot.findFirst({ where: { runtimeUserId: result.userId }, select: { id: true } });
         if (targetBot) await enqueueBotChatMemberUpdate(prisma, {
           botId: targetBot.id, conversationId: result.conversationId, actorUserId: session.userId,
@@ -1047,7 +1047,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       const chatService = new ChatService(prisma, runtime.botRuntimeUserId);
       const role = url.pathname.endsWith("/promoteChatMember") ? "ADMIN" : "MEMBER";
       const result = await chatService.changeGroupMemberRole(chatId, userId, role);
-      if (userId === runtime.botRuntimeUserId && result.targetIsBot) {
+      if (userId === runtime.botRuntimeUserId && result.targetIsBot && result.previousRole !== result.role) {
         await enqueueBotChatMemberUpdate(prisma, {
           botId: runtime.botId, conversationId: result.conversationId, actorUserId: runtime.botRuntimeUserId,
           oldStatus: result.previousRole === "ADMIN" ? "administrator" : "member",
