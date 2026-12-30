@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { filterBotCommands, parseBotCommandDraft, shouldSendBotCommandAsText } from './bot-commands-mode'
+import { filterBotCommands, parseBotCommandDraft } from './bot-commands-mode'
+import { pickInlineResultForSend } from './bot-inline-mode'
 
 const commands = [
   { command: 'start', description: 'Start the bot' },
@@ -20,8 +21,8 @@ describe('bot command composer helpers', () => {
     expect(filterBotCommands(commands, 'change').map((item) => item.command)).toEqual(['settings'])
   })
 
-  it('keeps slash commands and ordinary @mentions on the normal send path', () => {
-    expect(shouldSendBotCommandAsText('/start hello')).toBe(true)
-    expect(shouldSendBotCommandAsText('@farrukh привет')).toBe(false)
+  it('does not intercept slash commands or ordinary @mentions as inline results', () => {
+    expect(pickInlineResultForSend('/start hello', null)).toBeNull()
+    expect(pickInlineResultForSend('@farrukh привет', null)).toBeNull()
   })
 })
