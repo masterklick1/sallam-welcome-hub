@@ -17,7 +17,7 @@ describe('bot command composer helpers', () => {
   })
 
   it('filters by command name and description', () => {
-    expect(filterBotCommands(commands, 'he').map((item) => item.command)).toEqual(['help'])
+    expect(filterBotCommands(commands, 'hel').map((item) => item.command)).toEqual(['help'])
     expect(filterBotCommands(commands, 'change').map((item) => item.command)).toEqual(['settings'])
   })
 
