@@ -6,7 +6,8 @@ import { publishSallamTyping } from '@/lib/sallam-realtime'
 import { formatVoiceTime } from './VoicePlayer'
 import { Send, Smile, Mic, ImagePlus, X, Bold, Italic, Strikethrough, Code, Link, Trash2, Bot, Loader2 } from 'lucide-react'
 import EmojiStickerPicker from './EmojiStickerPicker'
-import { discoverBots, type PublicBot } from '@/lib/bot-directory-api'
+import { discoverBots, fetchBotPublicCommands, type BotCommand, type PublicBot } from '@/lib/bot-directory-api'
+import { filterBotCommands, parseBotCommandDraft } from '@/lib/bot-commands-mode'
 import { createBotInlineQuery, type BotInlineArticle } from '@/lib/bot-api'
 import { parseBotInlineQueryDraft, pickInlineResultForSend, botInlineQueryThrottle } from '@/lib/bot-inline-mode'
 
@@ -175,6 +176,17 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
   const inlinePendingEventsRef = useRef(new Map<string, { botId: string; inlineQueryId: string; results: unknown }>())
   const inlineBotCacheRef = useRef(new Map<string, PublicBot>())
   const inlineResponseTimerRef = useRef<number | null>(null)
+  const commandCacheRef = useRef(new Map<string, BotCommand[]>())
+  const [botCommands, setBotCommands] = useState<BotCommand[]>([])
+  const [commandMenuOpen, setCommandMenuOpen] = useState(false)
+  const [selectedCommandIndex, setSelectedCommandIndex] = useState(0)
+  const activeBotId = chats.find((chat) => chat.id === activeChatId)?.botId ?? null
+  const commandQuery = parseBotCommandDraft(inlineDraft)
+  const filteredCommands = commandMenuOpen && commandQuery !== null
+    ? filterBotCommands(botCommands, commandQuery)
+    : []
+  const commandsMenuVisible = sallamMode && !isE2EEChat && !editingMessageId && !!activeBotId && filteredCommands.length > 0
+
 
   // ── Voice messages ───────────────────────────────────────
   // Hold the microphone to record and release to send; slide left to cancel.
@@ -365,6 +377,29 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
     window.addEventListener('sallam-bot-inline-results', handleInlineResults)
     return () => window.removeEventListener('sallam-bot-inline-results', handleInlineResults)
   }, [])
+
+  // Public commands are fetched once per bot and cached for the lifetime of this composer.
+  useEffect(() => {
+    setBotCommands([])
+    setCommandMenuOpen(false)
+    if (!sallamMode || isE2EEChat || !activeBotId) return
+    const cached = commandCacheRef.current.get(activeBotId)
+    if (cached) { setBotCommands(cached); return }
+    let active = true
+    void fetchBotPublicCommands(activeBotId).then((commands) => {
+      commandCacheRef.current.set(activeBotId, commands)
+      if (active) setBotCommands(commands)
+    }).catch(() => {
+      if (active) setBotCommands([])
+    })
+    return () => { active = false }
+  }, [activeBotId, sallamMode, isE2EEChat])
+
+  useEffect(() => {
+    if (commandQuery === null || editingMessageId || !activeBotId) setCommandMenuOpen(false)
+    else setCommandMenuOpen(true)
+    setSelectedCommandIndex(0)
+  }, [commandQuery, editingMessageId, activeBotId])
 
   // Inline Mode is intentionally limited to ordinary SALLAM chats. It uses the
   // existing authenticated bot discovery/query APIs and the existing message send path.
@@ -587,6 +622,26 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
   }
 
   // в”Ђв”Ђ Image в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+  const selectBotCommand = (command: BotCommand) => {
+    const editor = editorRef.current
+    if (!editor) return
+    editor.textContent = `/${command.command} `
+    setInlineDraft(editor.textContent)
+    setIsEmpty(false)
+    setCommandMenuOpen(false)
+    requestAnimationFrame(() => focusEnd(editor))
+  }
+
+  const openBotCommands = () => {
+    const editor = editorRef.current
+    if (!editor) return
+    if (!(editor.textContent ?? '').trim()) editor.textContent = '/'
+    setInlineDraft(editor.textContent ?? '/')
+    setCommandMenuOpen(true)
+    editor.focus()
+    requestAnimationFrame(() => focusEnd(editor))
+  }
+
   const handlePickImage = () => imageInputRef.current?.click()
 
   const handleAttachmentSend = async (file: File) => {
@@ -678,6 +733,29 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
 
   // в”Ђв”Ђ Keyboard shortcuts в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (commandsMenuVisible) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        setSelectedCommandIndex((index) => (index + 1) % filteredCommands.length)
+        return
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        setSelectedCommandIndex((index) => (index - 1 + filteredCommands.length) % filteredCommands.length)
+        return
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setCommandMenuOpen(false)
+        return
+      }
+      if (e.key === 'Tab') {
+        e.preventDefault()
+        const item = filteredCommands[selectedCommandIndex]
+        if (item) selectBotCommand(item)
+        return
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       handleSend()
@@ -902,6 +980,20 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
         </div>
       )}
 
+      {commandsMenuVisible && (
+        <div className="mx-3 mb-2 max-h-52 overflow-y-auto rounded-2xl border border-brand/20 bg-white/95 p-1 shadow-xl dark:border-brand/25 dark:bg-[#172331]" role="listbox" aria-label={t('bot.commands.title')}>
+          {filteredCommands.map((command, index) => (
+            <button key={command.command} type="button" role="option" aria-selected={index === selectedCommandIndex}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => selectBotCommand(command)}
+              className={`flex w-full items-start gap-2 rounded-xl px-3 py-2 text-left ${index === selectedCommandIndex ? 'bg-brand/10' : 'hover:bg-brand/5'}`}>
+              <span className="shrink-0 text-sm font-semibold text-brand">/{command.command}</span>
+              <span className="min-w-0 text-xs text-gray-500 dark:text-gray-400">{command.description}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {sallamMode && inlineState && (
         <div className="mx-3 mb-2 overflow-hidden rounded-2xl border border-brand/20 bg-white/95 shadow-xl dark:border-brand/25 dark:bg-[#172331]" role="region" aria-label={t('bot.inline.title')}>
           <div className="flex items-center gap-2 border-b border-black/5 px-3 py-2 dark:border-white/10">
@@ -948,6 +1040,14 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
           }`}>
           <Smile size={22} />
         </button>
+
+        {sallamMode && !isE2EEChat && activeBotId && botCommands.length > 0 && (
+          <button type="button" onPointerDown={(event) => event.preventDefault()} onClick={openBotCommands}
+            aria-label={t('bot.commands.open')} title={t('bot.commands.open')}
+            className="w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 text-brand hover:bg-white dark:hover:bg-surface-dark transition-all tap-target shadow-sm">
+            <span className="text-lg font-semibold">/</span>
+          </button>
+        )}
 
         <button type="button" onClick={handlePickImage}
           className="sgo-attachment-trigger w-10 h-10 rounded-full flex items-center justify-center bg-white/70 dark:bg-surface-variant-dark/60 text-gray-500 dark:text-gray-300 hover:bg-white dark:hover:bg-surface-dark transition-all duration-200 tap-target shadow-sm"
