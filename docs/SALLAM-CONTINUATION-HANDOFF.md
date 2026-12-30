@@ -406,5 +406,5 @@ Begin a source-level audit of Bot API polling behavior and client usage:
 - Added RU/EN/UZ/KK/TG translations for the bot directory and slash-command menu; the directory screen now uses `useT()`.
 - Added focused unit tests for inline webhook signals, public command access, receipt cleanup, and command filtering/ordinary-send behavior.
 - Updated `docs/backend/BOT_RUNTIME_IDENTITY.md`.
-- Validation is pending: Worker bot tests, root `bun run test --maxWorkers=2`, SALLAM tests, client typecheck, Worker typecheck/build. Do not merge or deploy until all checks are green and user explicitly approves.
+- CI on PR #281 head `25e8a2d`: Worker typecheck, Wrangler dry-run validation, Worker tests, Prisma validation, SALLAM TypeScript check, SALLAM unit tests, and SALLAM production build all passed. Root `bun run test --maxWorkers=2` and the dedicated root `tsconfig.sallam.json` command were not separately run by the current workflows. No merge or deploy; await explicit user approval.
 - Protected files remain out of scope: `scripts/sallam-adapter.ts`, `realtime-store.ts`, `MediaService`, `isHumanCallPair`, `wrangler.jsonc`, `chatStore.ts`, E2EE paths, and the legacy Tinode safety checks.
