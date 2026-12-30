@@ -166,7 +166,7 @@ export class BotRuntimeService {
       throw new ApiError(400, "BAD_REQUEST", "Messages from encrypted chats cannot be forwarded or copied.");
     }
     const message = await this.db.message.findFirst({
-      where: { id: messageId, conversationId: fromChatId, deletedAt: null },
+      where: { id: messageId, conversationId: fromChatId, deletedAt: null, kind: { not: "SYSTEM" } },
       select: {
         id: true,
         text: true,
