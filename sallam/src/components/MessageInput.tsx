@@ -161,6 +161,13 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
   } = useChatStore()
   const t = useT()
   const isE2EEChat = chats.find((chat) => chat.id === activeChatId)?.encryptionMode === 'E2EE'
+  const activeChatMessages = activeChatId ? messages[activeChatId] ?? [] : []
+  const replyKeyboardMessage = sallamMode && !isE2EEChat
+    ? [...activeChatMessages].reverse().find((message) => message.replyKeyboard !== undefined)
+    : undefined
+  const replyKeyboard = replyKeyboardMessage?.replyKeyboard ?? null
+  const [hiddenReplyKeyboardMessageId, setHiddenReplyKeyboardMessageId] = useState<string | null>(null)
+  useEffect(() => { setHiddenReplyKeyboardMessageId(null) }, [activeChatId, replyKeyboardMessage?.id])
   const [inlineDraft, setInlineDraft] = useState('')
   const [inlineState, setInlineState] = useState<{
     username: string
@@ -549,6 +556,18 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
   }, [editingMessageId])
 
   // в”Ђв”Ђ Send в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+  const handleReplyKeyboardPress = async (text: string) => {
+    try {
+      await sendMessage(text)
+      if (replyKeyboardMessage?.replyKeyboardOneTime) {
+        setHiddenReplyKeyboardMessageId(replyKeyboardMessage.id)
+      }
+    } catch (error) {
+      console.error('Reply keyboard send failed:', error)
+      window.alert(error instanceof Error ? error.message : 'Не удалось отправить ответ. Попробуйте ещё раз.')
+    }
+  }
+
   const handleSelectInlineResult = async (result: BotInlineArticle) => {
     const text = result.input_message_content.message_text
     clearEditor()
@@ -947,6 +966,28 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
             className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/5 transition-all">
             <X size={16} className="text-gray-500 dark:text-gray-400" />
           </button>
+        </div>
+      )}
+
+      {/* Bot reply keyboard stays above the composer until replaced or removed by the bot. */}
+      {sallamMode && !isE2EEChat && replyKeyboard?.keyboard?.length &&
+        hiddenReplyKeyboardMessageId !== replyKeyboardMessage?.id && (
+        <div className={`mb-2 grid gap-1.5 rounded-xl border border-slate-200 bg-slate-50/90 p-2 dark:border-slate-700 dark:bg-slate-900/60 ${replyKeyboardMessage?.replyKeyboardResize ? 'max-w-xl' : ''}`}>
+          {replyKeyboard.keyboard.map((row, rowIndex) => (
+            <div key={rowIndex} className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${row.length}, minmax(0, 1fr))` }}>
+              {row.map((buttonText, buttonIndex) => (
+                <button
+                  key={`${rowIndex}:${buttonIndex}`}
+                  type="button"
+                  onClick={() => { void handleReplyKeyboardPress(buttonText) }}
+                  className="min-h-10 rounded-lg border border-brand/15 bg-white px-3 py-2 text-sm font-medium text-gray-800 shadow-sm transition-colors hover:bg-brand/5 active:bg-brand/10 dark:border-slate-600 dark:bg-slate-800 dark:text-gray-100 dark:hover:bg-slate-700"
+                  aria-label={buttonText}
+                >
+                  {buttonText}
+                </button>
+              ))}
+            </div>
+          ))}
         </div>
       )}
 
