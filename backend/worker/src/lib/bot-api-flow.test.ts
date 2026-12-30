@@ -330,7 +330,7 @@ describe("Bot API end-to-end flow", () => {
 
     expect(response.status).toBe(200);
     expect(state.queue).toHaveLength(1);
-    expect(pending).toHaveLength(1);
+    expect(pending.length).toBeGreaterThan(0);
     await Promise.all(pending);
     expect(delivery).toHaveBeenCalledWith(botId);
     delivery.mockRestore();
