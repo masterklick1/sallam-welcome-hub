@@ -3,6 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   createDatabase: vi.fn(),
   sendMessage: vi.fn(),
+  authenticate: vi.fn(),
+  editMessage: vi.fn(),
+  deleteMessage: vi.fn(),
+  loadFullMessage: vi.fn(),
+  createBotMessageEditDispatcher: vi.fn(),
 }));
 
 vi.mock("./database", () => ({
@@ -16,7 +21,33 @@ vi.mock("./chat-service", () => ({
     sendMessage(...args: unknown[]) {
       return mocks.sendMessage(...args);
     }
+    loadFullMessage(...args: unknown[]) {
+      return mocks.loadFullMessage(...args);
+    }
   },
+}));
+
+vi.mock("./auth-service", () => ({
+  AuthService: class {
+    authenticate(...args: unknown[]) {
+      return mocks.authenticate(...args);
+    }
+  },
+}));
+
+vi.mock("./message-mutation-service", () => ({
+  MessageMutationService: class {
+    editMessage(...args: unknown[]) {
+      return mocks.editMessage(...args);
+    }
+    deleteMessage(...args: unknown[]) {
+      return mocks.deleteMessage(...args);
+    }
+  },
+}));
+
+vi.mock("./bot-message-edit-dispatch", () => ({
+  createBotMessageEditDispatcher: (...args: unknown[]) => mocks.createBotMessageEditDispatcher(...args),
 }));
 
 import worker, { type Env } from "../index";
@@ -140,6 +171,7 @@ function makeEnv(db: unknown): Env {
     ALLOWED_ORIGINS: "http://localhost:5173",
     DATABASE_URL: "postgresql://test.invalid/sallam",
     BOT_RUNTIME_ENABLED: "true",
+    SALLAM_ACCESS_TOKEN_SECRET: "test-access-token-secret-at-least-32-characters",
     BOT_API_RATE_LIMITER: limiter,
     BOT_API_POLL_RATE_LIMITER: limiter,
     BOT_API_WRITE_RATE_LIMITER: limiter,
@@ -427,6 +459,106 @@ describe("Bot API end-to-end flow", () => {
 
     expect(response.status).toBe(409);
     expect(state.findMany).not.toHaveBeenCalled();
+  });
+
+
+  it("dispatches edited_message only after a successful human HTTP PATCH", async () => {
+    const state = await makeState();
+    const env = makeEnv(state.db);
+    const messageId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8";
+    const humanId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f9";
+    const createdAt = new Date("2026-12-29T08:00:00.000Z");
+    const editedAt = new Date("2026-12-29T08:10:00.000Z");
+    mocks.authenticate.mockResolvedValue({ userId: humanId, sessionId: "session-1", deviceId: "device-1" });
+    mocks.editMessage.mockResolvedValue({
+      id: messageId, conversationId, senderId: humanId, kind: "TEXT",
+      text: "Edited through HTTP", createdAt, editedAt,
+    });
+    mocks.loadFullMessage.mockResolvedValue({ id: messageId, conversationId, senderId: humanId, receipts: [] });
+    const dispatch = vi.fn().mockResolvedValue(undefined);
+    mocks.createBotMessageEditDispatcher.mockReturnValue(dispatch);
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (promise: Promise<unknown>) => { pending.push(promise); } } as ExecutionContext;
+
+    const response = await worker.fetch(new Request(
+      `https://api.example.test/api/v1/messages/${messageId}`,
+      {
+        method: "PATCH",
+        headers: { authorization: "Bearer test-access-token", "content-type": "application/json" },
+        body: JSON.stringify({ text: "Edited through HTTP" }),
+      },
+    ), env, ctx);
+
+    expect(response.status).toBe(200);
+    expect(mocks.editMessage).toHaveBeenCalledWith(messageId, { text: "Edited through HTTP" });
+    expect(mocks.createBotMessageEditDispatcher).toHaveBeenCalledWith(state.db, true);
+    await Promise.all(pending);
+    expect(dispatch).toHaveBeenCalledWith({
+      senderId: humanId, conversationId, messageId, text: "Edited through HTTP",
+      createdAt: createdAt.toISOString(), editedAt: editedAt.toISOString(),
+    });
+  });
+
+  it("does not dispatch edited_message when an HTTP edit fails or a message is deleted", async () => {
+    const state = await makeState();
+    const env = makeEnv(state.db);
+    const messageId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8";
+    mocks.authenticate.mockResolvedValue({ userId: "human-user", sessionId: "session-1", deviceId: "device-1" });
+    const dispatch = vi.fn().mockResolvedValue(undefined);
+    mocks.createBotMessageEditDispatcher.mockReturnValue(dispatch);
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (promise: Promise<unknown>) => { pending.push(promise); } } as ExecutionContext;
+
+    mocks.editMessage.mockRejectedValueOnce(new Error("edit rejected"));
+    const failedEdit = await worker.fetch(new Request(
+      `https://api.example.test/api/v1/messages/${messageId}`,
+      {
+        method: "PATCH",
+        headers: { authorization: "Bearer test-access-token", "content-type": "application/json" },
+        body: JSON.stringify({ text: "Not saved" }),
+      },
+    ), env, ctx);
+    expect(failedEdit.status).toBe(500);
+
+    mocks.deleteMessage.mockResolvedValueOnce({
+      id: messageId, conversationId, senderId: "human-user", deletedAt: new Date().toISOString(),
+    });
+    mocks.loadFullMessage.mockResolvedValueOnce({ id: messageId, conversationId, senderId: "human-user", receipts: [] });
+    const deleted = await worker.fetch(new Request(
+      `https://api.example.test/api/v1/messages/${messageId}`,
+      { method: "DELETE", headers: { authorization: "Bearer test-access-token" } },
+    ), env, ctx);
+    expect(deleted.status).toBe(200);
+    await Promise.all(pending);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("returns both edited_message and my_chat_member when both are allowed", async () => {
+    const state = await makeState();
+    const env = makeEnv(state.db);
+    const botService = new BotService(state.db as never, ownerId);
+    await botService.createUpdate(botId, {
+      chat_id: conversationId, text: "Edited update", message_id: "edited-message-1",
+      from_user_id: "human-user-1", edited_at: "2026-12-30T08:00:00.000Z",
+    }, "edited_message");
+
+    const leaveResponse = await worker.fetch(new Request(
+      "https://api.example.test/api/v1/bot-api/leaveChat",
+      {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ chat_id: conversationId }),
+      },
+    ), env);
+    expect(leaveResponse.status).toBe(200);
+
+    const pollResponse = await worker.fetch(new Request(
+      "https://api.example.test/api/v1/bot-api/getUpdates?allowed_updates=%5B%22edited_message%22%2C%22my_chat_member%22%5D",
+      { headers: { authorization: `Bearer ${token}` } },
+    ), env);
+    const polled = await pollResponse.json() as { data: Array<{ type: string }> };
+    expect(pollResponse.status).toBe(200);
+    expect(polled.data.map((update) => update.type)).toEqual(["edited_message", "my_chat_member"]);
   });
 
 });
