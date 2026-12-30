@@ -826,7 +826,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
         const senderId = typeof changed.senderId === "string" ? [changed.senderId] : [];
         realtimeRecipients = [...new Set([...receiptsOf(changed).map((receipt) => receipt.userId), ...senderId, session.userId])];
 
-        if (request.method === "PATCH" && /^\\/api\\/v1\\/messages\\/[0-9a-f-]{36}$/i.test(path) && ctx && isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) {
+        if (request.method === "PATCH" && ctx && isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) {
           const edited = data as { id?: unknown; text?: unknown; createdAt?: unknown; editedAt?: unknown };
           const createdAt = edited.createdAt instanceof Date
             ? edited.createdAt.toISOString()
@@ -842,8 +842,8 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
                 await createBotMessageEditDispatcher(botDb, isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED))({
                   senderId: session.userId,
                   conversationId,
-                  messageId: edited.id,
-                  text: edited.text,
+                  messageId: edited.id as string,
+                  text: edited.text as string,
                   createdAt,
                   editedAt,
                 });
