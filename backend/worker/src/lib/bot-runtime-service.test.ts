@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { hashOpaqueToken } from "./auth-crypto";
-import { BotRuntimeService, isolateBotUpdateFailure, normalizeBotAllowedUpdates, requireBotClientMessageId } from "./bot-runtime-service";
+import { BotRuntimeService, enqueueBotChatMemberUpdate, isolateBotUpdateFailure, normalizeBotAllowedUpdates, requireBotClientMessageId } from "./bot-runtime-service";
 
 const token = "sgo_bot_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijk";
 const bot = {
@@ -19,6 +19,65 @@ const bot = {
   webhookLastDeliveryAt: null as Date | null,
   nextUpdateId: 1,
 };
+
+describe("SALLAM bot membership updates", () => {
+  it("queues a privacy-safe my_chat_member update with a monotonic ID", async () => {
+    const createdAt = new Date("2026-12-30T10:00:00.000Z");
+    const create = vi.fn().mockImplementation(async ({ data }) => ({ ...data, createdAt }));
+    const db = {
+      bot: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: bot.id, runtimeUserId: bot.runtimeUserId, username: bot.username,
+          displayName: bot.displayName, webhookUrl: null, webhookSecretHash: null,
+        }),
+      },
+      conversation: {
+        findFirst: vi.fn().mockResolvedValue({ id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6", title: "Support" }),
+      },
+      user: {
+        findFirst: vi.fn()
+          .mockResolvedValueOnce({
+            id: bot.runtimeUserId, username: bot.username, displayName: bot.displayName, isBot: true,
+          })
+          .mockResolvedValueOnce({
+            id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f7", username: "owner", displayName: "Owner", isBot: false,
+          }),
+      },
+      $transaction: vi.fn(async (callback) => callback({
+        bot: { update: vi.fn().mockResolvedValue({ nextUpdateId: 2 }) },
+        botUpdate: { create },
+      })),
+    } as never;
+
+    const result = await enqueueBotChatMemberUpdate(db, {
+      botId: bot.id,
+      conversationId: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6",
+      actorUserId: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f7",
+      oldStatus: "left",
+      newStatus: "member",
+    });
+
+    expect(result).toEqual({ update_id: 1, webhook: false });
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        botId: bot.id,
+        updateId: 1,
+        type: "my_chat_member",
+        payload: expect.objectContaining({
+          update_id: 1,
+          type: "my_chat_member",
+          my_chat_member: expect.objectContaining({
+            chat: { id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6", type: "group", title: "Support" },
+            from: { id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f7", is_bot: false, username: "owner", first_name: "Owner" },
+            old_chat_member: { user: { id: bot.runtimeUserId, is_bot: true, username: bot.username, first_name: bot.displayName }, status: "left" },
+            new_chat_member: { user: { id: bot.runtimeUserId, is_bot: true, username: bot.username, first_name: bot.displayName }, status: "member" },
+          }),
+        }),
+      }),
+    });
+    expect(JSON.stringify(create.mock.calls[0]?.[0])).not.toContain("email");
+  });
+});
 
 describe("SALLAM bot runtime polling", () => {
   it("authenticates the exact bot token and returns only public bot metadata", async () => {
