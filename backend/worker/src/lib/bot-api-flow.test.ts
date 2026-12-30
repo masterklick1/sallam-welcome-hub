@@ -44,7 +44,7 @@ async function makeState(webhookUrl: string | null = null) {
     apiTokenPrefix: token.slice(0, 16),
     apiTokenRevokedAt: null,
     webhookUrl,
-    webhookSecretHash: null,
+    webhookSecretHash: webhookUrl ? "test-webhook-secret-hash" : null,
     webhookLastStatus: null,
     webhookLastError: null,
     webhookLastDeliveryAt: null,
