@@ -253,6 +253,9 @@ Implemented first slice:
 - No schema change, migration, E2EE, MediaService, realtime-store, or normal
   message-delivery pipeline changes were made.
 
+System messages (`kind: SYSTEM`) are excluded from the source-message lookup and
+cannot be forwarded or copied.
+
 Validation still pending: run Worker tests/typecheck and verify the rendered
 forwarded marker in the SALLAM client before treating this slice as complete.
 The remaining Stage 2 methods and reply-keyboard UI are not yet implemented.
