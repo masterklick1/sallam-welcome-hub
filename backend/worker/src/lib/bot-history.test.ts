@@ -30,7 +30,10 @@ describe("loadBotConversationHistory", () => {
       where: expect.objectContaining({
         conversationId: "group-123",
         id: { not: "current-message" },
-        createdAt: { gte: joinedAt },
+        createdAt: {
+          gte: joinedAt,
+          lte: new Date(incoming.createdAt),
+        },
         conversation: {
           encryptionMode: "PLAINTEXT",
           type: { in: ["DIRECT", "GROUP"] },

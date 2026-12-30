@@ -6,7 +6,8 @@ type BotHistoryDatabase = Pick<PrismaClient, "message" | "conversationMember">;
 
 /**
  * Loads recent plaintext context visible to a bot in its current chat.
- * Group context is limited to messages sent after the bot joined the chat.
+ * Group context is limited to messages sent after the bot joined the chat
+ * and no later than the message that triggered this reply.
  * Encrypted conversations are deliberately excluded.
  */
 export async function loadBotConversationHistory(
@@ -28,7 +29,10 @@ export async function loadBotConversationHistory(
     where: {
       conversationId: incoming.conversationId,
       id: { not: incoming.messageId },
-      createdAt: { gte: membership.joinedAt },
+      createdAt: {
+        gte: membership.joinedAt,
+        lte: new Date(incoming.createdAt),
+      },
       deletedAt: null,
       text: { not: null },
       conversation: {
