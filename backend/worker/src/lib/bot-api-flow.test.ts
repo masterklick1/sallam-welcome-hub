@@ -312,6 +312,30 @@ describe("Bot API end-to-end flow", () => {
     expect(polled.data).toMatchObject([{ type: "my_chat_member" }]);
   });
 
+  it("immediately dispatches queued my_chat_member updates to webhook bots", async () => {
+    const state = await makeState("https://bot.example.test/webhook");
+    const env = makeEnv(state.db);
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (promise: Promise<unknown>) => { pending.push(promise); } } as ExecutionContext;
+    const delivery = vi.spyOn(BotService.prototype, "deliverWebhook").mockResolvedValue({ ok: true } as never);
+
+    const response = await worker.fetch(new Request(
+      "https://api.example.test/api/v1/bot-api/leaveChat",
+      {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ chat_id: conversationId }),
+      },
+    ), env, ctx);
+
+    expect(response.status).toBe(200);
+    expect(state.queue).toHaveLength(1);
+    expect(pending).toHaveLength(1);
+    await Promise.all(pending);
+    expect(delivery).toHaveBeenCalledWith(botId);
+    delivery.mockRestore();
+  });
+
   it("sends a reply keyboard through the HTTP sendMessage flow", async () => {
     const state = await makeState();
     const env = makeEnv(state.db);
@@ -380,7 +404,7 @@ describe("Bot API end-to-end flow", () => {
           method: "POST",
           headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
           body: JSON.stringify({
-            from_chat_id: sourceChatId, chat_id: conversationId, message_id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f9",
+            from_chat_id: ` ${sourceChatId} `, chat_id: ` ${conversationId} `, message_id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f9",
             client_message_id: `bot-transfer-${method}`,
           }),
         },
