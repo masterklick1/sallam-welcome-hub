@@ -42,7 +42,9 @@ export interface Message {
   isEncrypted?: boolean
   isForwarded?: boolean
   inlineKeyboard?: Array<Array<{ text: string; callback_data?: string; url?: string }>>
-  replyKeyboard?: { keyboard: string[][]; resize_keyboard?: boolean; one_time_keyboard?: boolean } | null
+  replyKeyboard?: { keyboard: string[][] } | null
+  replyKeyboardResize?: boolean
+  replyKeyboardOneTime?: boolean
   expiresAt?: Date | null
   // Reply
   replyTo?: {
