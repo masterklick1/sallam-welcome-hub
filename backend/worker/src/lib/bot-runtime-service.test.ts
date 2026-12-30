@@ -1007,6 +1007,8 @@ describe("SALLAM bot runtime message transfer lookup", () => {
 });
 
 
+describe("SALLAM bot runtime system message transfer guard", () => {
+
   it("does not return system messages for forwarding or copying", async () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const fromChatId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6";
@@ -1028,3 +1030,5 @@ describe("SALLAM bot runtime message transfer lookup", () => {
       where: { id: messageId, conversationId: fromChatId, deletedAt: null, kind: { not: "SYSTEM" } },
     }));
   });
+
+});
