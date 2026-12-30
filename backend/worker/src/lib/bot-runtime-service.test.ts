@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { hashOpaqueToken } from "./auth-crypto";
-import { BotRuntimeService, isolateBotUpdateFailure, requireBotClientMessageId } from "./bot-runtime-service";
+import { BotRuntimeService, isolateBotUpdateFailure, normalizeBotAllowedUpdates, requireBotClientMessageId } from "./bot-runtime-service";
 
 const token = "sgo_bot_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijk";
 const bot = {
@@ -1078,5 +1078,18 @@ describe("SALLAM Bot API group membership methods", () => {
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
     await expect(runtime.exportChatInviteLink("7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6"))
       .resolves.toBe("https://sallam-go.lovable.app/invite/ABCDEFGHIJKLMNOPQRST");
+  });
+});
+
+
+describe("SALLAM Bot API allowed_updates", () => {
+  it("accepts the supported update types and removes duplicates", () => {
+    expect(normalizeBotAllowedUpdates([
+      "message", "edited_message", "callback_query", "inline_query", "my_chat_member", "message",
+    ])).toEqual(["message", "edited_message", "callback_query", "inline_query", "my_chat_member"]);
+  });
+
+  it("rejects unsupported update types", () => {
+    expect(() => normalizeBotAllowedUpdates(["channel_post"])).toThrowError();
   });
 });
