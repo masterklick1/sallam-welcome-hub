@@ -63,3 +63,39 @@ describe("Bot inline query creation", () => {
     expect(transaction).not.toHaveBeenCalled();
   });
 });
+
+describe("Bot inline query webhook signal", () => {
+  async function create(webhook: boolean) {
+    const tx = vi.fn(async (callback: (tx: unknown) => unknown) => callback({
+      bot: { update: vi.fn().mockResolvedValue({ nextUpdateId: 12 }) },
+      botInlineQuery: { create: vi.fn().mockResolvedValue({}) },
+      botUpdate: { create: vi.fn().mockResolvedValue({}) },
+    }));
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({
+        id: "bot-id", ownerUserId: "owner-id", username: "helper_bot",
+        webhookUrl: webhook ? "https://hooks.example.test/bot" : null,
+        webhookSecretHash: webhook ? "a".repeat(64) : null,
+      }) },
+      user: { findFirst: vi.fn().mockResolvedValue({ id: "requester-id", username: "person", displayName: "Person" }) },
+      botInlineQuery: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }), count: vi.fn().mockResolvedValue(0) },
+      $transaction: tx,
+    } as never;
+    return { db, findBot: db.bot.findFirst };
+  }
+
+  it("returns the owner as an internal signal for a configured webhook", async () => {
+    const state = await create(true);
+    const result = await createBotInlineQuery(state.db, "bot-id", "requester-id", { query: "hello" });
+    expect(result).toMatchObject({ delivery: "webhook", _webhookOwnerUserId: "owner-id" });
+    expect(state.findBot).toHaveBeenCalledWith(expect.objectContaining({
+      select: expect.objectContaining({ ownerUserId: true }),
+    }));
+  });
+
+  it("does not return a webhook owner for polling delivery", async () => {
+    const state = await create(false);
+    const result = await createBotInlineQuery(state.db, "bot-id", "requester-id", { query: "hello" });
+    expect(result).toMatchObject({ delivery: "polling", _webhookOwnerUserId: null });
+  });
+});
