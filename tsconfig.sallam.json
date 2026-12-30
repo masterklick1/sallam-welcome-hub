@@ -27,6 +27,7 @@
   },
   "include": [
     "sallam/src/**/*.ts",
-    "sallam/src/**/*.tsx"
+    "sallam/src/**/*.tsx",
+    "src/test/sallam-stickers.test.ts"
   ]
 }

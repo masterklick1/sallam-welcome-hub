@@ -7,9 +7,9 @@ type Mapped = { stickerId?: string; text: string; deleted?: boolean };
 import { mapSallamMessageToMessage } from "../../sallam/src/lib/sallam-chat-adapter";
 
 const base = {
-  id: "sticker-message", conversationId: "chat-1", senderId: "peer", kind: "TEXT",
+  id: "sticker-message", conversationId: "chat-1", senderId: "peer", kind: "TEXT" as const,
   createdAt: "2026-12-25T10:00:00.000Z",
-  sender: { id: "peer", username: "peer", displayName: "Peer" },
+  sender: { id: "peer", username: "peer", displayName: "Peer", sallamGoNumber: "+999000000001" },
 };
 
 describe("SALLAM sticker message contract", () => {
