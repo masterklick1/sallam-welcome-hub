@@ -180,6 +180,7 @@ const ru = {
 
   'input.unsupported': 'Поддерживаются изображения и PDF-файлы.',
   'input.sendFailed': 'Не удалось отправить файл.',
+  'input.replySendFailed': 'Не удалось отправить ответ. Попробуйте ещё раз.',
   'input.sampleText': 'текст',
   'input.replyTo': 'Ответ: {name}',
   'input.user': 'Пользователь',
@@ -385,6 +386,7 @@ const en: Record<BaseTranslationKey, string> = {
 
   'input.unsupported': 'Only images and PDF files are supported.',
   'input.sendFailed': 'Couldn’t send the file.',
+  'input.replySendFailed': 'Couldn’t send the reply. Please try again.',
   'input.sampleText': 'text',
   'input.replyTo': 'Reply to {name}',
   'input.user': 'User',
