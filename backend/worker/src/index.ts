@@ -27,7 +27,7 @@ import { createBotMessageDispatcher } from "./lib/bot-message-dispatch";
 import { generateBotReply } from "./lib/bot-ai-reply";
 import { createBotAutoReplyHandler } from "./lib/bot-auto-reply-handler";
 import { loadBotConversationHistory } from "./lib/bot-history";
-import { BotRuntimeService, isolateBotUpdateFailure, requireBotClientMessageId } from "./lib/bot-runtime-service";
+import { BotRuntimeService, enqueueBotChatMemberUpdate, isolateBotUpdateFailure, requireBotClientMessageId } from "./lib/bot-runtime-service";
 import { normalizeBotChatAction } from "./lib/bot-chat-action";
 import { createBotInlineQuery } from "./lib/bot-inline-query";
 import { purgeExpiredBotReceipts } from "./lib/bot-receipt-purge";
@@ -596,6 +596,10 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       if (!isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) throw new ApiError(404, "NOT_FOUND", "Route not found.");
       const input = await readJsonBody(request);
       const result = await service.addGroupBot(path.split("/")[4]!, typeof input === "object" && input !== null && !Array.isArray(input) ? (input as Record<string, unknown>).botId : null);
+      await enqueueBotChatMemberUpdate(prisma, {
+        botId: result.addedBotId, conversationId: result.conversationId, actorUserId: session.userId,
+        oldStatus: "left", newStatus: "member",
+      }).catch((error) => console.error("[SALLAM_BOT] my_chat_member enqueue failed", String(error)));
       data = { conversationId: result.conversationId, addedBotId: result.addedBotId };
       realtimePayload = { event: "conversation_updated", conversationId: result.conversationId };
       realtimeRecipients = result.memberIds;
@@ -639,6 +643,13 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}\/members\/[0-9a-f-]{36}$/i.test(path) && request.method === "DELETE") {
       const parts = path.split("/");
       const result = await service.removeGroupMember(parts[4]!, parts[6]!);
+      if (result.targetIsBot) {
+        const targetBot = await prisma.bot.findFirst({ where: { runtimeUserId: result.removedUserId }, select: { id: true } });
+        if (targetBot) await enqueueBotChatMemberUpdate(prisma, {
+          botId: targetBot.id, conversationId: result.conversationId, actorUserId: session.userId,
+          oldStatus: result.previousRole === "ADMIN" ? "administrator" : "member", newStatus: "left",
+        }).catch((error) => console.error("[SALLAM_BOT] my_chat_member enqueue failed", String(error)));
+      }
       data = { conversationId: result.conversationId, removedUserId: result.removedUserId, left: result.left };
       realtimePayload = { event: "conversation_updated", conversationId: result.conversationId, removedUserId: result.removedUserId };
       realtimeRecipients = [...result.memberIds, result.removedUserId];
@@ -646,6 +657,14 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       const parts = path.split("/");
       const input = await readJsonBody(request) as Record<string, unknown>;
       const result = await service.changeGroupMemberRole(parts[4]!, parts[6]!, input.role);
+      if (result.targetIsBot) {
+        const targetBot = await prisma.bot.findFirst({ where: { runtimeUserId: result.userId }, select: { id: true } });
+        if (targetBot) await enqueueBotChatMemberUpdate(prisma, {
+          botId: targetBot.id, conversationId: result.conversationId, actorUserId: session.userId,
+          oldStatus: result.previousRole === "ADMIN" ? "administrator" : "member",
+          newStatus: result.role === "ADMIN" ? "administrator" : "member",
+        }).catch((error) => console.error("[SALLAM_BOT] my_chat_member enqueue failed", String(error)));
+      }
       data = { conversationId: result.conversationId, userId: result.userId, role: result.role };
       realtimePayload = { event: "conversation_updated", conversationId: result.conversationId };
       realtimeRecipients = result.memberIds;
@@ -1027,6 +1046,13 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       const chatService = new ChatService(prisma, runtime.botRuntimeUserId);
       const role = url.pathname.endsWith("/promoteChatMember") ? "ADMIN" : "MEMBER";
       const result = await chatService.changeGroupMemberRole(chatId, userId, role);
+      if (userId === runtime.botRuntimeUserId && result.targetIsBot) {
+        await enqueueBotChatMemberUpdate(prisma, {
+          botId: runtime.botId, conversationId: result.conversationId, actorUserId: runtime.botRuntimeUserId,
+          oldStatus: result.previousRole === "ADMIN" ? "administrator" : "member",
+          newStatus: result.role === "ADMIN" ? "administrator" : "member",
+        }).catch((error) => console.error("[SALLAM_BOT] my_chat_member enqueue failed", String(error)));
+      }
       if (ctx) ctx.waitUntil(publishRealtime(env, result.memberIds, {
         event: "conversation_updated",
         conversationId: result.conversationId,
@@ -1055,6 +1081,12 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
         }));
       } else {
         const result = await chatService.removeGroupMember(chatId, userId);
+        if (userId === runtime.botRuntimeUserId && result.targetIsBot) {
+          await enqueueBotChatMemberUpdate(prisma, {
+            botId: runtime.botId, conversationId: result.conversationId, actorUserId: runtime.botRuntimeUserId,
+            oldStatus: result.previousRole === "ADMIN" ? "administrator" : "member", newStatus: "left",
+          }).catch((error) => console.error("[SALLAM_BOT] my_chat_member enqueue failed", String(error)));
+        }
         if (ctx) ctx.waitUntil(publishRealtime(env, result.memberIds, {
           event: "conversation_updated",
           conversationId: result.conversationId,
@@ -1178,7 +1210,13 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       }
       const rawChatId = (input as Record<string, unknown>).chat_id;
       const chatId = typeof rawChatId === "string" ? rawChatId.trim() : rawChatId;
-      await runtime.leaveChat(chatId);
+      const previousMembership = await runtime.leaveChat(chatId);
+      if (typeof chatId === "string") {
+        await enqueueBotChatMemberUpdate(prisma, {
+          botId: runtime.botId, conversationId: chatId, actorUserId: runtime.botRuntimeUserId,
+          oldStatus: previousMembership.role === "ADMIN" ? "administrator" : "member", newStatus: "left",
+        }).catch((error) => console.error("[SALLAM_BOT] my_chat_member enqueue failed", String(error)));
+      }
       if (typeof chatId === "string" && ctx) {
         const memberIds = (await prisma.conversationMember.findMany({
           where: { conversationId: chatId, leftAt: null },
