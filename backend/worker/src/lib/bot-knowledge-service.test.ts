@@ -40,7 +40,7 @@ describe("searchBotKnowledge", () => {
     }));
     const rareRow = {
       id: "late-rare-match",
-      content: "needle-specific answer from a later document",
+      content: "common needle-specific answer from a later document",
       document: { fileName: "later.txt" },
     };
     const findMany = vi.fn(async (args: { where: { content: { contains: string } } }) =>
