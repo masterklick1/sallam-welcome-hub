@@ -2,10 +2,10 @@
 
 > Рабочий журнал для продолжения разработки в новом чате. Обновлять после каждого существенного шага: что проверено, что изменено, текущий статус, что осталось и точный следующий шаг. Не считать гипотезы подтверждёнными фактами.
 
-**Дата обновления:** 2026-12-28 (PR #275 merged; linked-device flow audited)  
+**Дата обновления:** 2026-12-30 (PR #284 merged; edited_message integrated; next step is focused HTTP-flow coverage)  
 **Основной репозиторий:** `masterklick1/sallam-welcome-hub`  
 **Основная ветка:** `main`  
-**Последний подтверждённый commit main:** `22d64b4487655510cd7b364ac6cf8e68abd1f6b4` (PR #275)  
+**Последний подтверждённый commit main:** `6e51677e8c7dc2d01129b4d5bac6ebdd31deadea` (PR #284)  
 **Handoff PR:** [#266](https://github.com/masterklick1/sallam-welcome-hub/pull/266) (draft; журнал ведётся в этой ветке).
 **Cloudflare account:** SALLAM production account (ID хранится в рабочем контексте; секреты в документацию не записывать).
 
@@ -408,3 +408,60 @@ Begin a source-level audit of Bot API polling behavior and client usage:
 - Updated `docs/backend/BOT_RUNTIME_IDENTITY.md`.
 - CI on PR #281 head `25e8a2d`: Worker typecheck, Wrangler dry-run validation, Worker tests, Prisma validation, SALLAM TypeScript check, SALLAM unit tests, and SALLAM production build all passed. Root `bun run test --maxWorkers=2` and the dedicated root `tsconfig.sallam.json` command were not separately run by the current workflows. No merge or deploy; await explicit user approval.
 - Protected files remain out of scope: `scripts/sallam-adapter.ts`, `realtime-store.ts`, `MediaService`, `isHumanCallPair`, `wrangler.jsonc`, `chatStore.ts`, E2EE paths, and the legacy Tinode safety checks.
+
+
+## Актуальное состояние — 2026-12-30, после PR #284
+
+### PR #284 — merged
+
+- PR: https://github.com/masterklick1/sallam-welcome-hub/pull/284
+- Название: `feat: add edited_message updates safely on current main`.
+- Ветка: `integration/pr280-edited-message`.
+- Merge commit / актуальный `main`: `6e51677e8c7dc2d01129b4d5bac6ebdd31deadea`.
+- Перед merge все четыре проверки на финальном head `c4e9eb209df25b82b18ff9efaaae843898ab61a8` были успешны: Worker, Frontend, Control Center, Prisma Cloud deploy.
+- Изменения: background dispatch `edited_message` после успешного редактирования текстового сообщения человеком; проверка plaintext conversation и активных участников-ботов; валидация метаданных в `BotService.createUpdate`; тесты dispatcher и BotService; обновление HTML/OpenAPI документации.
+- Схема Prisma и миграции не менялись.
+- Ветка `main` сейчас указывает на merge commit выше. На момент последней проверки post-merge workflow runs для push SHA не были возвращены GitHub connector; автоматический Worker deploy пока не подтверждён. Не считать деплой подтверждённым.
+
+### Защита от повторной реализации
+
+- PR #280 остаётся открытым Draft, но его функциональность `edited_message` уже перенесена и слита через PR #284. **PR #280 не сливать**: это повтор того же функционала, а не следующий этап.
+- PR #283 — старый Draft документации по PR #282, основанный на прежнем main. Его handoff-сведения устарели после PR #284; не сливать без актуализации и проверки diff.
+- PR #206 — отдельная незавершённая Android release-сборка (APK/AAB); не относится к следующему Bot API этапу.
+- Уже реализованные в main Bot API возможности не дублировать: `forwardMessage`, `copyMessage`, `leaveChat`, `exportChatInviteLink`, `my_chat_member`, reply keyboard, inline commands/webhook, public commands, long polling, `allowed_updates` для пяти типов и теперь `edited_message`.
+
+### Что уже покрывает текущий Bot API flow test
+
+Файл `backend/worker/src/lib/bot-api-flow.test.ts` уже содержит HTTP/service-flow проверки:
+- bot `sendMessage` через HTTP, создание incoming updates, `getUpdates` и offset acknowledgement;
+- пробуждение long poll после появления update;
+- `my_chat_member` при `leaveChat` и webhook dispatch;
+- reply keyboard;
+- экспорт существующей group invite link;
+- `forwardMessage` и `copyMessage`;
+- конфликт webhook и polling (HTTP 409).
+
+Не переписывать эти сценарии заново. Существующие проверки сохранять и дополнять только отсутствующими сценариями.
+
+### Точный следующий этап — HTTP-flow тесты для уже слитого edited_message
+
+Это тестовый этап, не повторная реализация PR #284.
+
+1. В тестовом окружении пройти реальный Worker HTTP route `PATCH /api/v1/messages/{uuid}` в plaintext conversation с активным bot member и проверить, что после успешного edit через `ctx.waitUntil` создаётся один `BotUpdate(type="edited_message")` с правильными `message_id`, `from_user_id`, `text`, `created_at`, `edited_at`.
+2. Проверить E2EE/encrypted conversation: edit не должен создавать bot update. Не менять E2EE реализацию; использовать тестовые fixtures/mocks.
+3. Проверить, что неуспешное редактирование, удаление сообщения и нетекстовый сценарий не создают `edited_message`.
+4. Проверить совместный фильтр `getUpdates?allowed_updates=["edited_message","my_chat_member"]`: оба типа должны проходить, уже существующие типы не должны исчезнуть.
+5. Добавлять только тесты и минимальные test seams, если они действительно нужны. Не менять production dispatcher, BotService, message mutation pipeline или публичные контракты, если тесты не выявят конкретный дефект.
+6. Использовать только test DB/fixtures. Не читать, не подтверждать, не удалять и не изменять production `BotUpdate` queue; не использовать production bot token.
+7. Перед PR сверить diff с текущим main и исключить повтор файловых изменений из PR #284. Запустить целевые Worker tests, typecheck, Wrangler dry-run и все CI workflows. Merge только после зелёных проверок и отдельной команды пользователя.
+
+### Другие аудиторские заметки — не считать новым дефектом без повторной проверки
+
+- Текущий `index.ts` уже передаёт `loadHistory` и `loadKnowledge` в `createBotAutoReplyHandler`, используя `loadBotConversationHistory` и `searchBotKnowledge`. Поэтому старое замечание аудита о том, что production invocation вообще не подключает history/knowledge, устарело для текущего main. Не начинать повторную интеграцию без воспроизводимого теста/дефекта.
+- Следующим приоритетом после HTTP-flow тестов остаётся отдельный read-only аудит фактического runtime поведения Bot AI/knowledge retrieval, если он ещё не покрыт интеграционными тестами. Не смешивать его с текущим тестовым PR.
+
+### Обязательные ограничения для следующего этапа
+
+- Не менять E2EE/Signal/crypto keys/decrypted cache, message persistence, realtime-store, Local-First sync, linked devices, media, WebRTC или Prisma schema/migrations.
+- Сохранить существующие Bot API функции и тесты; изменения небольшие и изолированные.
+- Документ обновлять после каждого значимого merge, фиксировать точные SHA и подтверждать deploy только по успешному workflow.
