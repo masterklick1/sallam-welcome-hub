@@ -34,6 +34,7 @@ import { purgeExpiredBotReceipts } from "./lib/bot-receipt-purge";
 import { isBotRuntimeEnabled } from "./lib/bot-feature";
 import { enforceBotApiRateLimit, type BotApiRateLimitBinding } from "./lib/bot-api-rate-limit";
 import { hasInlineKeyboardCallback, normalizeInlineKeyboard } from "./lib/bot-inline-keyboard";
+import { normalizeBotReplyMarkup } from "./lib/bot-reply-keyboard";
 import { resolveBotMediaKind, validateBotMediaContentType } from "./lib/bot-media-method";
 
 export interface Env {
@@ -1299,7 +1300,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
         throw new ApiError(422, "VALIDATION_FAILED", "chat_id and text (1–4000 characters) are required.");
       }
       const clientMessageId = requireBotClientMessageId(botInput.client_message_id);
-      const replyMarkup = botInput.reply_markup === undefined ? null : normalizeInlineKeyboard(botInput.reply_markup);
+      const replyMarkup = botInput.reply_markup === undefined ? null : normalizeBotReplyMarkup(botInput.reply_markup);
       const service = new ChatService(prisma, sender.id);
       const message = await service.sendMessage({
         conversationId, clientMessageId, text, kind: "TEXT",
