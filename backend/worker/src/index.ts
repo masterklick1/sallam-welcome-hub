@@ -1082,9 +1082,10 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
         }));
       } else {
         const result = await chatService.removeGroupMember(chatId, userId);
-        if (userId === runtime.botRuntimeUserId && result.targetIsBot) {
-          await enqueueBotChatMemberUpdate(prisma, {
-            botId: runtime.botId, conversationId: result.conversationId, actorUserId: runtime.botRuntimeUserId,
+        if (result.targetIsBot) {
+          const targetBot = await prisma.bot.findFirst({ where: { runtimeUserId: userId }, select: { id: true } });
+          if (targetBot) await enqueueBotChatMemberUpdate(prisma, {
+            botId: targetBot.id, conversationId: result.conversationId, actorUserId: runtime.botRuntimeUserId,
             oldStatus: result.previousRole === "ADMIN" ? "administrator" : "member", newStatus: "left",
           }).catch((error) => console.error("[SALLAM_BOT] my_chat_member enqueue failed", String(error)));
         }
