@@ -1176,7 +1176,8 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       if (typeof input !== "object" || input === null || Array.isArray(input)) {
         throw new ApiError(422, "VALIDATION_FAILED", "Chat details are invalid.");
       }
-      const chatId = (input as Record<string, unknown>).chat_id;
+      const rawChatId = (input as Record<string, unknown>).chat_id;
+      const chatId = typeof rawChatId === "string" ? rawChatId.trim() : rawChatId;
       await runtime.leaveChat(chatId);
       if (typeof chatId === "string" && ctx) {
         const memberIds = (await prisma.conversationMember.findMany({
