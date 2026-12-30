@@ -71,7 +71,7 @@ describe("Bot inline query webhook signal", () => {
       botInlineQuery: { create: vi.fn().mockResolvedValue({}) },
       botUpdate: { create: vi.fn().mockResolvedValue({}) },
     }));
-    const db = {
+    const rawDb = {
       bot: { findFirst: vi.fn().mockResolvedValue({
         id: "bot-id", ownerUserId: "owner-id", username: "helper_bot",
         webhookUrl: webhook ? "https://hooks.example.test/bot" : null,
@@ -80,8 +80,8 @@ describe("Bot inline query webhook signal", () => {
       user: { findFirst: vi.fn().mockResolvedValue({ id: "requester-id", username: "person", displayName: "Person" }) },
       botInlineQuery: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }), count: vi.fn().mockResolvedValue(0) },
       $transaction: tx,
-    } as never;
-    return { db, findBot: db.bot.findFirst };
+    };
+    return { db: rawDb as never, findBot: rawDb.bot.findFirst };
   }
 
   it("returns the owner as an internal signal for a configured webhook", async () => {
