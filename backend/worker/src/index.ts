@@ -921,7 +921,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
   if (!env.DATABASE_URL) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Bot runtime is not configured.");
   const url = new URL(request.url);
   const getMethods = ["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo", "/api/v1/bot-api/getChat", "/api/v1/bot-api/getChatMember", "/api/v1/bot-api/getChatAdministrators", "/api/v1/bot-api/getChatMemberCount", "/api/v1/bot-api/getChatHistory", "/api/v1/bot-api/getFile", "/api/v1/bot-api/downloadFile", "/api/v1/bot-api/getMyCommands"];
-  const postMethods = ["/api/v1/bot-api/answerInlineQuery", "/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/sendChatAction", "/api/v1/bot-api/sendPhoto", "/api/v1/bot-api/sendVideo", "/api/v1/bot-api/sendDocument", "/api/v1/bot-api/sendAudio", "/api/v1/bot-api/sendVoice", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage", "/api/v1/bot-api/addChatMember", "/api/v1/bot-api/kickChatMember", "/api/v1/bot-api/promoteChatMember", "/api/v1/bot-api/demoteChatMember", "/api/v1/bot-api/setChatTitle", "/api/v1/bot-api/setChatDescription", "/api/v1/bot-api/editMessageText", "/api/v1/bot-api/editMessageCaption", "/api/v1/bot-api/editMessageReplyMarkup", "/api/v1/bot-api/deleteMessage", "/api/v1/bot-api/answerCallbackQuery", "/api/v1/bot-api/setMyCommands", "/api/v1/bot-api/deleteMyCommands"];
+  const postMethods = ["/api/v1/bot-api/forwardMessage", "/api/v1/bot-api/copyMessage", "/api/v1/bot-api/answerInlineQuery", "/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/sendChatAction", "/api/v1/bot-api/sendPhoto", "/api/v1/bot-api/sendVideo", "/api/v1/bot-api/sendDocument", "/api/v1/bot-api/sendAudio", "/api/v1/bot-api/sendVoice", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage", "/api/v1/bot-api/addChatMember", "/api/v1/bot-api/kickChatMember", "/api/v1/bot-api/promoteChatMember", "/api/v1/bot-api/demoteChatMember", "/api/v1/bot-api/setChatTitle", "/api/v1/bot-api/setChatDescription", "/api/v1/bot-api/editMessageText", "/api/v1/bot-api/editMessageCaption", "/api/v1/bot-api/editMessageReplyMarkup", "/api/v1/bot-api/deleteMessage", "/api/v1/bot-api/answerCallbackQuery", "/api/v1/bot-api/setMyCommands", "/api/v1/bot-api/deleteMyCommands"];
   if ((getMethods.includes(url.pathname) && request.method !== "GET") ||
       (postMethods.includes(url.pathname) && request.method !== "POST")) {
     throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
@@ -1170,6 +1170,53 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
         else await media.discardUpload(uploaded.uploadId).catch(() => undefined);
         throw error;
       }
+    }
+    if (url.pathname === "/api/v1/bot-api/forwardMessage" || url.pathname === "/api/v1/bot-api/copyMessage") {
+      const input = await readJsonBody(request);
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Message transfer details are invalid.");
+      }
+      const botInput = input as Record<string, unknown>;
+      const fromChatId = botInput.from_chat_id;
+      const chatId = botInput.chat_id;
+      const messageId = botInput.message_id;
+      const source = await runtime.getMessageForTransfer(fromChatId, chatId, messageId);
+      if (!runtime.botRuntimeUserId) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+      const sender = await prisma.user.findFirst({
+        where: { id: runtime.botRuntimeUserId, isBot: true, isActive: true },
+        select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true },
+      });
+      if (!sender) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+      if (source.attachments.length > 0) {
+        await enforceBotApiRateLimit(env.BOT_API_MEDIA_RATE_LIMITER, `bot:${runtime.botId}`, "media");
+      }
+      const clientMessageId = botInput.client_message_id === undefined
+        ? crypto.randomUUID()
+        : requireBotClientMessageId(botInput.client_message_id);
+      const preparedMedia = source.attachments.map((attachment) => ({
+        storageKey: attachment.storageKey,
+        fileName: attachment.fileName,
+        mimeType: attachment.mimeType,
+        sizeBytes: Number(attachment.sizeBytes),
+        ...(attachment.width !== null ? { width: attachment.width } : {}),
+        ...(attachment.height !== null ? { height: attachment.height } : {}),
+        ...(attachment.durationMs !== null ? { durationMs: attachment.durationMs } : {}),
+      }));
+      const forwarded = url.pathname.endsWith("/forwardMessage");
+      const service = new ChatService(prisma, sender.id);
+      const message = await service.sendMessage({
+        conversationId: typeof chatId === "string" ? chatId : "",
+        clientMessageId,
+        text: source.text ?? "",
+        kind: source.kind,
+        isForwarded: forwarded,
+      }, { sender }, preparedMedia.length ? preparedMedia : undefined);
+      const duplicate = (message as { duplicate?: boolean }).duplicate === true;
+      if (!duplicate) {
+        ctx?.waitUntil(publishCreatedMessage(env, sender.id, typeof chatId === "string" ? chatId : "", message)
+          .catch((error) => console.warn("[SALLAM_RT] bot message transfer relay failed", String(error))));
+      }
+      return json({ success: true, data: message, error: null }, duplicate ? 200 : 201);
     }
     if (url.pathname === "/api/v1/bot-api/sendMessage") {
       const input = await readJsonBody(request);
