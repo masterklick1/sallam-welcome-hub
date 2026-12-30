@@ -114,6 +114,41 @@ export class BotRuntimeService {
     }
   }
 
+  async leaveChat(chatIdValue: unknown) {
+    const chatId = typeof chatIdValue === "string" ? chatIdValue.trim() : "";
+    if (!/^[0-9a-f-]{36}$/i.test(chatId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "A valid chat_id is required.");
+    }
+    const membership = await this.db.conversationMember.findFirst({
+      where: { conversationId: chatId, userId: this.bot.runtimeUserId, leftAt: null },
+      select: { id: true, conversation: { select: { type: true } } },
+    });
+    if (!membership) throw new ApiError(404, "NOT_FOUND", "Chat not found.");
+    if (membership.conversation.type !== "GROUP") {
+      throw new ApiError(400, "BAD_REQUEST", "Bots can leave group chats only.");
+    }
+    const result = await this.db.conversationMember.updateMany({
+      where: { id: membership.id, leftAt: null },
+      data: { leftAt: new Date() },
+    });
+    if (result.count !== 1) throw new ApiError(400, "BAD_REQUEST", "Bot has already left this chat.");
+    return true;
+  }
+
+  async exportChatInviteLink(chatIdValue: unknown) {
+    const chatId = typeof chatIdValue === "string" ? chatIdValue.trim() : "";
+    if (!/^[0-9a-f-]{36}$/i.test(chatId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "A valid chat_id is required.");
+    }
+    await this.assertCanManageChat(chatId);
+    const group = await this.db.conversation.findFirst({
+      where: { id: chatId, type: "GROUP" },
+      select: { inviteCode: true },
+    });
+    if (!group) throw new ApiError(400, "BAD_REQUEST", "Invite links are available for group chats only.");
+    return group.inviteCode ? `https://sallam-go.lovable.app/invite/${group.inviteCode}` : null;
+  }
+
   async getChat(chatIdValue: string | null) {
     const chatId = chatIdValue?.trim() ?? "";
     if (!/^[0-9a-f-]{36}$/i.test(chatId)) {
