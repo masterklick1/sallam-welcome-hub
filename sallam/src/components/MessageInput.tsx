@@ -8,7 +8,7 @@ import { Send, Smile, Mic, ImagePlus, X, Bold, Italic, Strikethrough, Code, Link
 import EmojiStickerPicker from './EmojiStickerPicker'
 import { discoverBots, type PublicBot } from '@/lib/bot-directory-api'
 import { createBotInlineQuery, type BotInlineArticle } from '@/lib/bot-api'
-import { parseBotInlineQueryDraft, botInlineQueryThrottle } from '@/lib/bot-inline-mode'
+import { parseBotInlineQueryDraft, pickInlineResultForSend, botInlineQueryThrottle } from '@/lib/bot-inline-mode'
 
 // в”Ђв”Ђв”Ђ Serialise contentEditable в†’ markdown в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 
@@ -537,8 +537,14 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
     const editor = editorRef.current
     if (!editor) return
     const inlineDraftValue = editor.textContent ?? ''
-    if (sallamMode && !isE2EEChat && parseBotInlineQueryDraft(inlineDraftValue)) {
-      if (inlineState?.results[0]) await handleSelectInlineResult(inlineState.results[0])
+    // Only a bot result that is on screen for this exact draft replaces the send.
+    // Any other text starting with @name (a mention, a reply, an edit, a bot that
+    // was not found or returned nothing) is sent as an ordinary message.
+    const inlineResult = sallamMode && !isE2EEChat && !editingMessageId && !replyToId
+      ? pickInlineResultForSend(inlineDraftValue, inlineState)
+      : null
+    if (inlineResult) {
+      await handleSelectInlineResult(inlineResult)
       return
     }
     const drafty = serializeToDrafty(editor)

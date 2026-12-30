@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createBotInlineQueryThrottle, parseBotInlineQueryDraft } from './bot-inline-mode'
+import { createBotInlineQueryThrottle, parseBotInlineQueryDraft, pickInlineResultForSend } from './bot-inline-mode'
 
 describe('parseBotInlineQueryDraft', () => {
   it('parses a bot username and a multi-word query', () => {
@@ -44,5 +44,23 @@ describe('createBotInlineQueryThrottle', () => {
     const throttle = createBotInlineQueryThrottle(3100)
     expect(throttle.waitMs(10000)).toBe(0)
     expect(throttle.waitMs(10001)).toBe(0)
+  })
+})
+
+describe('pickInlineResultForSend', () => {
+  const state = { username: 'weatherbot', query: 'forecast', results: ['first', 'second'] }
+
+  it('sends the first bot result when results are shown for the typed draft', () => {
+    expect(pickInlineResultForSend('@WeatherBot forecast', state)).toBe('first')
+  })
+
+  it('lets a message that starts with an @name be sent as ordinary text', () => {
+    expect(pickInlineResultForSend('@farrukh are you coming?', null)).toBeNull()
+    expect(pickInlineResultForSend('@farrukh are you coming?', { username: 'farrukh', query: 'are you coming?', results: [] })).toBeNull()
+  })
+
+  it('ignores results that belong to another bot or an older query', () => {
+    expect(pickInlineResultForSend('@otherbot forecast', state)).toBeNull()
+    expect(pickInlineResultForSend('@weatherbot forecast for tomorrow', state)).toBeNull()
   })
 })

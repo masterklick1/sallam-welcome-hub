@@ -1714,7 +1714,7 @@ export default {
         return new Response(response.body, { status: response.status, headers: responseHeaders });
       }
 
-      if (url.pathname === "/api/v1/bots" || url.pathname === "/api/v1/bots/discover" || /^\/api\/v1\/bots\/[0-9a-f-]{36}(?:\/(?:tokens\/(?:regenerate|revoke)|webhook|chat|commands|updates\/(?:test|incoming|status)|knowledge(?:\/[0-9a-f-]{36})?))?$/i.test(url.pathname)) {
+      if (url.pathname === "/api/v1/bots" || url.pathname === "/api/v1/bots/discover" || /^\/api\/v1\/bots\/[0-9a-f-]{36}(?:\/(?:tokens\/(?:regenerate|revoke)|webhook|chat|inline-query|commands|updates\/(?:test|incoming|status)|knowledge(?:\/[0-9a-f-]{36})?))?$/i.test(url.pathname)) {
         const response = await handleBots(request, env, ctx);
         const responseHeaders = new Headers(response.headers);
         cors.forEach((value, key) => responseHeaders.set(key, value));

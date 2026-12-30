@@ -148,11 +148,13 @@ export default function ContactsScreen() {
           <h2 className="px-2 pb-2 pt-2 text-xs font-semibold uppercase tracking-wider opacity-60">Люди · {people.length}</h2>
           {people.map((person) => {
             const name = (person as SallamContact).alias?.trim() || person.displayName || person.username
-            const initials = name.split(/\\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase()
-            return <button key={person.id} type="button" className="sgo-tab-person" disabled={openingId !== null} onClick={() => void openPerson(person.id)}>
+            const initials = name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase()
+            // A saved contact's `id` is the contact record; the person is `userId`.
+            const personUserId = (person as SallamContact).userId ?? person.id
+            return <button key={person.id} type="button" className="sgo-tab-person" disabled={openingId !== null} onClick={() => void openPerson(personUserId)}>
               <span className="sgo-tab-avatar">{initials || <UserRound size={20}/>}</span>
               <span className="min-w-0 flex-1 text-left"><span className="block truncate text-sm font-semibold">{name}</span><span className="block truncate text-xs opacity-65">@{person.username} · {person.sallamGoNumber}</span></span>
-              {openingId === person.id ? <Loader2 size={17} className="animate-spin"/> : <MessageCircle size={18} className="shrink-0 opacity-65"/>}
+              {openingId === personUserId ? <Loader2 size={17} className="animate-spin"/> : <MessageCircle size={18} className="shrink-0 opacity-65"/>}
             </button>
           })}
         </>}
