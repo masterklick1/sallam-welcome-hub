@@ -228,3 +228,31 @@ no owner identifier. Polling bots continue to receive the queued update through
 the existing polling path. The 15-minute retention cron also purges expired
 `BotCallbackQuery` and `BotInlineQuery` receipts independently; failures in
 either receipt table do not prevent the other cleanup.
+
+
+## Bot API parity — Stage 2 (in progress)
+
+The isolated `feat/bot-api-parity` branch starts from the verified post-PR-281
+`main` commit `1191b5b340b70bbbc905fe9148f353729c1c6273`.
+
+Implemented first slice:
+- `POST /api/v1/bot-api/forwardMessage` and `copyMessage` are routed through
+  the existing authenticated Bot API request/write rate limits.
+- Both source and destination chats must have an active membership for the
+  bot runtime principal. Both must be plaintext; E2EE transfer is rejected
+  with HTTP 400 before message content is loaded.
+- The source message is read without selecting sender identity. Forwarding
+  uses the existing `Message.isForwarded` flag, so the source author's name
+  is not copied into the new message. Copying omits that flag.
+- Existing attachment storage keys and metadata are reused for safe server-side
+  attachment copying; media rate limiting is additionally applied when the
+  source message has attachments.
+- `client_message_id` is validated when supplied. If omitted, the Worker
+  generates a unique ID for the request; callers that need retry idempotency
+  must provide and reuse their own ID.
+- No schema change, migration, E2EE, MediaService, realtime-store, or normal
+  message-delivery pipeline changes were made.
+
+Validation still pending: run Worker tests/typecheck and verify the rendered
+forwarded marker in the SALLAM client before treating this slice as complete.
+The remaining Stage 2 methods and reply-keyboard UI are not yet implemented.
