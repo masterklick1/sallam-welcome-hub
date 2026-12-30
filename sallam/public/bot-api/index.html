@@ -304,7 +304,18 @@ createServer(async (req, res) => {
       <div class="endpoint"><span class="method">GET</span><div><div class="path">/getFile?file_id=...</div><div class="desc">Метаданные файла из доступного боту plaintext-чата.</div></div></div>
       <div class="endpoint"><span class="method">GET</span><div><div class="path">/downloadFile?file_id=...</div><div class="desc">Скачать файл с повторной проверкой доступа.</div></div></div>
       <h3>Изменение данных — POST</h3>
-      <div class="endpoint"><span class="method post">POST</span><div><div class="path">/sendMessage</div><div class="desc">Отправить текстовое сообщение. Требует chat_id, text и стабильный client_message_id.</div></div></div>
+      <div class="endpoint"><span class="method post">POST</span><div><div class="path">/sendMessage</div><div class="desc">Отправить текстовое сообщение с необязательной inline-клавиатурой или текстовой reply-клавиатурой. Требует chat_id, text и стабильный client_message_id.</div></div></div>
+      <div class="note"><b>Клавиатуры бота.</b> Для обычной текстовой клавиатуры используйте <code>reply_markup</code> с <code>keyboard</code>. Нажатие кнопки отправляет её текст как обычное сообщение пользователя. <code>one_time_keyboard</code> скрывает клавиатуру после выбора, а <code>remove_keyboard: true</code> убирает её. Поддерживаются только текстовые кнопки; специальные кнопки контакта, геолокации и другие действия пока не поддерживаются. Клавиатура отображается только в незашифрованных чатах.</div>
+      <pre><code>{
+  "chat_id": "UUID",
+  "text": "Выберите действие",
+  "client_message_id": "bot-menu-0001",
+  "reply_markup": {
+    "keyboard": [["Начать", "Помощь"], ["Связаться"]],
+    "resize_keyboard": true,
+    "one_time_keyboard": true
+  }
+}</code></pre>
       <div class="endpoint"><span class="method post">POST</span><div><div class="path">/sendPhoto · /sendVideo · /sendDocument · /sendAudio · /sendVoice</div><div class="desc">Отправить фото, видео, документ, аудио или голосовую запись (raw binary upload, до 20 MB).</div></div></div>
       <div class="note">Медиа-методы: <code>sendPhoto</code>, <code>sendVideo</code>, <code>sendDocument</code>, <code>sendAudio</code> и <code>sendVoice</code>. Передавайте исходные байты файла в теле запроса, имя — в URL-кодированном заголовке <code>X-File-Name</code>. Лимит загрузки — 20 MB; MIME type и сигнатура файла проверяются сервером.</div>
       <div class="endpoint"><span class="method post">POST</span><div><div class="path">/sendChatAction</div><div class="desc">Показать действие typing в чате.</div></div></div>
