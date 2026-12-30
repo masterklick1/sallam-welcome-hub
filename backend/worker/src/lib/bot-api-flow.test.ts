@@ -335,7 +335,7 @@ describe("Bot API end-to-end flow", () => {
     const body = await response.json() as { data: { reply_markup: unknown } };
     expect(response.status).toBe(201);
     expect(body.data.reply_markup).toEqual(markup);
-    expect((state.db as { botMessageMarkup: { upsert: ReturnType<typeof vi.fn> } }).botMessageMarkup.upsert)
+    expect(state.db.botMessageMarkup.upsert)
       .toHaveBeenCalledWith(expect.objectContaining({
         create: expect.objectContaining({ botId, conversationId, replyMarkup: markup }),
       }));
@@ -364,7 +364,7 @@ describe("Bot API end-to-end flow", () => {
     const state = await makeState();
     const env = makeEnv(state.db);
     const sourceChatId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8";
-    (state.db.conversation.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
+    state.db.conversation.findMany.mockResolvedValue([
       { id: sourceChatId, encryptionMode: "PLAINTEXT" },
       { id: conversationId, encryptionMode: "PLAINTEXT" },
     ]);
