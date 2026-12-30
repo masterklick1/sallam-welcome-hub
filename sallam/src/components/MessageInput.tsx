@@ -629,8 +629,8 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
     const lineStart = current.lastIndexOf('\n') + 1
     const prefix = current.slice(0, lineStart)
     const lastLine = current.slice(lineStart)
-    const commandDraft = /\/[^^\s/]*$/.test(lastLine)
-      ? lastLine.replace(/\/[^^\s/]*$/, `/${command.command} `)
+    const commandDraft = /\/[^\s/]*$/.test(lastLine)
+      ? lastLine.replace(/\/[^\s/]*$/, `/${command.command} `)
       : `${lastLine}${lastLine.trim() ? ' ' : ''}/${command.command} `
     editor.textContent = `${prefix}${commandDraft}`
     setInlineDraft(editor.textContent)
