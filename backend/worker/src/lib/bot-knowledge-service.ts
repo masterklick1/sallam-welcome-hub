@@ -65,17 +65,27 @@ export async function searchBotKnowledge(
 ): Promise<string> {
   const terms = tokenizeBotKnowledgeQuery(query);
   if (!terms.length) return "";
-  const rows = await db.botKnowledgeChunk.findMany({
-    where: {
-      botId,
-      document: { status: "READY" },
-      OR: terms.map((term) => ({ content: { contains: term, mode: "insensitive" as const } })),
-    },
-    orderBy: [{ documentId: "asc" }, { chunkIndex: "asc" }],
-    take: 40,
-    select: { content: true, document: { select: { fileName: true } } },
-  });
-  const selected = rankBotKnowledgeChunks(rows, query, 4);
+  // Query each term independently so a common term cannot fill the entire
+  // candidate window before rarer, more discriminative terms are considered.
+  // At most eight terms are produced by tokenizeBotKnowledgeQuery, with a
+  // hard cap of 40 rows per term (320 candidates total).
+  const candidateGroups = await Promise.all(terms.map((term) =>
+    db.botKnowledgeChunk.findMany({
+      where: {
+        botId,
+        document: { status: "READY" },
+        content: { contains: term, mode: "insensitive" as const },
+      },
+      orderBy: [{ documentId: "asc" }, { chunkIndex: "asc" }],
+      take: 40,
+      select: { id: true, content: true, document: { select: { fileName: true } } },
+    }),
+  ));
+  const uniqueRows = new Map<string, (typeof candidateGroups)[number][number]>();
+  for (const group of candidateGroups) {
+    for (const row of group) uniqueRows.set(row.id, row);
+  }
+  const selected = rankBotKnowledgeChunks([...uniqueRows.values()], query, 4);
   if (!selected.length) return "";
   return selected.map((row, index) =>
     `[Source ${index + 1}: ${row.document.fileName}]\n${row.content.slice(0, 1800)}`,

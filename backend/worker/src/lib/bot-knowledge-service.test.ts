@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { rankBotKnowledgeChunks, tokenizeBotKnowledgeQuery } from "./bot-knowledge-service";
+import { describe, expect, it, vi } from "vitest";
+import { rankBotKnowledgeChunks, searchBotKnowledge, tokenizeBotKnowledgeQuery } from "./bot-knowledge-service";
 
 describe("rankBotKnowledgeChunks", () => {
   const rows = [
@@ -28,5 +28,32 @@ describe("rankBotKnowledgeChunks", () => {
 
   it("does not return unrelated chunks", () => {
     expect(rankBotKnowledgeChunks(rows, "payments invoices")).toEqual([]);
+  });
+});
+
+describe("searchBotKnowledge", () => {
+  it("keeps rare-term matches even when common-term matches fill their own candidate window", async () => {
+    const commonRows = Array.from({ length: 40 }, (_, index) => ({
+      id: `common-${index}`,
+      content: `common term filler ${index}`,
+      document: { fileName: "early.txt" },
+    }));
+    const rareRow = {
+      id: "late-rare-match",
+      content: "common needle-specific answer from a later document",
+      document: { fileName: "later.txt" },
+    };
+    const findMany = vi.fn(async (args: { where: { content: { contains: string } } }) =>
+      args.where.content.contains === "common" ? commonRows : [rareRow],
+    );
+    const db = {
+      botKnowledgeChunk: { findMany },
+    } as unknown as Parameters<typeof searchBotKnowledge>[0];
+
+    const result = await searchBotKnowledge(db, "bot-1", "common needle");
+
+    expect(findMany).toHaveBeenCalledTimes(2);
+    expect(result).toContain("[Source 1: later.txt]");
+    expect(result).toContain("needle-specific answer");
   });
 });
