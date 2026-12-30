@@ -815,3 +815,23 @@ describe("BotService owner update queue status", () => {
     expect(count).not.toHaveBeenCalled();
   });
 });
+
+describe("BotService public commands", () => {
+  it("returns commands for another user's active bot without weakening owner-only commands", async () => {
+    const commands = [{ command: "start", description: "Start the bot" }];
+    const findFirst = vi.fn().mockResolvedValue({ commands });
+    const db = { bot: { findFirst } } as never;
+    await expect(new BotService(db, "requester-id").listPublicCommands("bot-id")).resolves.toEqual(commands);
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { id: "bot-id", isActive: true, runtimeUser: { is: { isBot: true, isActive: true } } },
+      select: { commands: true },
+    });
+  });
+
+  it("returns 404 for inactive or missing bots", async () => {
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const db = { bot: { findFirst } } as never;
+    await expect(new BotService(db, "requester-id").listPublicCommands("bot-id"))
+      .rejects.toMatchObject({ status: 404 });
+  });
+});
