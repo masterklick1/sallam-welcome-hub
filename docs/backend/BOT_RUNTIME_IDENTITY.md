@@ -258,4 +258,9 @@ cannot be forwarded or copied.
 
 Validation still pending: run Worker tests/typecheck and verify the rendered
 forwarded marker in the SALLAM client before treating this slice as complete.
-The remaining Stage 2 methods and reply-keyboard UI are not yet implemented.
+Additional Stage 2 work in progress:
+- `leaveChat` marks only the bot's active group membership as left; it does not delete messages or history. Private chats are rejected.
+- `exportChatInviteLink` reuses the existing group invite code and requires OWNER/ADMIN membership; it does not generate or rotate links.
+- `getUpdates.allowed_updates` uses a shared allowlist: `message`, `edited_message`, `callback_query`, `inline_query` and `my_chat_member`. Webhook-side `allowed_updates` is explicitly rejected for now because the Bot schema has no persisted filter field; no migration was added.
+
+The remaining Stage 2 work includes generating `my_chat_member` updates on bot membership/role changes, HTTP-flow tests for all routes, and the reply-keyboard client MVP.
