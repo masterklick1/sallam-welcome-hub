@@ -209,3 +209,22 @@ These limits apply to authenticated bot-token API methods. They do not change hu
 - `allowed_updates` filtering is preserved. Only `message`, `callback_query`, and `inline_query` are accepted.
 - The timeout is capped at 25 seconds to leave response/transport headroom. Clients should set their own HTTP request timeout above 25 seconds (the Python guide uses 35 seconds).
 - No DB schema changes or migrations are required. The implementation only reads the existing BotUpdate queue; no acknowledgement/deletion occurs beyond the caller-supplied offset.
+
+
+## SALLAM client bot commands
+
+An authenticated human SALLAM session can read the command list of any active public bot with
+`GET /api/v1/bots/{bot_id}/public-commands`. The route returns only the bot's public
+`commands` array and does not expose owner details. The existing owner-only
+`GET /api/v1/bots/{bot_id}/commands` and `PUT /api/v1/bots/{bot_id}/commands`
+management routes remain owner-scoped. The SALLAM composer loads public commands for
+a direct bot conversation and offers slash-command filtering without intercepting
+ordinary message sends or inline `@bot` queries.
+
+When a human starts an inline query for a bot with a configured webhook, the Worker
+schedules immediate webhook delivery under the bot owner's identity using
+`ExecutionContext.waitUntil`; the public receipt remains unchanged and contains
+no owner identifier. Polling bots continue to receive the queued update through
+the existing polling path. The 15-minute retention cron also purges expired
+`BotCallbackQuery` and `BotInlineQuery` receipts independently; failures in
+either receipt table do not prevent the other cleanup.

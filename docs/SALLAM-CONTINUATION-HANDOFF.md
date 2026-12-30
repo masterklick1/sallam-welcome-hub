@@ -394,3 +394,17 @@ Begin a source-level audit of Bot API polling behavior and client usage:
 3. Use test database/fixtures only. Never use the production `admin_bot` queue for test acknowledgements or deletes.
 4. Keep synthetic `test` events in the production queue untouched until their intended public semantics are decided; the 21-row snapshot included both `message` and `test` types.
 5. After E2E coverage, audit public update type parity and separate synthetic test-event semantics from real update delivery if needed.
+
+
+### PR work in progress — four Bot UX/runtime follow-ups (2026-12-30)
+
+- Working branch: `feat/bot-inline-commands-i18n`, created from verified `main` head `6bef177fdfc3fbae78a288cc3358432d3f5c0aa0`. The earlier `edit/ast-YOVCF7I7` ref was not present; the three commits `cb89306`, `d01c93f`, and `6bef177` are already included in current `main`.
+- Inline-query receipt now carries an internal owner-only webhook dispatch signal; `handleBots` strips it from the HTTP response and schedules `deliverWebhook` under the bot owner's identity with `ctx.waitUntil`. Polling behavior and public receipt fields are unchanged.
+- Added independent best-effort cleanup for expired `BotCallbackQuery` and `BotInlineQuery` records in the 15-minute cron. Each table has its own catch; logs are emitted only for non-zero deletions. No migration.
+- Added authenticated `GET /api/v1/bots/{botId}/public-commands`, backed by `listPublicCommands` for active bots. Existing owner-only command routes remain unchanged.
+- Added SALLAM public-command fetch API and slash-command composer menu for direct bot chats, with in-memory per-bot cache, substring filtering, mouse selection, ArrowUp/ArrowDown/Escape/Tab controls, and no automatic send. Existing inline `@bot` handling remains separate.
+- Added RU/EN/UZ/KK/TG translations for the bot directory and slash-command menu; the directory screen now uses `useT()`.
+- Added focused unit tests for inline webhook signals, public command access, receipt cleanup, and command filtering/ordinary-send behavior.
+- Updated `docs/backend/BOT_RUNTIME_IDENTITY.md`.
+- CI on PR #281 head `25e8a2d`: Worker typecheck, Wrangler dry-run validation, Worker tests, Prisma validation, SALLAM TypeScript check, SALLAM unit tests, and SALLAM production build all passed. Root `bun run test --maxWorkers=2` and the dedicated root `tsconfig.sallam.json` command were not separately run by the current workflows. No merge or deploy; await explicit user approval.
+- Protected files remain out of scope: `scripts/sallam-adapter.ts`, `realtime-store.ts`, `MediaService`, `isHumanCallPair`, `wrangler.jsonc`, `chatStore.ts`, E2EE paths, and the legacy Tinode safety checks.

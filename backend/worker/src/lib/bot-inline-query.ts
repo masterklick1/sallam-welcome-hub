@@ -45,7 +45,7 @@ export function normalizeInlineQueryAnswer(value: unknown): { results: InlineArt
 export async function createBotInlineQuery(db: Db, botId: string, requesterUserId: string, value: unknown) {
   const input = normalizeInlineQueryInput(value);
   const [bot, requester] = await Promise.all([
-    db.bot.findFirst({ where: { id: botId, isActive: true, runtimeUser: { is: { isActive: true, isBot: true } }, owner: { is: { isActive: true, isBot: false } } }, select: { id: true, username: true, webhookUrl: true, webhookSecretHash: true } }),
+    db.bot.findFirst({ where: { id: botId, isActive: true, runtimeUser: { is: { isActive: true, isBot: true } }, owner: { is: { isActive: true, isBot: false } } }, select: { id: true, ownerUserId: true, username: true, webhookUrl: true, webhookSecretHash: true } }),
     db.user.findFirst({ where: { id: requesterUserId, isActive: true, isBot: false }, select: { id: true, username: true, displayName: true } }),
   ]);
   if (!bot) throw new ApiError(404, "NOT_FOUND", "Bot not found.");
@@ -64,5 +64,6 @@ export async function createBotInlineQuery(db: Db, botId: string, requesterUserI
     await tx.botUpdate.create({ data: { botId, updateId, type: "inline_query", payload } });
     return { updateId };
   });
-  return { inline_query_id: queryId, update_id: saved.updateId, expires_at: expiresAt.toISOString(), delivery: bot.webhookUrl && bot.webhookSecretHash ? "webhook" : "polling" };
+  const webhookConfigured = Boolean(bot.webhookUrl && bot.webhookSecretHash);
+  return { inline_query_id: queryId, update_id: saved.updateId, expires_at: expiresAt.toISOString(), delivery: webhookConfigured ? "webhook" : "polling", _webhookOwnerUserId: webhookConfigured ? bot.ownerUserId : null };
 }

@@ -30,6 +30,7 @@ import { loadBotConversationHistory } from "./lib/bot-history";
 import { BotRuntimeService, isolateBotUpdateFailure, requireBotClientMessageId } from "./lib/bot-runtime-service";
 import { normalizeBotChatAction } from "./lib/bot-chat-action";
 import { createBotInlineQuery } from "./lib/bot-inline-query";
+import { purgeExpiredBotReceipts } from "./lib/bot-receipt-purge";
 import { isBotRuntimeEnabled } from "./lib/bot-feature";
 import { enforceBotApiRateLimit, type BotApiRateLimitBinding } from "./lib/bot-api-rate-limit";
 import { hasInlineKeyboardCallback, normalizeInlineKeyboard } from "./lib/bot-inline-keyboard";
@@ -857,14 +858,26 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
     else if (isRead) data = await service.list();
     else if (path === "/api/v1/bots" && request.method === "POST") { data = await service.create(body); status = 201; }
     else {
-      const match = path.match(/^\/api\/v1\/bots\/([0-9a-f-]{36})(?:\/(tokens\/(?:regenerate|revoke)|webhook|chat|inline-query|commands|updates\/(?:test|incoming|status)|knowledge(?:\/[0-9a-f-]{36})?))?$/i);
+      const match = path.match(/^\/api\/v1\/bots\/([0-9a-f-]{36})(?:\/(tokens\/(?:regenerate|revoke)|webhook|chat|inline-query|commands|public-commands|updates\/(?:test|incoming|status)|knowledge(?:\/[0-9a-f-]{36})?))?$/i);
       if (!match) throw new ApiError(404, "NOT_FOUND", "Route not found.");
       const botId = match[1]!;
       const action = match[2] || "";
       if (action === "commands" && request.method === "GET") data = await service.listCommands(botId);
+      else if (action === "public-commands" && request.method === "GET") data = await service.listPublicCommands(botId);
       else if (action === "updates/status" && request.method === "GET") data = await service.getUpdateQueueStatus(botId);
       else if (action === "commands" && request.method === "PUT") data = await service.updateCommands(botId, body);
-      else if (action === "inline-query" && request.method === "POST") { data = await createBotInlineQuery(prisma, botId, session.userId, body); status = 202; }
+      else if (action === "inline-query" && request.method === "POST") {
+        const receipt = await createBotInlineQuery(prisma, botId, session.userId, body);
+        const { _webhookOwnerUserId, ...publicReceipt } = receipt;
+        data = publicReceipt;
+        status = 202;
+        if (ctx && _webhookOwnerUserId) {
+          deferred = true;
+          ctx.waitUntil(new BotService(prisma, _webhookOwnerUserId).deliverWebhook(botId)
+            .catch((error) => console.error("[SALLAM_BOT] inline webhook task failed", String(error)))
+            .finally(() => prisma.$disconnect()));
+        }
+      }
       else if (action === "knowledge" && request.method === "GET") {
         if (!env.SALLAM_MEDIA) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Knowledge storage is not configured.");
         data = await new BotKnowledgeService(prisma, env.SALLAM_MEDIA, session.userId).list(botId);
@@ -1714,7 +1727,7 @@ export default {
         return new Response(response.body, { status: response.status, headers: responseHeaders });
       }
 
-      if (url.pathname === "/api/v1/bots" || url.pathname === "/api/v1/bots/discover" || /^\/api\/v1\/bots\/[0-9a-f-]{36}(?:\/(?:tokens\/(?:regenerate|revoke)|webhook|chat|inline-query|commands|updates\/(?:test|incoming|status)|knowledge(?:\/[0-9a-f-]{36})?))?$/i.test(url.pathname)) {
+      if (url.pathname === "/api/v1/bots" || url.pathname === "/api/v1/bots/discover" || /^\/api\/v1\/bots\/[0-9a-f-]{36}(?:\/(?:tokens\/(?:regenerate|revoke)|webhook|chat|inline-query|commands|public-commands|updates\/(?:test|incoming|status)|knowledge(?:\/[0-9a-f-]{36})?))?$/i.test(url.pathname)) {
         const response = await handleBots(request, env, ctx);
         const responseHeaders = new Headers(response.headers);
         cors.forEach((value, key) => responseHeaders.set(key, value));
@@ -1839,6 +1852,7 @@ export default {
     try {
       const result = await purgeExpiredMessages(prisma, env.SALLAM_MEDIA);
       const encrypted = await new E2EERelayService(prisma).purgeExpiredEnvelopes();
+      await purgeExpiredBotReceipts(prisma);
       if (result.deleted || encrypted.deleted) console.log("[SALLAM_PURGE]", JSON.stringify({ messages: result.deleted, encryptedEnvelopes: encrypted.deleted }));
     } catch (error) {
       console.error("[SALLAM_PURGE] failed", error instanceof Error ? error.message : String(error));
