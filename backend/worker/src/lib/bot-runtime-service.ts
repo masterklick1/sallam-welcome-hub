@@ -77,6 +77,82 @@ function waitForBotUpdatePoll(delayMs: number, signal?: AbortSignal): Promise<vo
   });
 }
 
+export type BotChatMemberStatus = "left" | "member" | "administrator";
+
+export async function enqueueBotChatMemberUpdate(
+  db: Db,
+  input: {
+    botId: string;
+    conversationId: string;
+    actorUserId: string;
+    oldStatus: BotChatMemberStatus;
+    newStatus: BotChatMemberStatus;
+  },
+) {
+  const botRecord = await db.bot.findFirst({
+    where: { id: input.botId, isActive: true, runtimeUserId: { not: null } },
+    select: {
+      id: true, runtimeUserId: true, username: true, displayName: true,
+      webhookUrl: true, webhookSecretHash: true,
+    },
+  });
+  if (!botRecord?.runtimeUserId) throw new ApiError(404, "NOT_FOUND", "Bot not found.");
+  const [conversation, botUser, actor] = await Promise.all([
+    db.conversation.findFirst({
+      where: { id: input.conversationId, type: "GROUP" },
+      select: { id: true, title: true },
+    }),
+    db.user.findFirst({
+      where: { id: botRecord.runtimeUserId, isBot: true, isActive: true },
+      select: { id: true, username: true, displayName: true, isBot: true },
+    }),
+    db.user.findFirst({
+      where: { id: input.actorUserId, isActive: true },
+      select: { id: true, username: true, displayName: true, isBot: true },
+    }),
+  ]);
+  if (!conversation || !botUser || !actor) {
+    throw new ApiError(404, "NOT_FOUND", "Chat member update context was not found.");
+  }
+  const toPublicUser = (user: { id: string; username: string; displayName: string; isBot: boolean }) => ({
+    id: user.id,
+    is_bot: user.isBot,
+    username: user.username,
+    first_name: user.displayName,
+  });
+  const createdAt = new Date();
+  const payload = {
+    type: "my_chat_member",
+    my_chat_member: {
+      chat: {
+        id: conversation.id,
+        type: "group",
+        ...(conversation.title ? { title: conversation.title } : {}),
+      },
+      from: toPublicUser(actor),
+      date: Math.floor(createdAt.getTime() / 1000),
+      old_chat_member: { user: toPublicUser(botUser), status: input.oldStatus },
+      new_chat_member: { user: toPublicUser(botUser), status: input.newStatus },
+    },
+    created_at: createdAt.toISOString(),
+  };
+  const saved = await db.$transaction(async (tx) => {
+    const allocated = await tx.bot.update({
+      where: { id: botRecord.id },
+      data: { nextUpdateId: { increment: 1 } },
+      select: { nextUpdateId: true },
+    });
+    const updateId = allocated.nextUpdateId - 1;
+    return tx.botUpdate.create({
+      data: { botId: botRecord.id, updateId, type: "my_chat_member", payload: { update_id: updateId, ...payload } },
+    });
+  });
+  return {
+    update_id: saved.updateId,
+    webhook: Boolean(botRecord.webhookUrl && botRecord.webhookSecretHash),
+  };
+}
+
 export class BotRuntimeService {
   constructor(private readonly db: Db, private readonly bot: RuntimeBot) {}
 
@@ -149,7 +225,7 @@ export class BotRuntimeService {
       data: { leftAt: new Date() },
     });
     if (result.count !== 1) throw new ApiError(400, "BAD_REQUEST", "Bot has already left this chat.");
-    return true;
+    return { role: membership.role };
   }
 
   async exportChatInviteLink(chatIdValue: unknown) {
