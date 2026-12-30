@@ -1005,3 +1005,26 @@ describe("SALLAM bot runtime message transfer lookup", () => {
     )).rejects.toMatchObject({ status: 404 });
   });
 });
+
+
+  it("does not return system messages for forwarding or copying", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const fromChatId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6";
+    const chatId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f7";
+    const messageId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8";
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      conversation: { findMany: vi.fn().mockResolvedValue([
+        { id: fromChatId, encryptionMode: "PLAINTEXT" },
+        { id: chatId, encryptionMode: "PLAINTEXT" },
+      ]) },
+      message: { findFirst },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.getMessageForTransfer(fromChatId, chatId, messageId))
+      .rejects.toMatchObject({ status: 404 });
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: messageId, conversationId: fromChatId, deletedAt: null, kind: { not: "SYSTEM" } },
+    }));
+  });
