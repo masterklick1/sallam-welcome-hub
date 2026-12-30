@@ -16,14 +16,55 @@ describe("SALLAM legacy isolation", () => {
     expect(transformed).toContain("const API_KEY = ''");
   });
 
-  it("rejects bot requests before reaching fetch", () => {
+  it("uses the SALLAM Bot API session and refresh without legacy access", async () => {
     const source = readFileSync("sallam/src/lib/bot-api.ts", "utf8");
-    const transformed = protectLegacySource(source, "/sallam/src/lib/bot-api.ts");
-    const body = transformed.split("function buildHeaders(ownerUserId: string): HeadersInit {")[1]?.split("async function unwrap")[0];
     const fetch = vi.fn();
-    const headers = new Function(`return function(ownerUserId) {${body}`)();
-    expect(() => fetch("unused", { headers: headers("test") })).toThrow("ещё не подключён");
-    expect(fetch).not.toHaveBeenCalled();
+    const readSallamSession = vi.fn();
+    const refreshSallamSession = vi.fn();
+    const api = {
+      API_BASE: "https://sallam-api.invalid",
+      readSallamSession,
+      refreshSallamSession,
+    };
+    vi.stubGlobal("fetch", fetch);
+    try {
+      // Execute the real client source without importing its browser-only alias tree.
+      const { transpileModule, ModuleKind, ScriptTarget } = await import("typescript");
+      const compiled = transpileModule(source, {
+        compilerOptions: { module: ModuleKind.CommonJS, target: ScriptTarget.ES2020 },
+      }).outputText;
+      const client = {} as { listBots: () => Promise<unknown> };
+      new Function("require", "exports", compiled)((path: string) => {
+        expect(path).toBe("@/lib/sallam-api");
+        return api;
+      }, client);
+      const { listBots } = client;
+      expect(source).not.toMatch(/getTinode|tinode-client|buildHeaders|ещё не подключён/);
+
+      readSallamSession.mockReturnValue(null);
+      await expect(listBots()).rejects.toThrow("Сессия SALLAM недоступна");
+      expect(fetch).not.toHaveBeenCalled();
+
+      readSallamSession.mockReturnValue({ accessToken: "test-access", refreshToken: "test-refresh" });
+      const success = () => ({ ok: true, status: 200, json: async () => ({ success: true, data: [], error: null }) });
+      fetch.mockResolvedValueOnce(success());
+      await expect(listBots()).resolves.toEqual([]);
+      expect(fetch).toHaveBeenNthCalledWith(1, "https://sallam-api.invalid/api/v1/bots", {
+        method: "GET", headers: { authorization: "Bearer test-access" },
+      });
+      expect(refreshSallamSession).not.toHaveBeenCalled();
+
+      fetch.mockResolvedValueOnce({ ok: false, status: 401 }).mockResolvedValueOnce(success());
+      refreshSallamSession.mockResolvedValueOnce({ accessToken: "test-renewed" });
+      await expect(listBots()).resolves.toEqual([]);
+      expect(refreshSallamSession).toHaveBeenCalledExactlyOnceWith("test-refresh");
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(fetch).toHaveBeenNthCalledWith(3, "https://sallam-api.invalid/api/v1/bots", {
+        method: "GET", headers: { authorization: "Bearer test-renewed" },
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("blocks the legacy registration availability request", () => {
