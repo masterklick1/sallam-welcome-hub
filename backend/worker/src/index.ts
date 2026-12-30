@@ -616,10 +616,14 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       if (!isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) throw new ApiError(404, "NOT_FOUND", "Route not found.");
       const input = await readJsonBody(request);
       const result = await service.addGroupBot(path.split("/")[4]!, typeof input === "object" && input !== null && !Array.isArray(input) ? (input as Record<string, unknown>).botId : null);
-      await enqueueBotChatMemberUpdate(prisma, {
+      const update = await enqueueBotChatMemberUpdate(prisma, {
         botId: result.addedBotId, conversationId: result.conversationId, actorUserId: session.userId,
         oldStatus: "left", newStatus: "member",
-      }).catch((error) => console.error("[SALLAM_BOT] my_chat_member enqueue failed", String(error)));
+      }).catch((error) => {
+        console.error("[SALLAM_BOT] my_chat_member enqueue failed", String(error));
+        return null;
+      });
+      if (update?.webhook) scheduleBotWebhookDelivery(env, ctx, result.addedBotId);
       data = { conversationId: result.conversationId, addedBotId: result.addedBotId };
       realtimePayload = { event: "conversation_updated", conversationId: result.conversationId };
       realtimeRecipients = result.memberIds;
@@ -665,10 +669,16 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       const result = await service.removeGroupMember(parts[4]!, parts[6]!);
       if (result.targetIsBot) {
         const targetBot = await prisma.bot.findFirst({ where: { runtimeUserId: result.removedUserId }, select: { id: true } });
-        if (targetBot) await enqueueBotChatMemberUpdate(prisma, {
-          botId: targetBot.id, conversationId: result.conversationId, actorUserId: session.userId,
-          oldStatus: result.previousRole === "ADMIN" ? "administrator" : "member", newStatus: "left",
-        }).catch((error) => console.error("[SALLAM_BOT] my_chat_member enqueue failed", String(error)));
+        if (targetBot) {
+          const update = await enqueueBotChatMemberUpdate(prisma, {
+            botId: targetBot.id, conversationId: result.conversationId, actorUserId: session.userId,
+            oldStatus: result.previousRole === "ADMIN" ? "administrator" : "member", newStatus: "left",
+          }).catch((error) => {
+            console.error("[SALLAM_BOT] my_chat_member enqueue failed", String(error));
+            return null;
+          });
+          if (update?.webhook) scheduleBotWebhookDelivery(env, ctx, targetBot.id);
+        }
       }
       data = { conversationId: result.conversationId, removedUserId: result.removedUserId, left: result.left };
       realtimePayload = { event: "conversation_updated", conversationId: result.conversationId, removedUserId: result.removedUserId };
@@ -679,11 +689,17 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       const result = await service.changeGroupMemberRole(parts[4]!, parts[6]!, input.role);
       if (result.targetIsBot && result.previousRole !== result.role) {
         const targetBot = await prisma.bot.findFirst({ where: { runtimeUserId: result.userId }, select: { id: true } });
-        if (targetBot) await enqueueBotChatMemberUpdate(prisma, {
-          botId: targetBot.id, conversationId: result.conversationId, actorUserId: session.userId,
-          oldStatus: result.previousRole === "ADMIN" ? "administrator" : "member",
-          newStatus: result.role === "ADMIN" ? "administrator" : "member",
-        }).catch((error) => console.error("[SALLAM_BOT] my_chat_member enqueue failed", String(error)));
+        if (targetBot) {
+          const update = await enqueueBotChatMemberUpdate(prisma, {
+            botId: targetBot.id, conversationId: result.conversationId, actorUserId: session.userId,
+            oldStatus: result.previousRole === "ADMIN" ? "administrator" : "member",
+            newStatus: result.role === "ADMIN" ? "administrator" : "member",
+          }).catch((error) => {
+            console.error("[SALLAM_BOT] my_chat_member enqueue failed", String(error));
+            return null;
+          });
+          if (update?.webhook) scheduleBotWebhookDelivery(env, ctx, targetBot.id);
+        }
       }
       data = { conversationId: result.conversationId, userId: result.userId, role: result.role };
       realtimePayload = { event: "conversation_updated", conversationId: result.conversationId };
