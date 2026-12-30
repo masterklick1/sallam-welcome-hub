@@ -582,7 +582,7 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
       }
     } catch (error) {
       console.error('Reply keyboard send failed:', error)
-      setReplyKeyboardError(error instanceof Error ? error.message : t('common.error'))
+      setReplyKeyboardError(error instanceof Error ? error.message : t('input.replySendFailed'))
     } finally {
       replyKeyboardSendingRef.current = false
       setReplyKeyboardSending(false)
