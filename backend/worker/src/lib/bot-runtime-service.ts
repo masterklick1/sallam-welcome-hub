@@ -146,6 +146,46 @@ export class BotRuntimeService {
     };
   }
 
+  async getMessageForTransfer(fromChatIdValue: unknown, chatIdValue: unknown, messageIdValue: unknown) {
+    const fromChatId = typeof fromChatIdValue === "string" ? fromChatIdValue.trim() : "";
+    const chatId = typeof chatIdValue === "string" ? chatIdValue.trim() : "";
+    const messageId = typeof messageIdValue === "string" ? messageIdValue.trim() : "";
+    if (![fromChatId, chatId, messageId].every((value) => /^[0-9a-f-]{36}$/i.test(value))) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Valid from_chat_id, chat_id and message_id are required.");
+    }
+    const chatIds = [...new Set([fromChatId, chatId])];
+    const chats = await this.db.conversation.findMany({
+      where: {
+        id: { in: chatIds },
+        members: { some: { userId: this.bot.runtimeUserId, leftAt: null } },
+      },
+      select: { id: true, encryptionMode: true },
+    });
+    if (chats.length !== chatIds.length) throw new ApiError(404, "NOT_FOUND", "Chat not found.");
+    if (chats.some((chat) => chat.encryptionMode !== "PLAINTEXT")) {
+      throw new ApiError(400, "BAD_REQUEST", "Messages from encrypted chats cannot be forwarded or copied.");
+    }
+    const message = await this.db.message.findFirst({
+      where: { id: messageId, conversationId: fromChatId, deletedAt: null },
+      select: {
+        id: true,
+        text: true,
+        kind: true,
+        attachments: {
+          select: {
+            storageKey: true, fileName: true, mimeType: true, sizeBytes: true,
+            width: true, height: true, durationMs: true,
+          },
+        },
+      },
+    });
+    if (!message) throw new ApiError(404, "NOT_FOUND", "Message not found.");
+    if (!message.text && message.attachments.length === 0) {
+      throw new ApiError(400, "BAD_REQUEST", "This message has no transferable content.");
+    }
+    return message;
+  }
+
   async getFile(fileIdValue: string | null) {
     const fileId = fileIdValue?.trim() ?? "";
     if (!/^[0-9a-f-]{36}$/i.test(fileId)) {
