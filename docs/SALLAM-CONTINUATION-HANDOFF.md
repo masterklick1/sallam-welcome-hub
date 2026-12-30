@@ -2,10 +2,10 @@
 
 > Рабочий журнал для продолжения разработки в новом чате. Обновлять после каждого существенного шага: что проверено, что изменено, текущий статус, что осталось и точный следующий шаг. Не считать гипотезы подтверждёнными фактами.
 
-**Дата обновления:** 2026-12-28 (PR #275 merged; linked-device flow audited)  
+**Дата обновления:** 2026-12-30 (PR #282 merged; Bot API Stage 2; Worker deploy confirmed)  
 **Основной репозиторий:** `masterklick1/sallam-welcome-hub`  
 **Основная ветка:** `main`  
-**Последний подтверждённый commit main:** `22d64b4487655510cd7b364ac6cf8e68abd1f6b4` (PR #275)  
+**Последний подтверждённый commit main:** `cc1ebeb0caf3788e09c11e5d737bc449c0bc736d` (PR #282)  
 **Handoff PR:** [#266](https://github.com/masterklick1/sallam-welcome-hub/pull/266) (draft; журнал ведётся в этой ветке).
 **Cloudflare account:** SALLAM production account (ID хранится в рабочем контексте; секреты в документацию не записывать).
 
@@ -408,3 +408,45 @@ Begin a source-level audit of Bot API polling behavior and client usage:
 - Updated `docs/backend/BOT_RUNTIME_IDENTITY.md`.
 - CI on PR #281 head `25e8a2d`: Worker typecheck, Wrangler dry-run validation, Worker tests, Prisma validation, SALLAM TypeScript check, SALLAM unit tests, and SALLAM production build all passed. Root `bun run test --maxWorkers=2` and the dedicated root `tsconfig.sallam.json` command were not separately run by the current workflows. No merge or deploy; await explicit user approval.
 - Protected files remain out of scope: `scripts/sallam-adapter.ts`, `realtime-store.ts`, `MediaService`, `isHumanCallPair`, `wrangler.jsonc`, `chatStore.ts`, E2EE paths, and the legacy Tinode safety checks.
+
+## Актуальное состояние — 2026-12-30, PR #282 Bot API parity
+
+### PR #282 — merged
+
+- PR: https://github.com/masterklick1/sallam-welcome-hub/pull/282
+- Branch: `feat/bot-api-parity`; merged squash into `main`.
+- Merge commit: `cc1ebeb0caf3788e09c11e5d737bc449c0bc736d`.
+- Final PR head: `4df6d39af898a333fa8594eaad1f808f3f631c3b`.
+- PR #282 was marked ready for review and merged after all four checks on the final head completed successfully:
+  - `worker`: success.
+  - `frontend`: success.
+  - `control-center`: success.
+  - `Prisma Cloud deploy`: success (Prisma preview deployment check; not the Cloudflare Worker deployment).
+- CI workflow runs: backend `52726395653`, frontend `52726395624`.
+
+### Implemented and merged scope
+
+- Added Bot API `forwardMessage` and `copyMessage` through the existing message pipeline, with source/destination membership and plaintext checks, UUID validation, system-message exclusion, attachment metadata preservation, and no source-author identity disclosure.
+- Added `leaveChat` and `exportChatInviteLink`; group and role constraints are enforced, leaving preserves history, and invite export reads the existing invite code without rotating it.
+- Added `my_chat_member` update queue events for bot add/remove/leave and member/admin role changes, with transactional update IDs and immediate best-effort webhook dispatch where configured.
+- Added `getUpdates.allowed_updates` support for `message`, `edited_message`, `callback_query`, `inline_query`, and `my_chat_member`. `setWebhook.allowed_updates` remains rejected because no persisted filter field exists.
+- Added text-only reply keyboard support (`keyboard`, `resize_keyboard`, `one_time_keyboard`, `remove_keyboard`) and client rendering above the composer in plaintext chats. Button presses send ordinary message text; inline keyboard behavior remains intact.
+- Added focused Worker/frontend tests and updated Bot API docs/OpenAPI.
+- No Prisma schema changes or migrations.
+- Protected paths were not modified: E2EE, MediaService, realtime-store, `isHumanCallPair`, `scripts/sallam-adapter.ts`, and the ordinary message write pipeline.
+
+### Post-merge Worker deployment — confirmed
+
+- GitHub workflow: [Deploy SALLAM Worker run 52726742571](https://github.com/masterklick1/sallam-welcome-hub/actions/runs/52726742571) — **success**.
+- Deploy job `163185827245` — **success**.
+- Confirmed successful steps include Prisma generate, typecheck, tests, Prisma validate, `Apply database changes`, and `Deploy only SALLAM Worker`.
+- Separate style workflow run `52726742728` also completed successfully.
+- This confirms the automated Worker deployment workflow completed; no manual deployment was performed.
+
+### Exact next step
+
+1. Continue with the next Bot API parity/E2E task only after checking current `main`, open PRs, and latest CI state.
+2. Build focused end-to-end coverage using test fixtures only: token authentication → incoming update creation → `getUpdates` retrieval/acknowledgement → `sendMessage`, plus long-poll wake-up and webhook conflict. Do not touch production `admin_bot` queue or acknowledge/delete production updates for testing.
+3. Keep synthetic `test` queue events and production queue contents untouched unless their semantics are separately specified.
+4. Do not alter linked-device, E2EE/Signal, crypto key/cache, message sync, media, or WebRTC paths as part of Bot API work without a confirmed defect and explicit scope.
+5. Keep changes isolated, verify all current-head CI checks before merge, and update this handoff in a separate PR after each significant milestone.
