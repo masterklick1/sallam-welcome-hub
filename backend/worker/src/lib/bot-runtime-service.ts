@@ -214,7 +214,7 @@ export class BotRuntimeService {
     }
     const membership = await this.db.conversationMember.findFirst({
       where: { conversationId: chatId, userId: this.bot.runtimeUserId, leftAt: null },
-      select: { id: true, conversation: { select: { type: true } } },
+      select: { id: true, role: true, conversation: { select: { type: true } } },
     });
     if (!membership) throw new ApiError(404, "NOT_FOUND", "Chat not found.");
     if (membership.conversation.type !== "GROUP") {
