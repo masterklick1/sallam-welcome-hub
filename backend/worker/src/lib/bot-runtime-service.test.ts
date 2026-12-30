@@ -933,3 +933,75 @@ describe("SALLAM Bot API answerInlineQuery", () => {
     await expect(runtime.answerInlineQuery(queryId, { results })).rejects.toMatchObject({ status: 404 });
   });
 });
+
+
+describe("SALLAM bot runtime message transfer lookup", () => {
+  it("requires active bot membership in both plaintext chats and returns content without source author", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const fromChatId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6";
+    const chatId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f7";
+    const findMany = vi.fn().mockResolvedValue([
+      { id: fromChatId, encryptionMode: "PLAINTEXT" },
+      { id: chatId, encryptionMode: "PLAINTEXT" },
+    ]);
+    const findFirst = vi.fn().mockResolvedValue({
+      id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8",
+      text: "hello",
+      kind: "TEXT",
+      attachments: [],
+    });
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      conversation: { findMany },
+      message: { findFirst },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    const message = await runtime.getMessageForTransfer(fromChatId, chatId, "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8");
+    expect(findMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: [fromChatId, chatId] },
+        members: { some: { userId: bot.runtimeUserId, leftAt: null } },
+      },
+      select: { id: true, encryptionMode: true },
+    });
+    expect(message).toEqual({ id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8", text: "hello", kind: "TEXT", attachments: [] });
+    expect(JSON.stringify(message)).not.toContain("sender");
+  });
+
+  it("rejects either encrypted chat before loading message content", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const findFirst = vi.fn();
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      conversation: { findMany: vi.fn().mockResolvedValue([
+        { id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6", encryptionMode: "PLAINTEXT" },
+        { id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f7", encryptionMode: "E2EE" },
+      ]) },
+      message: { findFirst },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.getMessageForTransfer(
+      "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6",
+      "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f7",
+      "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8",
+    )).rejects.toMatchObject({ status: 400 });
+    expect(findFirst).not.toHaveBeenCalled();
+  });
+
+  it("rejects when the bot is not an active member of either chat", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      conversation: { findMany: vi.fn().mockResolvedValue([
+        { id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6", encryptionMode: "PLAINTEXT" },
+      ]) },
+      message: { findFirst: vi.fn() },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.getMessageForTransfer(
+      "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6",
+      "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f7",
+      "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8",
+    )).rejects.toMatchObject({ status: 404 });
+  });
+});
