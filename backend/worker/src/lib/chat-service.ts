@@ -498,7 +498,7 @@ export class ChatService {
   async removeGroupMember(conversationId: string, targetUserId: string) {
     const selfLeave = targetUserId === this.userId;
     const actor = selfLeave ? await this.requireMembership(conversationId) : await this.requireGroupAdmin(conversationId);
-    const target = await this.db.conversationMember.findFirst({ where: { conversationId, userId: targetUserId, leftAt: null }, select: { role: true, user: { select: { displayName: true } } } });
+    const target = await this.db.conversationMember.findFirst({ where: { conversationId, userId: targetUserId, leftAt: null }, select: { role: true, user: { select: { displayName: true, isBot: true } } } });
     if (!target) throw new ApiError(404, "NOT_FOUND", "Group member not found.");
     if (selfLeave && target.role === "OWNER") throw new ApiError(409, "CONFLICT", "Transfer ownership before leaving the group.");
     if (!selfLeave && (target.role === "OWNER" || (actor.role === "ADMIN" && target.role === "ADMIN"))) throw new ApiError(403, "FORBIDDEN", "This member cannot be removed by your role.");
@@ -507,7 +507,7 @@ export class ChatService {
     const text = selfLeave ? `${target.user.displayName} покинул(а) группу` : `${actorUser?.displayName || "Администратор"} удалил(а) ${target.user.displayName} из группы`;
     await this.createGroupSystemMessage(conversationId, text);
     const memberIds = (await this.db.conversationMember.findMany({ where: { conversationId, leftAt: null }, select: { userId: true } })).map((item) => item.userId);
-    return { conversationId, memberIds, removedUserId: targetUserId, left: selfLeave, previousRole: target.role };
+    return { conversationId, memberIds, removedUserId: targetUserId, left: selfLeave, previousRole: target.role, targetIsBot: target.user.isBot };
   }
 
   async changeGroupMemberRole(conversationId: string, targetUserId: string, roleValue: unknown) {
