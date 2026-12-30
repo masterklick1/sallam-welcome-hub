@@ -635,8 +635,9 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
   const openBotCommands = () => {
     const editor = editorRef.current
     if (!editor) return
-    if (!(editor.textContent ?? '').trim()) editor.textContent = '/'
-    setInlineDraft(editor.textContent ?? '/')
+    const current = editor.textContent ?? ''
+    editor.textContent = current.trim() ? `${current.replace(/\\s+$/, '')}\\n/` : '/'
+    setInlineDraft(editor.textContent)
     setCommandMenuOpen(true)
     editor.focus()
     requestAnimationFrame(() => focusEnd(editor))
