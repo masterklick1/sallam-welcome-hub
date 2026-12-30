@@ -44,7 +44,7 @@ async function makeState(webhookUrl: string | null = null) {
     apiTokenPrefix: token.slice(0, 16),
     apiTokenRevokedAt: null,
     webhookUrl,
-    webhookSecretHash: null,
+    webhookSecretHash: webhookUrl ? "test-webhook-secret-hash" : null,
     webhookLastStatus: null,
     webhookLastError: null,
     webhookLastDeliveryAt: null,
@@ -107,8 +107,24 @@ async function makeState(webhookUrl: string | null = null) {
         displayName: "Helper",
         sallamGoNumber: "+999123456789",
         avatarKey: null,
+        isBot: true,
       }),
     },
+    conversation: {
+      findFirst: vi.fn().mockResolvedValue({ id: conversationId, title: "Support", inviteCode: "invite-code-1234567890123456" }),
+      findMany: vi.fn().mockResolvedValue([]),
+    },
+    conversationMember: {
+      findFirst: vi.fn().mockResolvedValue({ id: "membership-id", role: "ADMIN", conversation: { type: "GROUP" } }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findMany: vi.fn().mockResolvedValue([]),
+    },
+    message: {
+      findFirst: vi.fn().mockResolvedValue({
+        id: "source-message", text: "Source text", kind: "TEXT", attachments: [],
+      }),
+    },
+    botMessageMarkup: { upsert: vi.fn().mockResolvedValue({}) },
     $transaction: vi.fn(async (callback: (tx: typeof transactionContext) => Promise<unknown>) => callback(transactionContext)),
     $disconnect: vi.fn().mockResolvedValue(undefined),
   };
@@ -260,6 +276,144 @@ describe("Bot API end-to-end flow", () => {
     expect(response.status).toBe(200);
     expect(body.success).toBe(true);
     expect(body.data).toMatchObject([{ update_id: 1, text: "Arrived while polling" }]);
+  });
+
+  it("queues my_chat_member when the bot leaves a group through HTTP", async () => {
+    const state = await makeState();
+    const env = makeEnv(state.db);
+
+    const leaveResponse = await worker.fetch(new Request(
+      "https://api.example.test/api/v1/bot-api/leaveChat",
+      {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ chat_id: conversationId }),
+      },
+    ), env);
+    expect(leaveResponse.status).toBe(200);
+    expect(state.queue).toHaveLength(1);
+    expect(state.queue[0]).toMatchObject({
+      type: "my_chat_member",
+      payload: {
+        type: "my_chat_member",
+        my_chat_member: {
+          old_chat_member: { status: "administrator" },
+          new_chat_member: { status: "left" },
+        },
+      },
+    });
+
+    const pollResponse = await worker.fetch(new Request(
+      "https://api.example.test/api/v1/bot-api/getUpdates?allowed_updates=%5B%22my_chat_member%22%5D",
+      { headers: { authorization: `Bearer ${token}` } },
+    ), env);
+    const polled = await pollResponse.json() as { data: Array<{ type: string }> };
+    expect(pollResponse.status).toBe(200);
+    expect(polled.data).toMatchObject([{ type: "my_chat_member" }]);
+  });
+
+  it("immediately dispatches queued my_chat_member updates to webhook bots", async () => {
+    const state = await makeState("https://bot.example.test/webhook");
+    const env = makeEnv(state.db);
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (promise: Promise<unknown>) => { pending.push(promise); } } as ExecutionContext;
+    const delivery = vi.spyOn(BotService.prototype, "deliverWebhook").mockResolvedValue({ ok: true } as never);
+
+    const response = await worker.fetch(new Request(
+      "https://api.example.test/api/v1/bot-api/leaveChat",
+      {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ chat_id: conversationId }),
+      },
+    ), env, ctx);
+
+    expect(response.status).toBe(200);
+    expect(state.queue).toHaveLength(1);
+    expect(pending.length).toBeGreaterThan(0);
+    await Promise.all(pending);
+    expect(delivery).toHaveBeenCalledWith(botId);
+    delivery.mockRestore();
+  });
+
+  it("sends a reply keyboard through the HTTP sendMessage flow", async () => {
+    const state = await makeState();
+    const env = makeEnv(state.db);
+    mocks.sendMessage.mockResolvedValue({
+      id: "message-with-keyboard", conversationId, senderId: runtimeUserId,
+      text: "Choose an option", duplicate: false, createdAt: "2026-12-30T08:00:01.000Z",
+    });
+    const markup = { keyboard: [["Start", "Help"]], resize_keyboard: true, one_time_keyboard: true };
+
+    const response = await worker.fetch(new Request(
+      "https://api.example.test/api/v1/bot-api/sendMessage",
+      {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          chat_id: conversationId, text: "Choose an option",
+          client_message_id: "bot-keyboard-0001", reply_markup: markup,
+        }),
+      },
+    ), env);
+    const body = await response.json() as { data: { reply_markup: unknown } };
+    expect(response.status).toBe(201);
+    expect(body.data.reply_markup).toEqual(markup);
+    expect(state.db.botMessageMarkup.upsert)
+      .toHaveBeenCalledWith(expect.objectContaining({
+        create: expect.objectContaining({ botId, conversationId, replyMarkup: markup }),
+      }));
+  });
+
+  it("exports the existing group invite link through HTTP without rotating it", async () => {
+    const state = await makeState();
+    const env = makeEnv(state.db);
+    const response = await worker.fetch(new Request(
+      "https://api.example.test/api/v1/bot-api/exportChatInviteLink",
+      {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ chat_id: conversationId }),
+      },
+    ), env);
+    const body = await response.json() as { data: { invite_link: string } };
+    expect(response.status).toBe(200);
+    expect(body.data.invite_link).toBe("https://sallam-go.lovable.app/invite/invite-code-1234567890123456");
+    expect(state.db.conversation.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: conversationId, type: "GROUP" },
+    }));
+  });
+
+  it("forwards and copies a plaintext message through HTTP with distinct forwarded metadata", async () => {
+    const state = await makeState();
+    const env = makeEnv(state.db);
+    const sourceChatId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8";
+    state.db.conversation.findMany.mockResolvedValue([
+      { id: sourceChatId, encryptionMode: "PLAINTEXT" },
+      { id: conversationId, encryptionMode: "PLAINTEXT" },
+    ]);
+    mocks.sendMessage.mockResolvedValue({
+      id: "transferred-message", conversationId, senderId: runtimeUserId,
+      text: "Source text", duplicate: false, createdAt: "2026-12-30T08:00:01.000Z",
+    });
+
+    for (const [method, forwarded] of [["forwardMessage", true], ["copyMessage", false]] as const) {
+      const response = await worker.fetch(new Request(
+        `https://api.example.test/api/v1/bot-api/${method}`,
+        {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          body: JSON.stringify({
+            from_chat_id: ` ${sourceChatId} `, chat_id: ` ${conversationId} `, message_id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f9",
+            client_message_id: `bot-transfer-${method}`,
+          }),
+        },
+      ), env);
+      expect(response.status).toBe(201);
+      expect(mocks.sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({
+        conversationId, text: "Source text", isForwarded: forwarded,
+      }), expect.objectContaining({ sender: expect.objectContaining({ id: runtimeUserId }) }), undefined);
+    }
   });
 
   it("keeps webhook and polling mutually exclusive over the HTTP route", async () => {

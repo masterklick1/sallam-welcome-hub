@@ -166,6 +166,7 @@ export const uz: Record<BaseTranslationKey, string> = {
 
   'input.unsupported': 'Faqat rasmlar va PDF fayllar qo‘llanadi.',
   'input.sendFailed': 'Faylni yuborib bo‘lmadi.',
+  'input.replySendFailed': 'Javobni yuborib bo‘lmadi. Qayta urinib ko‘ring.',
   'input.sampleText': 'matn',
   'input.replyTo': 'Javob: {name}',
   'input.user': 'Foydalanuvchi',

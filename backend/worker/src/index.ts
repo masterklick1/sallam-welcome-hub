@@ -27,13 +27,14 @@ import { createBotMessageDispatcher } from "./lib/bot-message-dispatch";
 import { generateBotReply } from "./lib/bot-ai-reply";
 import { createBotAutoReplyHandler } from "./lib/bot-auto-reply-handler";
 import { loadBotConversationHistory } from "./lib/bot-history";
-import { BotRuntimeService, isolateBotUpdateFailure, requireBotClientMessageId } from "./lib/bot-runtime-service";
+import { BotRuntimeService, enqueueBotChatMemberUpdate, isolateBotUpdateFailure, requireBotClientMessageId } from "./lib/bot-runtime-service";
 import { normalizeBotChatAction } from "./lib/bot-chat-action";
 import { createBotInlineQuery } from "./lib/bot-inline-query";
 import { purgeExpiredBotReceipts } from "./lib/bot-receipt-purge";
 import { isBotRuntimeEnabled } from "./lib/bot-feature";
 import { enforceBotApiRateLimit, type BotApiRateLimitBinding } from "./lib/bot-api-rate-limit";
 import { hasInlineKeyboardCallback, normalizeInlineKeyboard } from "./lib/bot-inline-keyboard";
+import { normalizeBotReplyMarkup } from "./lib/bot-reply-keyboard";
 import { resolveBotMediaKind, validateBotMediaContentType } from "./lib/bot-media-method";
 
 export interface Env {
@@ -131,6 +132,25 @@ function registrationService(env: Env, prisma: ReturnType<typeof createDatabase>
 }
 
 /** Calls one account's realtime gateway. Never throws: these calls only speed things up. */
+/** Delivers newly queued bot membership updates immediately; scheduled retries remain the fallback. */
+function scheduleBotWebhookDelivery(env: Env, ctx: ExecutionContext | undefined, botId: string): void {
+  if (!ctx || !env.DATABASE_URL) return;
+  ctx.waitUntil((async () => {
+    const webhookDb = createDatabase(env);
+    try {
+      const bot = await webhookDb.bot.findFirst({
+        where: { id: botId, isActive: true, webhookUrl: { not: null }, webhookSecretHash: { not: null } },
+        select: { ownerUserId: true },
+      });
+      if (bot) await new BotService(webhookDb, bot.ownerUserId).deliverWebhook(botId);
+    } catch (error) {
+      console.warn("[SALLAM_BOT] membership webhook delivery failed", String(error));
+    } finally {
+      await webhookDb.$disconnect().catch(() => undefined);
+    }
+  })());
+}
+
 async function callGateway(env: Env, userId: string, path: string, body: unknown): Promise<void> {
   if (!env.SALLAM_REALTIME) return;
   try {
@@ -596,6 +616,14 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       if (!isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) throw new ApiError(404, "NOT_FOUND", "Route not found.");
       const input = await readJsonBody(request);
       const result = await service.addGroupBot(path.split("/")[4]!, typeof input === "object" && input !== null && !Array.isArray(input) ? (input as Record<string, unknown>).botId : null);
+      const update = await enqueueBotChatMemberUpdate(prisma, {
+        botId: result.addedBotId, conversationId: result.conversationId, actorUserId: session.userId,
+        oldStatus: "left", newStatus: "member",
+      }).catch((error) => {
+        console.error("[SALLAM_BOT] my_chat_member enqueue failed", String(error));
+        return null;
+      });
+      if (update?.webhook) scheduleBotWebhookDelivery(env, ctx, result.addedBotId);
       data = { conversationId: result.conversationId, addedBotId: result.addedBotId };
       realtimePayload = { event: "conversation_updated", conversationId: result.conversationId };
       realtimeRecipients = result.memberIds;
@@ -639,6 +667,19 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     } else if (/^\/api\/v1\/groups\/[0-9a-f-]{36}\/members\/[0-9a-f-]{36}$/i.test(path) && request.method === "DELETE") {
       const parts = path.split("/");
       const result = await service.removeGroupMember(parts[4]!, parts[6]!);
+      if (result.targetIsBot) {
+        const targetBot = await prisma.bot.findFirst({ where: { runtimeUserId: result.removedUserId }, select: { id: true } });
+        if (targetBot) {
+          const update = await enqueueBotChatMemberUpdate(prisma, {
+            botId: targetBot.id, conversationId: result.conversationId, actorUserId: session.userId,
+            oldStatus: result.previousRole === "ADMIN" ? "administrator" : "member", newStatus: "left",
+          }).catch((error) => {
+            console.error("[SALLAM_BOT] my_chat_member enqueue failed", String(error));
+            return null;
+          });
+          if (update?.webhook) scheduleBotWebhookDelivery(env, ctx, targetBot.id);
+        }
+      }
       data = { conversationId: result.conversationId, removedUserId: result.removedUserId, left: result.left };
       realtimePayload = { event: "conversation_updated", conversationId: result.conversationId, removedUserId: result.removedUserId };
       realtimeRecipients = [...result.memberIds, result.removedUserId];
@@ -646,6 +687,20 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       const parts = path.split("/");
       const input = await readJsonBody(request) as Record<string, unknown>;
       const result = await service.changeGroupMemberRole(parts[4]!, parts[6]!, input.role);
+      if (result.targetIsBot && result.previousRole !== result.role) {
+        const targetBot = await prisma.bot.findFirst({ where: { runtimeUserId: result.userId }, select: { id: true } });
+        if (targetBot) {
+          const update = await enqueueBotChatMemberUpdate(prisma, {
+            botId: targetBot.id, conversationId: result.conversationId, actorUserId: session.userId,
+            oldStatus: result.previousRole === "ADMIN" ? "administrator" : "member",
+            newStatus: result.role === "ADMIN" ? "administrator" : "member",
+          }).catch((error) => {
+            console.error("[SALLAM_BOT] my_chat_member enqueue failed", String(error));
+            return null;
+          });
+          if (update?.webhook) scheduleBotWebhookDelivery(env, ctx, targetBot.id);
+        }
+      }
       data = { conversationId: result.conversationId, userId: result.userId, role: result.role };
       realtimePayload = { event: "conversation_updated", conversationId: result.conversationId };
       realtimeRecipients = result.memberIds;
@@ -921,7 +976,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
   if (!env.DATABASE_URL) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Bot runtime is not configured.");
   const url = new URL(request.url);
   const getMethods = ["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo", "/api/v1/bot-api/getChat", "/api/v1/bot-api/getChatMember", "/api/v1/bot-api/getChatAdministrators", "/api/v1/bot-api/getChatMemberCount", "/api/v1/bot-api/getChatHistory", "/api/v1/bot-api/getFile", "/api/v1/bot-api/downloadFile", "/api/v1/bot-api/getMyCommands"];
-  const postMethods = ["/api/v1/bot-api/answerInlineQuery", "/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/sendChatAction", "/api/v1/bot-api/sendPhoto", "/api/v1/bot-api/sendVideo", "/api/v1/bot-api/sendDocument", "/api/v1/bot-api/sendAudio", "/api/v1/bot-api/sendVoice", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage", "/api/v1/bot-api/addChatMember", "/api/v1/bot-api/kickChatMember", "/api/v1/bot-api/promoteChatMember", "/api/v1/bot-api/demoteChatMember", "/api/v1/bot-api/setChatTitle", "/api/v1/bot-api/setChatDescription", "/api/v1/bot-api/editMessageText", "/api/v1/bot-api/editMessageCaption", "/api/v1/bot-api/editMessageReplyMarkup", "/api/v1/bot-api/deleteMessage", "/api/v1/bot-api/answerCallbackQuery", "/api/v1/bot-api/setMyCommands", "/api/v1/bot-api/deleteMyCommands"];
+  const postMethods = ["/api/v1/bot-api/leaveChat", "/api/v1/bot-api/exportChatInviteLink", "/api/v1/bot-api/forwardMessage", "/api/v1/bot-api/copyMessage", "/api/v1/bot-api/answerInlineQuery", "/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/sendChatAction", "/api/v1/bot-api/sendPhoto", "/api/v1/bot-api/sendVideo", "/api/v1/bot-api/sendDocument", "/api/v1/bot-api/sendAudio", "/api/v1/bot-api/sendVoice", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage", "/api/v1/bot-api/addChatMember", "/api/v1/bot-api/kickChatMember", "/api/v1/bot-api/promoteChatMember", "/api/v1/bot-api/demoteChatMember", "/api/v1/bot-api/setChatTitle", "/api/v1/bot-api/setChatDescription", "/api/v1/bot-api/editMessageText", "/api/v1/bot-api/editMessageCaption", "/api/v1/bot-api/editMessageReplyMarkup", "/api/v1/bot-api/deleteMessage", "/api/v1/bot-api/answerCallbackQuery", "/api/v1/bot-api/setMyCommands", "/api/v1/bot-api/deleteMyCommands"];
   if ((getMethods.includes(url.pathname) && request.method !== "GET") ||
       (postMethods.includes(url.pathname) && request.method !== "POST")) {
     throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
@@ -1027,6 +1082,17 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       const chatService = new ChatService(prisma, runtime.botRuntimeUserId);
       const role = url.pathname.endsWith("/promoteChatMember") ? "ADMIN" : "MEMBER";
       const result = await chatService.changeGroupMemberRole(chatId, userId, role);
+      if (userId === runtime.botRuntimeUserId && result.targetIsBot && result.previousRole !== result.role) {
+        const update = await enqueueBotChatMemberUpdate(prisma, {
+          botId: runtime.botId, conversationId: result.conversationId, actorUserId: runtime.botRuntimeUserId,
+          oldStatus: result.previousRole === "ADMIN" ? "administrator" : "member",
+          newStatus: result.role === "ADMIN" ? "administrator" : "member",
+        }).catch((error) => {
+          console.error("[SALLAM_BOT] my_chat_member enqueue failed", String(error));
+          return null;
+        });
+        if (update?.webhook) scheduleBotWebhookDelivery(env, ctx, runtime.botId);
+      }
       if (ctx) ctx.waitUntil(publishRealtime(env, result.memberIds, {
         event: "conversation_updated",
         conversationId: result.conversationId,
@@ -1055,6 +1121,19 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
         }));
       } else {
         const result = await chatService.removeGroupMember(chatId, userId);
+        if (result.targetIsBot) {
+          const targetBot = await prisma.bot.findFirst({ where: { runtimeUserId: userId }, select: { id: true } });
+          if (targetBot) {
+            const update = await enqueueBotChatMemberUpdate(prisma, {
+              botId: targetBot.id, conversationId: result.conversationId, actorUserId: runtime.botRuntimeUserId,
+              oldStatus: result.previousRole === "ADMIN" ? "administrator" : "member", newStatus: "left",
+            }).catch((error) => {
+              console.error("[SALLAM_BOT] my_chat_member enqueue failed", String(error));
+              return null;
+            });
+            if (update?.webhook) scheduleBotWebhookDelivery(env, ctx, targetBot.id);
+          }
+        }
         if (ctx) ctx.waitUntil(publishRealtime(env, result.memberIds, {
           event: "conversation_updated",
           conversationId: result.conversationId,
@@ -1171,6 +1250,88 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
         throw error;
       }
     }
+    if (url.pathname === "/api/v1/bot-api/leaveChat") {
+      const input = await readJsonBody(request);
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Chat details are invalid.");
+      }
+      const rawChatId = (input as Record<string, unknown>).chat_id;
+      const chatId = typeof rawChatId === "string" ? rawChatId.trim() : rawChatId;
+      const previousMembership = await runtime.leaveChat(chatId);
+      if (typeof chatId === "string") {
+        const update = await enqueueBotChatMemberUpdate(prisma, {
+          botId: runtime.botId, conversationId: chatId, actorUserId: runtime.botRuntimeUserId,
+          oldStatus: previousMembership.role === "ADMIN" ? "administrator" : "member", newStatus: "left",
+        }).catch((error) => {
+          console.error("[SALLAM_BOT] my_chat_member enqueue failed", String(error));
+          return null;
+        });
+        if (update?.webhook) scheduleBotWebhookDelivery(env, ctx, runtime.botId);
+      }
+      if (typeof chatId === "string" && ctx) {
+        const memberIds = (await prisma.conversationMember.findMany({
+          where: { conversationId: chatId, leftAt: null },
+          select: { userId: true },
+        })).map((member) => member.userId);
+        ctx.waitUntil(publishRealtime(env, memberIds, { event: "conversation_updated", conversationId: chatId }));
+      }
+      return json({ success: true, data: { ok: true }, error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/exportChatInviteLink") {
+      const input = await readJsonBody(request);
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Chat details are invalid.");
+      }
+      const inviteLink = await runtime.exportChatInviteLink((input as Record<string, unknown>).chat_id);
+      return json({ success: true, data: { invite_link: inviteLink }, error: null });
+    }
+    if (url.pathname === "/api/v1/bot-api/forwardMessage" || url.pathname === "/api/v1/bot-api/copyMessage") {
+      const input = await readJsonBody(request);
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Message transfer details are invalid.");
+      }
+      const botInput = input as Record<string, unknown>;
+      const fromChatId = typeof botInput.from_chat_id === "string" ? botInput.from_chat_id.trim() : botInput.from_chat_id;
+      const chatId = typeof botInput.chat_id === "string" ? botInput.chat_id.trim() : botInput.chat_id;
+      const messageId = botInput.message_id;
+      const source = await runtime.getMessageForTransfer(fromChatId, chatId, messageId);
+      if (!runtime.botRuntimeUserId) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+      const sender = await prisma.user.findFirst({
+        where: { id: runtime.botRuntimeUserId, isBot: true, isActive: true },
+        select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true },
+      });
+      if (!sender) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+      if (source.attachments.length > 0) {
+        await enforceBotApiRateLimit(env.BOT_API_MEDIA_RATE_LIMITER, `bot:${runtime.botId}`, "media");
+      }
+      const clientMessageId = botInput.client_message_id === undefined
+        ? crypto.randomUUID()
+        : requireBotClientMessageId(botInput.client_message_id);
+      const preparedMedia = source.attachments.map((attachment) => ({
+        storageKey: attachment.storageKey,
+        fileName: attachment.fileName,
+        mimeType: attachment.mimeType,
+        sizeBytes: Number(attachment.sizeBytes),
+        ...(attachment.width !== null ? { width: attachment.width } : {}),
+        ...(attachment.height !== null ? { height: attachment.height } : {}),
+        ...(attachment.durationMs !== null ? { durationMs: attachment.durationMs } : {}),
+      }));
+      const forwarded = url.pathname.endsWith("/forwardMessage");
+      const service = new ChatService(prisma, sender.id);
+      const message = await service.sendMessage({
+        conversationId: typeof chatId === "string" ? chatId : "",
+        clientMessageId,
+        text: source.text ?? "",
+        kind: source.kind,
+        isForwarded: forwarded,
+      }, { sender }, preparedMedia.length ? preparedMedia : undefined);
+      const duplicate = (message as { duplicate?: boolean }).duplicate === true;
+      if (!duplicate) {
+        ctx?.waitUntil(publishCreatedMessage(env, sender.id, typeof chatId === "string" ? chatId : "", message)
+          .catch((error) => console.warn("[SALLAM_RT] bot message transfer relay failed", String(error))));
+      }
+      return json({ success: true, data: message, error: null }, duplicate ? 200 : 201);
+    }
     if (url.pathname === "/api/v1/bot-api/sendMessage") {
       const input = await readJsonBody(request);
       if (typeof input !== "object" || input === null || Array.isArray(input)) {
@@ -1189,7 +1350,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
         throw new ApiError(422, "VALIDATION_FAILED", "chat_id and text (1–4000 characters) are required.");
       }
       const clientMessageId = requireBotClientMessageId(botInput.client_message_id);
-      const replyMarkup = botInput.reply_markup === undefined ? null : normalizeInlineKeyboard(botInput.reply_markup);
+      const replyMarkup = botInput.reply_markup === undefined ? null : normalizeBotReplyMarkup(botInput.reply_markup);
       const service = new ChatService(prisma, sender.id);
       const message = await service.sendMessage({
         conversationId, clientMessageId, text, kind: "TEXT",

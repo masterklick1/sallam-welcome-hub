@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { hashOpaqueToken } from "./auth-crypto";
-import { BotRuntimeService, isolateBotUpdateFailure, requireBotClientMessageId } from "./bot-runtime-service";
+import { BotRuntimeService, enqueueBotChatMemberUpdate, isolateBotUpdateFailure, normalizeBotAllowedUpdates, requireBotClientMessageId } from "./bot-runtime-service";
 
 const token = "sgo_bot_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijk";
 const bot = {
@@ -19,6 +19,68 @@ const bot = {
   webhookLastDeliveryAt: null as Date | null,
   nextUpdateId: 1,
 };
+
+describe("SALLAM bot membership updates", () => {
+  it("queues a privacy-safe my_chat_member update with a monotonic ID", async () => {
+    const createdAt = new Date("2026-12-30T10:00:00.000Z");
+    const create = vi.fn().mockImplementation(async ({ data }: {
+      data: { botId: string; updateId: number; type: string; payload: Record<string, unknown> };
+    }) => ({ ...data, createdAt }));
+    const transaction = {
+      bot: { update: vi.fn().mockResolvedValue({ nextUpdateId: 2 }) },
+      botUpdate: { create },
+    };
+    const db = {
+      bot: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: bot.id, runtimeUserId: bot.runtimeUserId, username: bot.username,
+          displayName: bot.displayName, webhookUrl: null, webhookSecretHash: null,
+        }),
+      },
+      conversation: {
+        findFirst: vi.fn().mockResolvedValue({ id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6", title: "Support" }),
+      },
+      user: {
+        findFirst: vi.fn()
+          .mockResolvedValueOnce({
+            id: bot.runtimeUserId, username: bot.username, displayName: bot.displayName, isBot: true,
+          })
+          .mockResolvedValueOnce({
+            id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f7", username: "owner", displayName: "Owner", isBot: false,
+          }),
+      },
+      $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction)),
+    } as never;
+
+    const result = await enqueueBotChatMemberUpdate(db, {
+      botId: bot.id,
+      conversationId: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6",
+      actorUserId: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f7",
+      oldStatus: "left",
+      newStatus: "member",
+    });
+
+    expect(result).toEqual({ update_id: 1, webhook: false });
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        botId: bot.id,
+        updateId: 1,
+        type: "my_chat_member",
+        payload: expect.objectContaining({
+          update_id: 1,
+          type: "my_chat_member",
+          my_chat_member: expect.objectContaining({
+            chat: { id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6", type: "group", title: "Support" },
+            from: { id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f7", is_bot: false, username: "owner", first_name: "Owner" },
+            old_chat_member: { user: { id: bot.runtimeUserId, is_bot: true, username: bot.username, first_name: bot.displayName }, status: "left" },
+            new_chat_member: { user: { id: bot.runtimeUserId, is_bot: true, username: bot.username, first_name: bot.displayName }, status: "member" },
+          }),
+        }),
+      }),
+    });
+    expect(JSON.stringify(create.mock.calls[0]?.[0])).not.toContain("email");
+  });
+});
 
 describe("SALLAM bot runtime polling", () => {
   it("authenticates the exact bot token and returns only public bot metadata", async () => {
@@ -109,7 +171,7 @@ describe("SALLAM bot runtime polling", () => {
     bot.webhookUrl = null;
   });
 
-  it("accepts only the three update types produced by SALLAM", async () => {
+  it("accepts the five supported update types and rejects unsupported types", async () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const findMany = vi.fn().mockResolvedValue([]);
     const db = {
@@ -118,12 +180,13 @@ describe("SALLAM bot runtime polling", () => {
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
 
-    await runtime.getUpdates(null, "100", JSON.stringify(["message", "callback_query", "inline_query"]));
+    const supported = ["message", "edited_message", "callback_query", "inline_query", "my_chat_member"];
+    await runtime.getUpdates(null, "100", JSON.stringify(supported));
     expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({
-      where: { botId: bot.id, type: { in: ["message", "callback_query", "inline_query"] } },
+      where: { botId: bot.id, type: { in: supported } },
     }));
 
-    await expect(runtime.getUpdates(null, "100", JSON.stringify(["edited_message"])))
+    await expect(runtime.getUpdates(null, "100", JSON.stringify(["channel_post"])))
       .rejects.toMatchObject({ status: 422 });
     await expect(runtime.getUpdates(null, "100", JSON.stringify(["message", 7])))
       .rejects.toMatchObject({ status: 422 });
@@ -931,5 +994,165 @@ describe("SALLAM Bot API answerInlineQuery", () => {
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
     await expect(runtime.answerInlineQuery("bad-id", { results })).rejects.toMatchObject({ status: 422 });
     await expect(runtime.answerInlineQuery(queryId, { results })).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+
+describe("SALLAM bot runtime message transfer lookup", () => {
+  it("requires active bot membership in both plaintext chats and returns content without source author", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const fromChatId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6";
+    const chatId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f7";
+    const findMany = vi.fn().mockResolvedValue([
+      { id: fromChatId, encryptionMode: "PLAINTEXT" },
+      { id: chatId, encryptionMode: "PLAINTEXT" },
+    ]);
+    const findFirst = vi.fn().mockResolvedValue({
+      id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8",
+      text: "hello",
+      kind: "TEXT",
+      attachments: [],
+    });
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      conversation: { findMany },
+      message: { findFirst },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    const message = await runtime.getMessageForTransfer(fromChatId, chatId, "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8");
+    expect(findMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: [fromChatId, chatId] },
+        members: { some: { userId: bot.runtimeUserId, leftAt: null } },
+      },
+      select: { id: true, encryptionMode: true },
+    });
+    expect(message).toEqual({ id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8", text: "hello", kind: "TEXT", attachments: [] });
+    expect(JSON.stringify(message)).not.toContain("sender");
+  });
+
+  it("rejects either encrypted chat before loading message content", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const findFirst = vi.fn();
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      conversation: { findMany: vi.fn().mockResolvedValue([
+        { id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6", encryptionMode: "PLAINTEXT" },
+        { id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f7", encryptionMode: "E2EE" },
+      ]) },
+      message: { findFirst },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.getMessageForTransfer(
+      "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6",
+      "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f7",
+      "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8",
+    )).rejects.toMatchObject({ status: 400 });
+    expect(findFirst).not.toHaveBeenCalled();
+  });
+
+  it("rejects when the bot is not an active member of either chat", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      conversation: { findMany: vi.fn().mockResolvedValue([
+        { id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6", encryptionMode: "PLAINTEXT" },
+      ]) },
+      message: { findFirst: vi.fn() },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.getMessageForTransfer(
+      "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6",
+      "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f7",
+      "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8",
+    )).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+
+describe("SALLAM bot runtime system message transfer guard", () => {
+
+  it("does not return system messages for forwarding or copying", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const fromChatId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6";
+    const chatId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f7";
+    const messageId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8";
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      conversation: { findMany: vi.fn().mockResolvedValue([
+        { id: fromChatId, encryptionMode: "PLAINTEXT" },
+        { id: chatId, encryptionMode: "PLAINTEXT" },
+      ]) },
+      message: { findFirst },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.getMessageForTransfer(fromChatId, chatId, messageId))
+      .rejects.toMatchObject({ status: 404 });
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: messageId, conversationId: fromChatId, deletedAt: null, kind: { not: "SYSTEM" } },
+    }));
+  });
+
+});
+
+
+describe("SALLAM Bot API group membership methods", () => {
+  it("leaves an active group membership without deleting history", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      conversationMember: {
+        findFirst: vi.fn().mockResolvedValue({ id: "member-row", role: "ADMIN", conversation: { type: "GROUP" } }),
+        updateMany,
+      },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.leaveChat("7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6")).resolves.toEqual({ role: "ADMIN" });
+    expect(updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "member-row", leftAt: null },
+      data: { leftAt: expect.any(Date) },
+    }));
+  });
+
+  it("rejects leaving a private chat", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const updateMany = vi.fn();
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      conversationMember: {
+        findFirst: vi.fn().mockResolvedValue({ id: "member-row", conversation: { type: "DIRECT" } }),
+        updateMany,
+      },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.leaveChat("7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6")).rejects.toMatchObject({ status: 400 });
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it("exports only an existing invite link for a group administrator", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      conversationMember: { findFirst: vi.fn().mockResolvedValue({ role: "ADMIN" }) },
+      conversation: { findFirst: vi.fn().mockResolvedValue({ inviteCode: "ABCDEFGHIJKLMNOPQRST" }) },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.exportChatInviteLink("7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6"))
+      .resolves.toBe("https://sallam-go.lovable.app/invite/ABCDEFGHIJKLMNOPQRST");
+  });
+});
+
+
+describe("SALLAM Bot API allowed_updates", () => {
+  it("accepts the supported update types and removes duplicates", () => {
+    expect(normalizeBotAllowedUpdates([
+      "message", "edited_message", "callback_query", "inline_query", "my_chat_member", "message",
+    ])).toEqual(["message", "edited_message", "callback_query", "inline_query", "my_chat_member"]);
+  });
+
+  it("rejects unsupported update types", () => {
+    expect(() => normalizeBotAllowedUpdates(["channel_post"])).toThrowError();
   });
 });

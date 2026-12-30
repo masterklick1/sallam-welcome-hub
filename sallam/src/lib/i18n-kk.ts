@@ -166,6 +166,7 @@ export const kk: Record<BaseTranslationKey, string> = {
 
   'input.unsupported': 'Тек суреттер мен PDF файлдары қолдау табады.',
   'input.sendFailed': 'Файлды жіберу мүмкін болмады.',
+  'input.replySendFailed': 'Жауапты жіберу мүмкін болмады. Қайталап көріңіз.',
   'input.sampleText': 'мәтін',
   'input.replyTo': 'Жауап: {name}',
   'input.user': 'Пайдаланушы',

@@ -5,6 +5,23 @@ import { normalizeInlineKeyboard } from "./bot-inline-keyboard";
 import { normalizeInlineQueryAnswer } from "./bot-inline-query";
 
 type Db = PrismaClient;
+
+export const BOT_API_SUPPORTED_UPDATES = [
+  "message",
+  "edited_message",
+  "callback_query",
+  "inline_query",
+  "my_chat_member",
+] as const;
+
+export function normalizeBotAllowedUpdates(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length > 32 ||
+      value.some((item) => typeof item !== "string" ||
+        !BOT_API_SUPPORTED_UPDATES.includes(item as typeof BOT_API_SUPPORTED_UPDATES[number]))) {
+    throw new ApiError(422, "VALIDATION_FAILED", "allowed_updates must be a JSON array of supported update types.");
+  }
+  return value.length ? [...new Set(value as string[])] : null;
+}
 type RuntimeBot = {
   id: string;
   runtimeUserId: string;
@@ -58,6 +75,82 @@ function waitForBotUpdatePoll(delayMs: number, signal?: AbortSignal): Promise<vo
     const timer = setTimeout(finish, delayMs);
     signal?.addEventListener("abort", finish, { once: true });
   });
+}
+
+export type BotChatMemberStatus = "left" | "member" | "administrator";
+
+export async function enqueueBotChatMemberUpdate(
+  db: Db,
+  input: {
+    botId: string;
+    conversationId: string;
+    actorUserId: string;
+    oldStatus: BotChatMemberStatus;
+    newStatus: BotChatMemberStatus;
+  },
+) {
+  const botRecord = await db.bot.findFirst({
+    where: { id: input.botId, isActive: true, runtimeUserId: { not: null } },
+    select: {
+      id: true, runtimeUserId: true, username: true, displayName: true,
+      webhookUrl: true, webhookSecretHash: true,
+    },
+  });
+  if (!botRecord?.runtimeUserId) throw new ApiError(404, "NOT_FOUND", "Bot not found.");
+  const [conversation, botUser, actor] = await Promise.all([
+    db.conversation.findFirst({
+      where: { id: input.conversationId, type: "GROUP" },
+      select: { id: true, title: true },
+    }),
+    db.user.findFirst({
+      where: { id: botRecord.runtimeUserId, isBot: true, isActive: true },
+      select: { id: true, username: true, displayName: true, isBot: true },
+    }),
+    db.user.findFirst({
+      where: { id: input.actorUserId, isActive: true },
+      select: { id: true, username: true, displayName: true, isBot: true },
+    }),
+  ]);
+  if (!conversation || !botUser || !actor) {
+    throw new ApiError(404, "NOT_FOUND", "Chat member update context was not found.");
+  }
+  const toPublicUser = (user: { id: string; username: string; displayName: string; isBot: boolean }) => ({
+    id: user.id,
+    is_bot: user.isBot,
+    username: user.username,
+    first_name: user.displayName,
+  });
+  const createdAt = new Date();
+  const payload = {
+    type: "my_chat_member",
+    my_chat_member: {
+      chat: {
+        id: conversation.id,
+        type: "group",
+        ...(conversation.title ? { title: conversation.title } : {}),
+      },
+      from: toPublicUser(actor),
+      date: Math.floor(createdAt.getTime() / 1000),
+      old_chat_member: { user: toPublicUser(botUser), status: input.oldStatus },
+      new_chat_member: { user: toPublicUser(botUser), status: input.newStatus },
+    },
+    created_at: createdAt.toISOString(),
+  };
+  const saved = await db.$transaction(async (tx) => {
+    const allocated = await tx.bot.update({
+      where: { id: botRecord.id },
+      data: { nextUpdateId: { increment: 1 } },
+      select: { nextUpdateId: true },
+    });
+    const updateId = allocated.nextUpdateId - 1;
+    return tx.botUpdate.create({
+      data: { botId: botRecord.id, updateId, type: "my_chat_member", payload: { update_id: updateId, ...payload } },
+    });
+  });
+  return {
+    update_id: saved.updateId,
+    webhook: Boolean(botRecord.webhookUrl && botRecord.webhookSecretHash),
+  };
 }
 
 export class BotRuntimeService {
@@ -114,6 +207,41 @@ export class BotRuntimeService {
     }
   }
 
+  async leaveChat(chatIdValue: unknown) {
+    const chatId = typeof chatIdValue === "string" ? chatIdValue.trim() : "";
+    if (!/^[0-9a-f-]{36}$/i.test(chatId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "A valid chat_id is required.");
+    }
+    const membership = await this.db.conversationMember.findFirst({
+      where: { conversationId: chatId, userId: this.bot.runtimeUserId, leftAt: null },
+      select: { id: true, role: true, conversation: { select: { type: true } } },
+    });
+    if (!membership) throw new ApiError(404, "NOT_FOUND", "Chat not found.");
+    if (membership.conversation.type !== "GROUP") {
+      throw new ApiError(400, "BAD_REQUEST", "Bots can leave group chats only.");
+    }
+    const result = await this.db.conversationMember.updateMany({
+      where: { id: membership.id, leftAt: null },
+      data: { leftAt: new Date() },
+    });
+    if (result.count !== 1) throw new ApiError(400, "BAD_REQUEST", "Bot has already left this chat.");
+    return { role: membership.role };
+  }
+
+  async exportChatInviteLink(chatIdValue: unknown) {
+    const chatId = typeof chatIdValue === "string" ? chatIdValue.trim() : "";
+    if (!/^[0-9a-f-]{36}$/i.test(chatId)) {
+      throw new ApiError(422, "VALIDATION_FAILED", "A valid chat_id is required.");
+    }
+    await this.assertCanManageChat(chatId);
+    const group = await this.db.conversation.findFirst({
+      where: { id: chatId, type: "GROUP" },
+      select: { inviteCode: true },
+    });
+    if (!group) throw new ApiError(400, "BAD_REQUEST", "Invite links are available for group chats only.");
+    return group.inviteCode ? `https://sallam-go.lovable.app/invite/${group.inviteCode}` : null;
+  }
+
   async getChat(chatIdValue: string | null) {
     const chatId = chatIdValue?.trim() ?? "";
     if (!/^[0-9a-f-]{36}$/i.test(chatId)) {
@@ -144,6 +272,46 @@ export class BotRuntimeService {
       ...(isGroup ? {} : { username: this.bot.username }),
       created_at: conversation.createdAt.toISOString(),
     };
+  }
+
+  async getMessageForTransfer(fromChatIdValue: unknown, chatIdValue: unknown, messageIdValue: unknown) {
+    const fromChatId = typeof fromChatIdValue === "string" ? fromChatIdValue.trim() : "";
+    const chatId = typeof chatIdValue === "string" ? chatIdValue.trim() : "";
+    const messageId = typeof messageIdValue === "string" ? messageIdValue.trim() : "";
+    if (![fromChatId, chatId, messageId].every((value) => /^[0-9a-f-]{36}$/i.test(value))) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Valid from_chat_id, chat_id and message_id are required.");
+    }
+    const chatIds = [...new Set([fromChatId, chatId])];
+    const chats = await this.db.conversation.findMany({
+      where: {
+        id: { in: chatIds },
+        members: { some: { userId: this.bot.runtimeUserId, leftAt: null } },
+      },
+      select: { id: true, encryptionMode: true },
+    });
+    if (chats.length !== chatIds.length) throw new ApiError(404, "NOT_FOUND", "Chat not found.");
+    if (chats.some((chat) => chat.encryptionMode !== "PLAINTEXT")) {
+      throw new ApiError(400, "BAD_REQUEST", "Messages from encrypted chats cannot be forwarded or copied.");
+    }
+    const message = await this.db.message.findFirst({
+      where: { id: messageId, conversationId: fromChatId, deletedAt: null, kind: { not: "SYSTEM" } },
+      select: {
+        id: true,
+        text: true,
+        kind: true,
+        attachments: {
+          select: {
+            storageKey: true, fileName: true, mimeType: true, sizeBytes: true,
+            width: true, height: true, durationMs: true,
+          },
+        },
+      },
+    });
+    if (!message) throw new ApiError(404, "NOT_FOUND", "Message not found.");
+    if (!message.text && message.attachments.length === 0) {
+      throw new ApiError(400, "BAD_REQUEST", "This message has no transferable content.");
+    }
+    return message;
   }
 
   async getFile(fileIdValue: string | null) {
@@ -487,6 +655,9 @@ export class BotRuntimeService {
     if (input.drop_pending_updates !== undefined && typeof input.drop_pending_updates !== "boolean") {
       throw new ApiError(422, "VALIDATION_FAILED", "drop_pending_updates must be a boolean.");
     }
+    if (input.allowed_updates !== undefined) {
+      throw new ApiError(422, "VALIDATION_FAILED", "setWebhook allowed_updates is not supported yet because webhook filters are not persisted. Use getUpdates allowed_updates with long polling.");
+    }
     const secretDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
     const secretHash = Array.from(new Uint8Array(secretDigest), (byte) => byte.toString(16).padStart(2, "0")).join("");
     await this.db.$transaction(async (tx) => {
@@ -548,12 +719,7 @@ export class BotRuntimeService {
     if (allowedUpdatesValue !== null && allowedUpdatesValue !== "") {
       try {
         const parsed: unknown = JSON.parse(allowedUpdatesValue);
-        const supportedUpdates = new Set(["message", "callback_query", "inline_query"]);
-        if (!Array.isArray(parsed) || parsed.length > 32 ||
-            parsed.some((item) => typeof item !== "string" || !supportedUpdates.has(item))) {
-          throw new Error("invalid");
-        }
-        allowedUpdates = parsed.length ? [...new Set(parsed)] : null;
+        allowedUpdates = normalizeBotAllowedUpdates(parsed);
       } catch {
         throw new ApiError(422, "VALIDATION_FAILED", "allowed_updates must be a JSON array of update types.");
       }

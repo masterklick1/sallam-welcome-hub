@@ -34,6 +34,8 @@ export type SallamInlineKeyboardButton =
   | { text: string; callback_data: string }
   | { text: string; url: string };
 export type SallamInlineKeyboardMarkup = { inline_keyboard: SallamInlineKeyboardButton[][] };
+export type SallamReplyKeyboardMarkup = { keyboard: string[][]; resize_keyboard?: boolean; one_time_keyboard?: boolean };
+export type SallamReplyMarkup = SallamInlineKeyboardMarkup | SallamReplyKeyboardMarkup | { remove_keyboard: true };
 
 export type SallamMessage = {
   id: string;
@@ -52,7 +54,7 @@ export type SallamMessage = {
   /** Disappearing message: the moment it stops being shown. */
   expiresAt?: string | null;
   sender: SallamUser;
-  reply_markup?: SallamInlineKeyboardMarkup | null;
+  reply_markup?: SallamReplyMarkup | null;
   replyTo?: {
     id: string;
     conversationId: string;

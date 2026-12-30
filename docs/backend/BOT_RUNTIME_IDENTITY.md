@@ -116,7 +116,17 @@ Bot-authored text messages may include an optional `reply_markup` object:
 }
 ```
 
-The first implementation supports callback-data and HTTPS URL buttons only. It accepts 1–8 rows, 1–8 buttons per row, at most 64 buttons total, button labels up to 64 characters, and callback data up to 64 UTF-8 bytes. Unsupported fields, ambiguous actions, non-HTTPS links and oversized layouts are rejected. Keyboard markup is stored in a dedicated additive `BotMessageMarkup` row and returned as `reply_markup` in message sync and realtime payloads; it is not added to the human message write schema or E2EE transport.
+Inline keyboards support callback-data and HTTPS URL buttons only. They accept 1–8 rows, 1–8 buttons per row, at most 64 buttons total, button labels up to 64 characters, and callback data up to 64 UTF-8 bytes. Unsupported fields, ambiguous actions, non-HTTPS links and oversized layouts are rejected.
+
+`sendMessage` also supports a text-only reply keyboard:
+```json
+{
+  "keyboard": [["Option A", "Option B"], ["Help"]],
+  "resize_keyboard": true,
+  "one_time_keyboard": true
+}
+```
+Reply keyboards accept 1–8 rows, 1–8 buttons per row, at most 64 buttons, and labels up to 64 characters. Buttons are plain text (a string or an object containing only `text`); URL, contact, location and other special button actions are not supported. `remove_keyboard: true` clears the current reply keyboard. The client renders the latest bot reply keyboard above the composer in plaintext SALLAM chats; tapping a button sends its text as an ordinary user message. One-time keyboards hide locally after a successful tap. All markup variants are stored in the existing additive `BotMessageMarkup` row and returned as `reply_markup` in message sync and realtime payloads; the human message write schema and E2EE transport are unchanged.
 
 When a human taps a callback-data button, the authenticated client posts `{ "message_id": "...", "data": "..." }` to `POST /api/v1/bot-callbacks/answer`. The Worker verifies active conversation membership, plaintext mode, active bot ownership and that the exact callback data exists on that message's stored keyboard. It then queues a durable `callback_query` update for that bot; webhook delivery uses the existing leased retry pipeline, while polling clients receive it through `getUpdates`. URL buttons open directly and do not generate callback updates.
 
@@ -175,13 +185,14 @@ The SALLAM client includes the inline composer integration and result picker. `g
 
 ## Supported incoming Updates
 
-The production Bot API currently emits these three update types:
+The production Bot API currently generates these update types:
 
 - `message`: a new message in a conversation with the bot. The update carries the message payload.
 - `callback_query`: a callback button click. The payload includes `id`, `from_user_id`, `chat_id`, `message_id`, `data`, and `created_at`.
 - `inline_query`: an inline request. The payload includes `update_id`, `type`, `id`, `from` (public SALLAM ID, username and display name), `query`, and `offset`.
+- `my_chat_member`: the bot's own group membership was added, removed, or its role changed. The payload includes the group, public actor profile, and old/new bot membership statuses.
 
-`getUpdates.allowed_updates` currently supports only `message`, `callback_query`, and `inline_query`. Other names do not enable additional event types.
+`getUpdates.allowed_updates` accepts `message`, `edited_message`, `callback_query`, `inline_query`, and `my_chat_member`. `edited_message` is accepted by the filter but is not generated yet. Unsupported names are rejected with HTTP 422.
 
 
 ## Bot API request limits
@@ -206,7 +217,7 @@ These limits apply to authenticated bot-token API methods. They do not change hu
 - With `timeout > 0`, the Worker checks for matching updates immediately, then waits and checks again until an update arrives, the timeout expires, or the HTTP client disconnects. It uses bounded polling intervals that grow from 250 ms to 1 second.
 - The positive `offset` acknowledgement is applied once before waiting: records with `updateId < offset` are deleted, as in the existing Bot API contract. Clients must still persist/process an update before advancing to `update_id + 1`.
 - A webhook and polling remain mutually exclusive. A configured webhook returns HTTP 409 without waiting.
-- `allowed_updates` filtering is preserved. Only `message`, `callback_query`, and `inline_query` are accepted.
+- `allowed_updates` filtering is preserved. Only `message`, `edited_message`, `callback_query`, `inline_query`, and `my_chat_member` are accepted.
 - The timeout is capped at 25 seconds to leave response/transport headroom. Clients should set their own HTTP request timeout above 25 seconds (the Python guide uses 35 seconds).
 - No DB schema changes or migrations are required. The implementation only reads the existing BotUpdate queue; no acknowledgement/deletion occurs beyond the caller-supplied offset.
 
@@ -228,3 +239,41 @@ no owner identifier. Polling bots continue to receive the queued update through
 the existing polling path. The 15-minute retention cron also purges expired
 `BotCallbackQuery` and `BotInlineQuery` receipts independently; failures in
 either receipt table do not prevent the other cleanup.
+
+
+## Bot API parity — Stage 2 (in progress)
+
+The isolated `feat/bot-api-parity` branch starts from the verified post-PR-281
+`main` commit `1191b5b340b70bbbc905fe9148f353729c1c6273`.
+
+Implemented first slice:
+- `POST /api/v1/bot-api/forwardMessage` and `copyMessage` are routed through
+  the existing authenticated Bot API request/write rate limits.
+- Both source and destination chats must have an active membership for the
+  bot runtime principal. Both must be plaintext; E2EE transfer is rejected
+  with HTTP 400 before message content is loaded.
+- The source message is read without selecting sender identity. Forwarding
+  uses the existing `Message.isForwarded` flag, so the source author's name
+  is not copied into the new message. Copying omits that flag.
+- Existing attachment storage keys and metadata are reused for safe server-side
+  attachment copying; media rate limiting is additionally applied when the
+  source message has attachments.
+- `client_message_id` is validated when supplied. If omitted, the Worker
+  generates a unique ID for the request; callers that need retry idempotency
+  must provide and reuse their own ID.
+- No schema change, migration, E2EE, MediaService, realtime-store, or normal
+  message-delivery pipeline changes were made.
+
+System messages (`kind: SYSTEM`) are excluded from the source-message lookup and
+cannot be forwarded or copied.
+
+Validation still pending: run Worker tests/typecheck and verify the rendered
+forwarded marker in the SALLAM client before treating this slice as complete.
+Additional Stage 2 work:
+- `leaveChat` marks only the bot's active group membership as left; it does not delete messages or history. Private chats are rejected.
+- `exportChatInviteLink` reuses the existing group invite code and requires OWNER/ADMIN membership; it does not generate or rotate links.
+- `getUpdates.allowed_updates` uses a shared allowlist: `message`, `edited_message`, `callback_query`, `inline_query` and `my_chat_member`. Webhook-side `allowed_updates` is explicitly rejected for now because the Bot schema has no persisted filter field; no migration was added.
+- `my_chat_member` updates are queued when a bot is added to a group, removed, leaves, or has its member/admin role changed. Update IDs use the existing per-bot transactional counter.
+- `sendMessage.reply_markup` supports text reply keyboards with `resize_keyboard`, `one_time_keyboard` and `remove_keyboard`. The client shows the latest keyboard above the composer only in plaintext SALLAM chats; button taps send ordinary text.
+
+HTTP-flow tests for the newly added Stage 2 routes and final regression validation remain pending.
