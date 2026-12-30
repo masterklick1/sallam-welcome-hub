@@ -115,7 +115,7 @@
       <tr><td><code>offset</code></td><td>integer</td><td>Запрашивать события начиная с этого ID. Передача положительного offset подтверждает и удаляет события с ID меньше него.</td></tr>
       <tr><td><code>limit</code></td><td>integer</td><td>Количество событий в ответе, от 1 до 100. По умолчанию 100.</td></tr>
       <tr><td><code>timeout</code></td><td>integer</td><td>Время ожидания новых событий в секундах: от 0 до 25. По умолчанию 0 (немедленный ответ).</td></tr>
-      <tr><td><code>allowed_updates</code></td><td>JSON array</td><td>Необязательный фильтр типов событий. Поддерживаются только <code>message</code>, <code>edited_message</code>, <code>callback_query</code> и <code>inline_query</code>.</td></tr>
+      <tr><td><code>allowed_updates</code></td><td>JSON array</td><td>Необязательный фильтр типов событий. Поддерживаются только <code>message</code>, <code>edited_message</code>, <code>callback_query</code>, <code>inline_query</code> и <code>my_chat_member</code>.</td></tr>
     </tbody></table>
     <div class="note">Для <code>getUpdates</code> действует ориентировочный лимит 120 запросов в минуту на бота в одной точке Cloudflare. Ожидание внутри long-poll запроса считается одним запросом.</div>
     <div class="note bad"><b>Не подтверждайте событие до его обработки.</b> Если передвинуть offset раньше времени, SALLAM удалит более старые обновления из очереди. Сначала сохраните результат обработки у себя, затем подтвердите событие следующим offset.</div>
