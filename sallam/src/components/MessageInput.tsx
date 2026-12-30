@@ -625,7 +625,14 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
   const selectBotCommand = (command: BotCommand) => {
     const editor = editorRef.current
     if (!editor) return
-    editor.textContent = `/${command.command} `
+    const current = editor.textContent ?? ''
+    const lineStart = current.lastIndexOf('\n') + 1
+    const prefix = current.slice(0, lineStart)
+    const lastLine = current.slice(lineStart)
+    const commandDraft = /\/[^\s/]*$/.test(lastLine)
+      ? lastLine.replace(/\/[^\s/]*$/, \`/\${command.command} \`)
+      : \`\${lastLine}\${lastLine.trim() ? ' ' : ''}/\${command.command} \`
+    editor.textContent = \`\${prefix}\${commandDraft}\`
     setInlineDraft(editor.textContent)
     setIsEmpty(false)
     setCommandMenuOpen(false)
@@ -636,8 +643,9 @@ export default function MessageInput({ sallamMode = false }: { sallamMode?: bool
     const editor = editorRef.current
     if (!editor) return
     const current = editor.textContent ?? ''
-    editor.textContent = current.trim() ? `${current.replace(/\\s+$/, '')}\\n/` : '/'
+    editor.textContent = current.trim() ? \`\${current.replace(/\s+$/, '')}\n/\` : '/'
     setInlineDraft(editor.textContent)
+    setIsEmpty(false)
     setCommandMenuOpen(true)
     editor.focus()
     requestAnimationFrame(() => focusEnd(editor))
