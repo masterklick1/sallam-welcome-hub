@@ -151,6 +151,19 @@ export class BotService {
     return Array.isArray(bot.commands) ? bot.commands : [];
   }
 
+  async listPublicCommands(botId: string) {
+    const bot = await this.db.bot.findFirst({
+      where: {
+        id: botId,
+        isActive: true,
+        runtimeUser: { is: { isBot: true, isActive: true } },
+      },
+      select: { commands: true },
+    });
+    if (!bot) throw new ApiError(404, "NOT_FOUND", "Bot not found.");
+    return Array.isArray(bot.commands) ? bot.commands : [];
+  }
+
   async getUpdateQueueStatus(botId: string) {
     const bot = await this.ownedBot(botId);
     const [pendingCount, oldest] = await Promise.all([
