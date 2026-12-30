@@ -1032,3 +1032,51 @@ describe("SALLAM bot runtime system message transfer guard", () => {
   });
 
 });
+
+
+describe("SALLAM Bot API group membership methods", () => {
+  it("leaves an active group membership without deleting history", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      conversationMember: {
+        findFirst: vi.fn().mockResolvedValue({ id: "member-row", conversation: { type: "GROUP" } }),
+        updateMany,
+      },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.leaveChat("7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6")).resolves.toBe(true);
+    expect(updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "member-row", leftAt: null },
+      data: { leftAt: expect.any(Date) },
+    }));
+  });
+
+  it("rejects leaving a private chat", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const updateMany = vi.fn();
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      conversationMember: {
+        findFirst: vi.fn().mockResolvedValue({ id: "member-row", conversation: { type: "DIRECT" } }),
+        updateMany,
+      },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.leaveChat("7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6")).rejects.toMatchObject({ status: 400 });
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it("exports only an existing invite link for a group administrator", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const db = {
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot }]) },
+      conversationMember: { findFirst: vi.fn().mockResolvedValue({ role: "ADMIN" }) },
+      conversation: { findFirst: vi.fn().mockResolvedValue({ inviteCode: "ABCDEFGHIJKLMNOPQRST" }) },
+    } as never;
+    const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
+    await expect(runtime.exportChatInviteLink("7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6"))
+      .resolves.toBe("https://sallam-go.lovable.app/invite/ABCDEFGHIJKLMNOPQRST");
+  });
+});
