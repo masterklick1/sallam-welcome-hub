@@ -109,7 +109,7 @@ describe("SALLAM bot runtime polling", () => {
     bot.webhookUrl = null;
   });
 
-  it("accepts only the three update types produced by SALLAM", async () => {
+  it("accepts the five supported update types and rejects unsupported types", async () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const findMany = vi.fn().mockResolvedValue([]);
     const db = {
@@ -118,12 +118,13 @@ describe("SALLAM bot runtime polling", () => {
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
 
-    await runtime.getUpdates(null, "100", JSON.stringify(["message", "callback_query", "inline_query"]));
+    const supported = ["message", "edited_message", "callback_query", "inline_query", "my_chat_member"];
+    await runtime.getUpdates(null, "100", JSON.stringify(supported));
     expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({
-      where: { botId: bot.id, type: { in: ["message", "callback_query", "inline_query"] } },
+      where: { botId: bot.id, type: { in: supported } },
     }));
 
-    await expect(runtime.getUpdates(null, "100", JSON.stringify(["edited_message"])))
+    await expect(runtime.getUpdates(null, "100", JSON.stringify(["channel_post"])))
       .rejects.toMatchObject({ status: 422 });
     await expect(runtime.getUpdates(null, "100", JSON.stringify(["message", 7])))
       .rejects.toMatchObject({ status: 422 });
