@@ -22,7 +22,7 @@ export default function BotDirectoryScreen() {
         .finally(() => { if (active) setLoading(false) })
     }, 180)
     return () => { active = false; window.clearTimeout(timer) }
-  }, [query])
+  }, [query, t])
   async function startChat(bot: PublicBot) {
     setOpening(bot.id); setError(null)
     try { await openBot(bot.id) }
