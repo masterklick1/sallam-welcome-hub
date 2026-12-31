@@ -533,6 +533,127 @@ describe("Bot API end-to-end flow", () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
+  it("persists one edited_message update through the real dispatcher after HTTP PATCH", async () => {
+    const state = await makeState();
+    const env = makeEnv(state.db);
+    const messageId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8";
+    const humanId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f9";
+    const createdAt = new Date("2026-12-29T08:00:00.000Z");
+    const editedAt = new Date("2026-12-29T08:10:00.000Z");
+    mocks.authenticate.mockResolvedValue({ userId: humanId, sessionId: "session-1", deviceId: "device-1" });
+    mocks.editMessage.mockResolvedValue({
+      id: messageId, conversationId, senderId: humanId, kind: "TEXT",
+      text: "Persisted edited text", createdAt, editedAt,
+    });
+    mocks.loadFullMessage.mockResolvedValue({ id: messageId, conversationId, senderId: humanId, receipts: [] });
+    state.db.user.findFirst.mockResolvedValue({ id: humanId, username: "human", displayName: "Human", sallamGoNumber: "+999000000001", avatarKey: null, isBot: false });
+    state.db.conversation.findFirst.mockResolvedValue({
+      id: conversationId,
+      members: [{ userId: humanId }, { userId: runtimeUserId }],
+    });
+    const actual = await vi.importActual<typeof import("./bot-message-edit-dispatch")>("./bot-message-edit-dispatch");
+    mocks.createBotMessageEditDispatcher.mockImplementation(actual.createBotMessageEditDispatcher as never);
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (promise: Promise<unknown>) => { pending.push(promise); } } as ExecutionContext;
+
+    const response = await worker.fetch(new Request(
+      `https://api.example.test/api/v1/messages/${messageId}`,
+      {
+        method: "PATCH",
+        headers: { authorization: "Bearer test-access-token", "content-type": "application/json" },
+        body: JSON.stringify({ text: "Persisted edited text" }),
+      },
+    ), env, ctx);
+
+    expect(response.status).toBe(200);
+    expect(pending).toHaveLength(1);
+    await Promise.all(pending);
+    expect(state.queue).toHaveLength(1);
+    expect(state.queue[0]).toMatchObject({
+      botId,
+      updateId: 1,
+      type: "edited_message",
+      payload: {
+        update_id: 1,
+        type: "edited_message",
+        chat_id: conversationId,
+        message_id: messageId,
+        from_user_id: humanId,
+        text: "Persisted edited text",
+        created_at: createdAt.toISOString(),
+        edited_at: editedAt.toISOString(),
+      },
+    });
+    expect(state.createUpdateRow).toHaveBeenCalledOnce();
+  });
+
+  it("does not persist edited_message for an encrypted HTTP edit", async () => {
+    const state = await makeState();
+    const env = makeEnv(state.db);
+    const messageId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8";
+    const humanId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f9";
+    mocks.authenticate.mockResolvedValue({ userId: humanId, sessionId: "session-1", deviceId: "device-1" });
+    mocks.editMessage.mockResolvedValue({
+      id: messageId, conversationId, senderId: humanId, kind: "TEXT",
+      text: "Encrypted edit must stay private", createdAt: new Date("2026-12-29T08:00:00.000Z"),
+      editedAt: new Date("2026-12-29T08:10:00.000Z"),
+    });
+    mocks.loadFullMessage.mockResolvedValue({ id: messageId, conversationId, senderId: humanId, receipts: [] });
+    state.db.user.findFirst.mockResolvedValue({ id: humanId, username: "human", displayName: "Human", sallamGoNumber: "+999000000001", avatarKey: null, isBot: false });
+    state.db.conversation.findFirst.mockResolvedValue(null);
+    const actual = await vi.importActual<typeof import("./bot-message-edit-dispatch")>("./bot-message-edit-dispatch");
+    mocks.createBotMessageEditDispatcher.mockImplementation(actual.createBotMessageEditDispatcher as never);
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (promise: Promise<unknown>) => { pending.push(promise); } } as ExecutionContext;
+
+    const response = await worker.fetch(new Request(
+      `https://api.example.test/api/v1/messages/${messageId}`,
+      {
+        method: "PATCH",
+        headers: { authorization: "Bearer test-access-token", "content-type": "application/json" },
+        body: JSON.stringify({ text: "Encrypted edit must stay private" }),
+      },
+    ), env, ctx);
+
+    expect(response.status).toBe(200);
+    await Promise.all(pending);
+    expect(state.db.conversation.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ encryptionMode: "PLAINTEXT" }),
+    }));
+    expect(state.db.bot.findMany).not.toHaveBeenCalled();
+    expect(state.queue).toHaveLength(0);
+    expect(state.createUpdateRow).not.toHaveBeenCalled();
+  });
+
+  it("does not schedule edited_message for an HTTP edit without text", async () => {
+    const state = await makeState();
+    const env = makeEnv(state.db);
+    const messageId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8";
+    mocks.authenticate.mockResolvedValue({ userId: "human-user", sessionId: "session-1", deviceId: "device-1" });
+    mocks.editMessage.mockResolvedValue({
+      id: messageId, conversationId, senderId: "human-user", kind: "IMAGE",
+      text: null, createdAt: new Date("2026-12-29T08:00:00.000Z"),
+      editedAt: new Date("2026-12-29T08:10:00.000Z"),
+    });
+    mocks.loadFullMessage.mockResolvedValue({ id: messageId, conversationId, senderId: "human-user", receipts: [] });
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (promise: Promise<unknown>) => { pending.push(promise); } } as ExecutionContext;
+
+    const response = await worker.fetch(new Request(
+      `https://api.example.test/api/v1/messages/${messageId}`,
+      {
+        method: "PATCH",
+        headers: { authorization: "Bearer test-access-token", "content-type": "application/json" },
+        body: JSON.stringify({ text: "Ignored for non-text message" }),
+      },
+    ), env, ctx);
+
+    expect(response.status).toBe(200);
+    expect(pending).toHaveLength(0);
+    expect(mocks.createBotMessageEditDispatcher).not.toHaveBeenCalled();
+    expect(state.queue).toHaveLength(0);
+  });
+
   it("returns both edited_message and my_chat_member when both are allowed", async () => {
     const state = await makeState();
     const env = makeEnv(state.db);
