@@ -62,6 +62,20 @@ describe("Bot message edit dispatcher", () => {
     expect(createService).not.toHaveBeenCalled();
   });
 
+  it("ignores empty or whitespace-only edited text before querying chat members", async () => {
+    const db = makeDb();
+    const createService = vi.fn();
+    const dispatch = createBotMessageEditDispatcher(db as never, true, createService as never);
+
+    await dispatch({ ...input, text: "" });
+    await dispatch({ ...input, text: "   " });
+
+    expect(db.user.findFirst).not.toHaveBeenCalled();
+    expect(db.conversation.findFirst).not.toHaveBeenCalled();
+    expect(db.bot.findMany).not.toHaveBeenCalled();
+    expect(createService).not.toHaveBeenCalled();
+  });
+
   it("continues dispatching when one bot enqueue fails", async () => {
     const db = makeDb();
     db.bot.findMany.mockResolvedValue([
