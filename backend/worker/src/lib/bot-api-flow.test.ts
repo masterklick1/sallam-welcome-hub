@@ -552,7 +552,7 @@ describe("Bot API end-to-end flow", () => {
       members: [{ userId: humanId }, { userId: runtimeUserId }],
     });
     const actual = await vi.importActual<typeof import("./bot-message-edit-dispatch")>("./bot-message-edit-dispatch");
-    mocks.createBotMessageEditDispatcher.mockImplementation(actual.createBotMessageEditDispatcher as never);
+    mocks.createBotMessageEditDispatcher.mockImplementationOnce(actual.createBotMessageEditDispatcher as never);
     const pending: Promise<unknown>[] = [];
     const ctx = { waitUntil: (promise: Promise<unknown>) => { pending.push(promise); } } as ExecutionContext;
 
@@ -602,7 +602,7 @@ describe("Bot API end-to-end flow", () => {
     state.db.user.findFirst.mockResolvedValue({ id: humanId, username: "human", displayName: "Human", sallamGoNumber: "+999000000001", avatarKey: null, isBot: false });
     state.db.conversation.findFirst.mockResolvedValue(null);
     const actual = await vi.importActual<typeof import("./bot-message-edit-dispatch")>("./bot-message-edit-dispatch");
-    mocks.createBotMessageEditDispatcher.mockImplementation(actual.createBotMessageEditDispatcher as never);
+    mocks.createBotMessageEditDispatcher.mockImplementationOnce(actual.createBotMessageEditDispatcher as never);
     const pending: Promise<unknown>[] = [];
     const ctx = { waitUntil: (promise: Promise<unknown>) => { pending.push(promise); } } as ExecutionContext;
 
