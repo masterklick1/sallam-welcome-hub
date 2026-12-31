@@ -58,7 +58,7 @@ Then configure the SALLAM bot using the same local `$secret` value and the deplo
 $webhookUrl = "https://sallam-webhook-test-receiver.<your-workers-subdomain>.workers.dev/"
 $body = @{
     url = $webhookUrl
-    secret_token = $secret
+    secret = $secret
     drop_pending_updates = $false
 } | ConvertTo-Json -Depth 10 -Compress
 
