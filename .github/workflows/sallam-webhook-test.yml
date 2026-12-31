@@ -1,0 +1,21 @@
+name: SALLAM webhook receiver checks
+
+on:
+  pull_request:
+    paths:
+      - "tools/sallam-webhook-test/**"
+      - ".github/workflows/sallam-webhook-test.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  webhook-receiver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate Cloudflare Worker bundle
+        run: npx --yes wrangler@4.52.0 deploy --dry-run --config tools/sallam-webhook-test/wrangler.jsonc
