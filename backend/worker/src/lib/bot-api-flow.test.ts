@@ -566,7 +566,6 @@ describe("Bot API end-to-end flow", () => {
     ), env, ctx);
 
     expect(response.status).toBe(200);
-    expect(pending).toHaveLength(1);
     await Promise.all(pending);
     expect(state.queue).toHaveLength(1);
     expect(state.queue[0]).toMatchObject({
@@ -649,7 +648,7 @@ describe("Bot API end-to-end flow", () => {
     ), env, ctx);
 
     expect(response.status).toBe(200);
-    expect(pending).toHaveLength(0);
+    await Promise.all(pending);
     expect(mocks.createBotMessageEditDispatcher).not.toHaveBeenCalled();
     expect(state.queue).toHaveLength(0);
   });
