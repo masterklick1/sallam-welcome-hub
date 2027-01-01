@@ -27,35 +27,14 @@ npm run dev
 
 ## SALLAM — Webhook queue head-of-line fix (2027-01-01)
 
-- Ветка: `fix/bot-webhook-queue-backoff-20270101`.
-- Исправление в `backend/worker/src/lib/bot-service.ts`: выборка `BotUpdate` теперь сразу фильтрует обновления с истёкшим/отсутствующим `nextAttemptAt` и свободным/истёкшим `deliveryLeaseExpiresAt`, сохраняя сортировку по `updateId ASC` среди доступных обновлений.
-- Это позволяет пропустить старое обновление, находящееся в retry backoff или активной lease, не блокируя новые готовые обновления. Строгий FIFO среди готовых к отправке обновлений сохраняется; доставка при наличии backoff/lease становится best-effort.
-- Добавлены тесты на обход старого update в backoff и отсутствие отправки, когда все обновления ещё недоступны.
-- Изменение не затрагивает схему БД, E2EE, realtime, calls, платежи, секреты, webhook URL или настройки Cloudflare.
-- Статус: PR/CI — ожидают проверки; merge и production deploy не выполнялись.
+- PR #298 merged into `main`: merge commit `f823837ebc20fd61d7b4fbd9e14c944eaa484585`.
+- The queue query now skips updates whose retry time is in the future or whose delivery lease is still active, while retaining ascending update ID order among available updates.
+- Worker and control-center CI checks passed. Automatic Worker deployment and Prisma deploy workflows also completed successfully.
+- Follow-up production log inspection found a separate fetch configuration error: `redirect: "error"` requires Wrangler compatibility flag `fetch_redirect_error`. The next isolated fix is tracked in PR #299 (see below).
 
-## SALLAM — текущий технический статус (2026-12-31)
+## SALLAM — Webhook fetch redirect compatibility (2027-01-01)
 
-### Bot API / Webhook Receiver — PR #293
-- PR: https://github.com/masterklick1/sallam-welcome-hub/pull/293 (Draft, не слит).
-- Ветка: `feat/sallam-webhook-test-receiver`.
-- Head: `ed01f4b6b5ec4e3530526ebcbd232dea091579ea`.
-- Добавлены изолированный Cloudflare Worker `tools/sallam-webhook-test/` и отдельная CI-проверка `.github/workflows/sallam-webhook-test.yml`.
-- Проверка GitHub Actions `SALLAM webhook receiver checks`: SUCCESS; `wrangler deploy --dry-run` успешен. Это проверка сборки, не фактический deploy.
-- Схема подписи сверена с `backend/worker/src/lib/bot-service.ts`: SHA-256(secret) в lowercase hex, затем HMAC-SHA256 тела запроса с UTF-8 hex digest как ключом; headers `x-sallam-signature`, `x-sallam-bot-id`, `x-sallam-update-id`.
-- README в тестовом каталоге исправлен: `setWebhook` принимает поле `secret` (не `secret_token`).
-- Изменения в PR ограничены четырьмя файлами: receiver, wrangler config, его README и отдельный CI workflow.
-
-### Cloudflare / безопасность
-- Cloudflare подключение доступно под основным аккаунтом.
-- На аккаунте существует production Worker `sallam-api`; его не изменяли и не деплоили.
-- Отдельного `sallam-webhook-test-receiver` пока нет.
-- Production webhook не включался. Ранее `getWebhookInfo` показал 5 pending updates; очередь сохраняется. Приёмник ещё не имеет настроенного секрета и URL.
-- Никаких изменений Prisma, БД, bot token или production webhook configuration не выполнялось.
-
-### Следующий шаг
-1. Завершить ревью PR #293 и получить явное решение на merge; до этого PR остаётся Draft.
-2. После разрешения отдельно создать/deploy Worker `sallam-webhook-test-receiver`, настроить независимый webhook secret и проверить `/health`.
-3. Перед любым `setWebhook` ещё раз проверить pending queue; сохранить все ожидающие updates, использовать `drop_pending_updates=false`.
-4. Проверить фактическую доставку тестового update и подпись; затем вернуть Polling через `deleteWebhook` с сохранением очереди.
-5. Production `sallam-api`, Prisma, схемы БД и прочие функции не трогать.
+- PR #299 adds `fetch_redirect_error` to `backend/worker/wrangler.jsonc`, alongside the existing `nodejs_compat` and `global_fetch_strictly_public` flags.
+- Reason: production Observability showed `TypeError: Invalid redirect value. Use "follow" or "manual". To use "error", enable the fetch_redirect_error compatibility flag.`
+- Scope: one compatibility flag only. No source-code, DB schema, secrets, webhook URL, E2EE, realtime, calls, payments, or production configuration changes outside this Wrangler flag.
+- Status: PR created; CI and deployment pending. No merge or manual production deploy performed.
