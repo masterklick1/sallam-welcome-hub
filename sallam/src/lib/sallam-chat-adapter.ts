@@ -111,6 +111,18 @@ export function mapSallamMessageToMessage(message: SallamMessage, currentUserId:
     senderId: isOwnMessage ? 'usr_me' : message.senderId,
     senderName: isOwnMessage ? t('common.you') : (message.sender?.displayName || message.sender?.username || t('common.user')),
     kind: message.kind,
+    ...(message.poll ? { poll: {
+      id: message.poll.id,
+      question: message.poll.question,
+      options: Array.isArray(message.poll.options) ? message.poll.options.map((option) => ({
+        text: typeof option.text === 'string' ? option.text : '',
+        voter_count: Number(option.voter_count) || 0,
+      })) : [],
+      isAnonymous: message.poll.isAnonymous,
+      allowsMultipleAnswers: message.poll.allowsMultipleAnswers,
+      isClosed: message.poll.isClosed,
+      totalVoterCount: Array.isArray(message.poll.votes) ? message.poll.votes.length : 0,
+    } } : {}),
     ...(!message.deletedAt && stickerId ? { stickerId } : {}),
     text: message.deletedAt
       ? t('msg.deleted')
