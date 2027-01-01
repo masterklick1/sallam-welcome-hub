@@ -939,11 +939,6 @@ describe("BotService.getAnalytics", () => {
         webhookLatencyCount: 3,
       }]),
     };
-    const messages = [
-      { conversationId: "chat-a", senderId: runtimeUserId, clientMessageId: "bot-reply:one" },
-      { conversationId: "chat-a", senderId: runtimeUserId, clientMessageId: "outgoing-two" },
-      { conversationId: "chat-b", senderId: runtimeUserId, clientMessageId: "bot-reply:three" },
-    ];
     const db = {
       bot: { findFirst: vi.fn().mockResolvedValue({
         id: botId, ownerUserId: ownerId, runtimeUserId,
