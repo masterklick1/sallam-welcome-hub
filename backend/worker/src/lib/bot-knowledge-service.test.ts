@@ -55,7 +55,7 @@ describe("searchBotKnowledge", () => {
       id: "foreign-1", botId: "bot-2", content: "A foreign bot secret.",
       document: { fileName: "foreign.txt" },
     };
-    const embeddingFindMany = vi.fn(async () => [
+    const embeddingFindMany = vi.fn(async (_args: { where: unknown }) => [
       { chunkId: semanticChunk.id, vector: encodeVector(Array.from({ length: BOT_KNOWLEDGE_EMBEDDING_DIMENSIONS }, (_, i) => i === 0 ? 1 : 0)), chunk: semanticChunk },
       { chunkId: foreignChunk.id, vector: encodeVector(Array.from({ length: BOT_KNOWLEDGE_EMBEDDING_DIMENSIONS }, (_, i) => i === 0 ? 1 : 0)), chunk: foreignChunk },
     ]);
