@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mapPollMessage } from './poll-message'
+import { applyPollRealtimeUpdate, mapPollMessage } from './poll-message'
 
 const poll = {
   id: 'poll-1',
@@ -57,5 +57,41 @@ describe('poll message mapping', () => {
       allowsMultipleAnswers: true,
       isClosed: true,
     })
+  })
+})
+
+
+describe('poll realtime updates', () => {
+  it('updates matching poll messages with fresh results and closed state', () => {
+    const mapped = mapPollMessage(poll)
+    const messages = [{ id: 'message-1', poll: mapped }, { id: 'message-2' }]
+    const updated = applyPollRealtimeUpdate(messages, 'poll-1', {
+      id: 'poll-1',
+      question: 'Which option?',
+      options: [{ text: 'First', voter_count: 5 }, { text: 'Second', voter_count: 2 }],
+      is_closed: true,
+      is_anonymous: true,
+      allows_multiple_answers: false,
+      total_voter_count: 7,
+    })
+    expect(updated[0]?.poll).toMatchObject({
+      totalVoterCount: 7,
+      isClosed: true,
+      options: [{ text: 'First', voter_count: 5 }, { text: 'Second', voter_count: 2 }],
+    })
+    expect(updated[1]).toEqual(messages[1])
+  })
+
+  it('does not mutate messages when the realtime poll id does not match', () => {
+    const messages = [{ id: 'message-1', poll: mapPollMessage(poll) }]
+    expect(applyPollRealtimeUpdate(messages, 'poll-other', {
+      id: 'poll-other',
+      question: 'Another poll',
+      options: [],
+      is_closed: false,
+      is_anonymous: true,
+      allows_multiple_answers: false,
+      total_voter_count: 0,
+    })).toBe(messages)
   })
 })
