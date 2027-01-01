@@ -525,13 +525,13 @@ export class BotService {
         ? nested.code
         : undefined;
       const safeCauseMessage = error?.cause instanceof Error
-        ? error.cause.message.replace(/https?:\\/\\/[^\\s"'<>]+/gi, "[redacted-url]").slice(0, 160)
+        ? error.cause.message.replace(/https?:\/\/[^\s"'<>]+/gi, "[redacted-url]").slice(0, 160)
         : undefined;
       console.error("[SALLAM_BOT] webhook fetch failed", {
         botId,
         updateId: claim.updateId,
         errorName: error?.name ?? "UnknownError",
-        errorMessage: error?.message.replace(/https?:\\/\\/[^\\s"'<>]+/gi, "[redacted-url]").slice(0, 160),
+        ? error?.message.replace(/https?:\/\/[^\s"'<>]+/gi, "[redacted-url]").slice(0, 160)
         causeName: typeof nested?.name === "string" ? nested.name.slice(0, 48) : undefined,
         ...(safeCode ? { causeCode: safeCode } : {}),
         ...(safeCauseMessage ? { causeMessage: safeCauseMessage } : {}),
