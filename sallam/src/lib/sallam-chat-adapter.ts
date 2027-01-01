@@ -53,6 +53,7 @@ export function mapSallamConversationToChat(
       ? (conversation.title?.trim() || t('common.group'))
       : (peer?.displayName || peer?.username || t('common.user')),
     login: peer?.username,
+    isBot: peer?.isBot ?? false,
     ...(peer?.id ? { peerId: peer.id } : {}),
     sallamGoNumber: peer?.sallamGoNumber,
     online: peer?.online ?? false,
