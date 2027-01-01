@@ -569,6 +569,7 @@ export class BotService {
       );
       const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
       const hex = Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      const startedAt = Date.now();
       const response = await fetch(claim.webhookUrl, {
         method: "POST",
         headers: {
@@ -611,6 +612,7 @@ export class BotService {
         ? "Webhook request timed out."
         : "Webhook network request failed.";
     }
+    const latencyMs = Math.max(0, Date.now() - startedAt);
 
     const completedAt = new Date();
     if (deliveryError === null && status !== null && status >= 200 && status < 300) {
@@ -649,6 +651,7 @@ export class BotService {
         });
         return configurationUnchanged;
       }, { maxWait: 5000, timeout: 8000 });
+      await this.recordWebhookDeliveryStat(botId, true, latencyMs);
       return acknowledged;
     }
 
@@ -674,7 +677,36 @@ export class BotService {
         },
       });
     }, { maxWait: 5000, timeout: 8000 });
+    await this.recordWebhookDeliveryStat(botId, false, latencyMs);
     return false;
+  }
+
+  private async recordWebhookDeliveryStat(botId: string, ok: boolean, latencyMs: number) {
+    try {
+      const now = new Date();
+      const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+      await this.db.botDailyStat.upsert({
+        where: { botId_day: { botId, day } },
+        create: {
+          botId, day,
+          webhookDelivered: ok ? 1 : 0,
+          webhookFailed: ok ? 0 : 1,
+          webhookLatencyMsSum: latencyMs >= 0 ? BigInt(latencyMs) : 0n,
+          webhookLatencyCount: latencyMs >= 0 ? 1 : 0,
+        },
+        update: {
+          webhookDelivered: ok ? { increment: 1 } : undefined,
+          webhookFailed: ok ? undefined : { increment: 1 },
+          webhookLatencyMsSum: latencyMs >= 0 ? { increment: BigInt(latencyMs) } : undefined,
+          webhookLatencyCount: latencyMs >= 0 ? { increment: 1 } : undefined,
+        },
+      });
+    } catch (error) {
+      console.warn("[SALLAM_BOT] webhook analytics write failed", {
+        botId,
+        errorName: error instanceof Error ? error.name : "UnknownError",
+      });
+    }
   }
 
   async deliverWebhook(botId: string) {
