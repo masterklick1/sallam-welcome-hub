@@ -19,7 +19,7 @@ function messageWithPoll(overrides: Partial<NonNullable<SallamMessage['poll']>> 
     poll: {
       id: 'poll-1',
       question: 'Which option?',
-      options: [{ text: 'First' }, { text: 'Second' }, { text: 'Third' }],
+      options: [{ text: 'First', voter_count: 0 }, { text: 'Second', voter_count: 0 }, { text: 'Third', voter_count: 0 }],
       isAnonymous: true,
       allowsMultipleAnswers: false,
       isClosed: false,
