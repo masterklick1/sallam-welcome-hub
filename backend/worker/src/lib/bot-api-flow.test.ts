@@ -121,6 +121,14 @@ async function makeState(webhookUrl: string | null = null) {
     .slice(0, take)
     .map((row) => ({ updateId: row.updateId, type: row.type, payload: row.payload, createdAt: row.createdAt })));
 
+  const pollId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8";
+  const pollRecord = {
+    id: pollId, botId, conversationId, messageId: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f9",
+    question: "Which colour?", options: [{ text: "Blue" }, { text: "Green" }],
+    isAnonymous: true, allowsMultipleAnswers: false, isClosed: false,
+    createdAt: now, closedAt: null,
+    votes: [] as Array<{ optionIds: number[] }>,
+  };
   const transactionContext = {
     bot: { update: updateCounter },
     botUpdate: { create: createUpdateRow },
@@ -156,6 +164,29 @@ async function makeState(webhookUrl: string | null = null) {
       }),
     },
     botMessageMarkup: { upsert: vi.fn().mockResolvedValue({}) },
+    botPoll: {
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        Object.assign(pollRecord, data);
+        return { id: pollId };
+      }),
+      findUnique: vi.fn(async () => pollRecord),
+      findFirst: vi.fn(async () => pollRecord.isClosed ? null : ({
+        id: pollId, botId, conversationId, options: pollRecord.options,
+        allowsMultipleAnswers: pollRecord.allowsMultipleAnswers, isAnonymous: pollRecord.isAnonymous,
+      })),
+      updateMany: vi.fn(async ({ data }: { data: { isClosed: boolean; closedAt: Date } }) => {
+        if (pollRecord.isClosed) return { count: 0 };
+        pollRecord.isClosed = data.isClosed;
+        pollRecord.closedAt = data.closedAt;
+        return { count: 1 };
+      }),
+    },
+    botPollVote: {
+      upsert: vi.fn(async ({ create }: { create: { optionIds: number[] } }) => {
+        pollRecord.votes = [{ optionIds: create.optionIds }];
+        return {};
+      }),
+    },
     $transaction: vi.fn(async (callback: (tx: typeof transactionContext) => Promise<unknown>) => callback(transactionContext)),
     $disconnect: vi.fn().mockResolvedValue(undefined),
   };
@@ -679,6 +710,59 @@ describe("Bot API end-to-end flow", () => {
     const polled = await pollResponse.json() as { data: Array<{ type: string }> };
     expect(pollResponse.status).toBe(200);
     expect(polled.data.map((update) => update.type)).toEqual(["edited_message", "my_chat_member"]);
+  });
+
+  it("runs sendPoll, authenticated vote, getUpdates and stopPoll over HTTP", async () => {
+    const state = await makeState();
+    const env = makeEnv(state.db);
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (promise: Promise<unknown>) => { pending.push(promise); } } as ExecutionContext;
+    mocks.sendMessage.mockResolvedValue({
+      id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f9",
+      conversationId, senderId: runtimeUserId, text: "Which colour?\n\n1. Blue\n2. Green",
+      duplicate: false, createdAt: "2026-12-28T08:00:01.000Z",
+    });
+
+    const sent = await worker.fetch(new Request(
+      "https://api.example.test/api/v1/bot-api/sendPoll",
+      { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ chat_id: conversationId, question: "Which colour?", options: ["Blue", "Green"] }) },
+    ), env, ctx);
+    const sentBody = await sent.json() as { data: { id: string; poll: { id: string; options: Array<{ text: string; voter_count: number }> } } };
+    expect(sent.status).toBe(201);
+    expect(sentBody.data.poll.id).toBe(pollId);
+    expect(sentBody.data.poll.options).toEqual([{ text: "Blue", voter_count: 0 }, { text: "Green", voter_count: 0 }]);
+
+    const humanId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2fa";
+    mocks.authenticate.mockResolvedValue({ userId: humanId, sessionId: "session-1", deviceId: "device-1" });
+    state.db.conversationMember.findMany.mockResolvedValue([{ userId: humanId }, { userId: runtimeUserId }]);
+    const vote = await worker.fetch(new Request(
+      `https://api.example.test/api/v1/polls/${pollId}/vote`,
+      { method: "POST", headers: { authorization: "Bearer test-access-token", "content-type": "application/json" },
+        body: JSON.stringify({ option_ids: [1] }) },
+    ), env, ctx);
+    expect(vote.status).toBe(200);
+    expect(state.db.botPollVote.upsert).toHaveBeenCalledOnce();
+    expect(state.queue.map((update) => update.type)).toEqual(["poll", "poll_answer"]);
+    expect(state.queue[1]!.payload).not.toHaveProperty("user_id");
+
+    const updates = await worker.fetch(new Request(
+      "https://api.example.test/api/v1/bot-api/getUpdates?allowed_updates=%5B%22poll%22%2C%22poll_answer%22%5D",
+      { headers: { authorization: `Bearer ${token}` } },
+    ), env);
+    const updatesBody = await updates.json() as { data: Array<{ type: string }> };
+    expect(updates.status).toBe(200);
+    expect(updatesBody.data.map((update) => update.type)).toEqual(["poll", "poll_answer"]);
+
+    const stopped = await worker.fetch(new Request(
+      "https://api.example.test/api/v1/bot-api/stopPoll",
+      { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ message_id: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f9" }) },
+    ), env, ctx);
+    const stoppedBody = await stopped.json() as { data: { is_closed: boolean } };
+    expect(stopped.status).toBe(200);
+    expect(stoppedBody.data.is_closed).toBe(true);
+    await Promise.all(pending);
   });
 
 });
