@@ -208,5 +208,5 @@ export const tg: Record<BaseTranslationKey, string> = {
   'poll.multiple': 'чанд ҷавобро интихоб кардан мумкин',
   'poll.closed': 'Пурсиш анҷом ёфт',
   'poll.open': 'Кушода',
-  'poll.error': 'Овоз фиристода нашуд
+  'poll.error': 'Овоз фиристода нашуд',
 }
