@@ -911,7 +911,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
                   loadHistory: (bot, incoming) =>
                     loadBotConversationHistory(botDb, bot.runtimeUserId, incoming),
                   loadKnowledge: (bot, incoming) =>
-                    searchBotKnowledge(botDb, bot.id, incoming.text),
+                    searchBotKnowledge(botDb, bot.id, incoming.text, env.AI),
                   generate: (bot, text, history, knowledge) => generateBotReply(env.AI, {
                     instructions: bot.instructions,
                     welcomeMessage: bot.welcomeMessage,
