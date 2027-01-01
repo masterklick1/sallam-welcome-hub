@@ -165,7 +165,7 @@ export class BotRuntimeService {
       where: { apiTokenPrefix: prefix, isActive: true, apiTokenRevokedAt: null, apiTokenHash: { not: null }, owner: { is: { isActive: true, isBot: false } } },
       select: {
         id: true, runtimeUserId: true, username: true, displayName: true, about: true, commands: true, isActive: true,
-        apiTokenHash: true, apiTokenPrefix: true, apiTokenRevokedAt: true, webhookUrl: true,
+        apiTokenHash: true, apiTokenPrefix: true, apiTokenRevokedAt: true, webhookUrl: true, webhookAllowedUpdates: true,
         webhookLastStatus: true, webhookLastError: true, webhookLastDeliveryAt: true, nextUpdateId: true,
       },
     }) as RuntimeBot[];
