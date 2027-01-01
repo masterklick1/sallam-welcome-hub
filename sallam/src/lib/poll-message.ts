@@ -6,6 +6,7 @@ export type PollMessagePayload = {
   allowsMultipleAnswers: boolean
   isClosed: boolean
   votes?: Array<{ optionIds: number[] }>
+  total_voter_count?: number
 }
 
 export type ChatPoll = {
@@ -32,7 +33,7 @@ export function mapPollMessage(poll: PollMessagePayload): ChatPoll {
     isAnonymous: poll.isAnonymous,
     allowsMultipleAnswers: poll.allowsMultipleAnswers,
     isClosed: poll.isClosed,
-    totalVoterCount: votes.length,
+    totalVoterCount: Array.isArray(poll.votes) ? votes.length : (Number(poll.total_voter_count) || 0),
   }
 }
 
