@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { SallamMessage } from './sallam-api'
 import { mapSallamMessageToMessage } from './sallam-chat-adapter'
 
-function messageWithPoll(overrides: Partial<SallamMessage['poll']> = {}): SallamMessage {
+function messageWithPoll(overrides: Partial<NonNullable<SallamMessage['poll']>> = {}): SallamMessage {
   return {
     id: 'message-1',
     conversationId: 'conversation-1',
