@@ -245,7 +245,7 @@ function PollCard({ poll, disabled }: { poll: NonNullable<Message['poll']>; disa
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => setCurrentPoll(poll), [poll])
-  const total = currentPoll.options.reduce((sum, option) => sum + option.voter_count, 0)
+  const total = currentPoll.totalVoterCount
   const toggle = (index: number) => {
     if (currentPoll.isClosed || busy || disabled) return
     setSelected((value) => currentPoll.allowsMultipleAnswers
@@ -265,17 +265,17 @@ function PollCard({ poll, disabled }: { poll: NonNullable<Message['poll']>; disa
       })
       setSelected([])
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Не удалось отправить голос')
+      setError(cause instanceof Error ? cause.message : t('poll.error'))
     } finally { setBusy(false) }
   }
   return (
     <section className="my-2 w-[min(320px,75vw)] rounded-xl border border-brand/20 bg-white/70 p-3 dark:bg-slate-900/50" aria-label="Опрос">
-      <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-brand"><span aria-hidden>📊</span> Опрос</div>
+      <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-brand"><span aria-hidden >📊</span> {t('poll.title')}</div>
       <p className="mb-3 text-sm font-semibold text-gray-900 dark:text-gray-100">{currentPoll.question}</p>
       <div className="space-y-2">
         {currentPoll.options.map((option, index) => {
           const count = option.voter_count || 0
-          const percent = total > 0 ? Math.round(count / total * 100) : 0
+          const percent = total > 0 ? Math.round(count / Math.max(1, total) * 100) : 0
           const chosen = selected.includes(index)
           return (
             <button key={index} type="button" disabled={currentPoll.isClosed || busy || disabled}
@@ -288,8 +288,8 @@ function PollCard({ poll, disabled }: { poll: NonNullable<Message['poll']>; disa
           )
         })}
       </div>
-      {!currentPoll.isClosed && !disabled && <button type="button" disabled={!selected.length || busy} onClick={(event) => { event.stopPropagation(); void submit() }} className="mt-3 flex min-h-9 w-full items-center justify-center rounded-lg bg-brand px-3 text-xs font-semibold text-white disabled:opacity-50">{busy ? 'Отправка…' : 'Голосовать'}</button>}
-      <div className="mt-2 flex items-center justify-between text-[10px] text-gray-500"><span>{currentPoll.totalVoterCount} голосов{currentPoll.allowsMultipleAnswers ? ' · можно выбрать несколько' : ''}</span><span>{currentPoll.isClosed ? 'Опрос завершён' : 'Открыт'}</span></div>
+      {!currentPoll.isClosed && !disabled && <button type="button" disabled={!selected.length || busy} onClick={(event) => { event.stopPropagation(); void submit() }} className="mt-3 flex min-h-9 w-full items-center justify-center rounded-lg bg-brand px-3 text-xs font-semibold text-white disabled:opacity-50">{busy ? t('poll.submitting') : t('poll.vote')}</button>}
+      <div className="mt-2 flex items-center justify-between text-[10px] text-gray-500"><span>{currentPoll.totalVoterCount} {t('poll.votes')}{currentPoll.allowsMultipleAnswers ? ` · ${t('poll.multiple')}` : ''}</span><span>{currentPoll.isClosed ? t('poll.closed') : t('poll.open')}</span></div>
       {error && <p role="alert" className="mt-2 text-[11px] text-red-600">{error}</p>}
     </section>
   )
