@@ -25,6 +25,15 @@ npm i
 npm run dev
 ```
 
+## SALLAM — Webhook queue head-of-line fix (2027-01-01)
+
+- Ветка: `fix/bot-webhook-queue-backoff-20270101`.
+- Исправление в `backend/worker/src/lib/bot-service.ts`: выборка `BotUpdate` теперь сразу фильтрует обновления с истёкшим/отсутствующим `nextAttemptAt` и свободным/истёкшим `deliveryLeaseExpiresAt`, сохраняя сортировку по `updateId ASC` среди доступных обновлений.
+- Это позволяет пропустить старое обновление, находящееся в retry backoff или активной lease, не блокируя новые готовые обновления. Строгий FIFO среди готовых к отправке обновлений сохраняется; доставка при наличии backoff/lease становится best-effort.
+- Добавлены тесты на обход старого update в backoff и отсутствие отправки, когда все обновления ещё недоступны.
+- Изменение не затрагивает схему БД, E2EE, realtime, calls, платежи, секреты, webhook URL или настройки Cloudflare.
+- Статус: PR/CI — ожидают проверки; merge и production deploy не выполнялись.
+
 ## SALLAM — текущий технический статус (2026-12-31)
 
 ### Bot API / Webhook Receiver — PR #293

@@ -449,7 +449,14 @@ describe("BotService leased webhook delivery", () => {
       expect(delivered).toBe(true);
       expect(state.transaction).toHaveBeenCalledTimes(2);
       expect(state.findPending).toHaveBeenCalledWith(expect.objectContaining({
-        where: { botId }, orderBy: { updateId: "asc" },
+        where: {
+          botId,
+          AND: [
+            { OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: expect.any(Date) } }] },
+            { OR: [{ deliveryLeaseExpiresAt: null }, { deliveryLeaseExpiresAt: { lte: expect.any(Date) } }] },
+          ],
+        },
+        orderBy: { updateId: "asc" },
       }));
       expect(state.updatePending).toHaveBeenCalledWith(expect.objectContaining({
         where: expect.objectContaining({ id: "update-row-id" }),
@@ -506,8 +513,38 @@ describe("BotService leased webhook delivery", () => {
     }
   });
 
-  it("does not send while the oldest update is in its retry backoff", async () => {
-    const state = database({ pending: { nextAttemptAt: new Date(Date.now() + 30_000) } });
+  it("skips an older update in retry backoff and delivers the next eligible update", async () => {
+    const state = database({ pending: { updateId: 7, nextAttemptAt: null } });
+    state.findPending.mockResolvedValue({
+      ...state.pending,
+      id: "newer-eligible-update",
+      updateId: 8,
+      nextAttemptAt: null,
+    });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const delivered = await new BotService(state.db, ownerId).deliverPendingWebhook(botId);
+      expect(delivered).toBe(true);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(fetchMock.mock.calls[0]![1].headers["x-sallam-update-id"]).toBe("8");
+      expect(state.findPending).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({
+          AND: [
+            { OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: expect.any(Date) } }] },
+            { OR: [{ deliveryLeaseExpiresAt: null }, { deliveryLeaseExpiresAt: { lte: expect.any(Date) } }] },
+          ],
+        }),
+      }));
+    } finally {
+      vi.stubGlobal("fetch", originalFetch);
+    }
+  });
+
+  it("does not send when every pending update is delayed or leased", async () => {
+    const state = database();
+    state.findPending.mockResolvedValue(null);
     const fetchMock = vi.fn();
     const originalFetch = globalThis.fetch;
     vi.stubGlobal("fetch", fetchMock);

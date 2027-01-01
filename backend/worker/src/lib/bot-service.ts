@@ -443,8 +443,18 @@ export class BotService {
       const allowedUpdates = Array.isArray(bot.webhookAllowedUpdates)
         ? bot.webhookAllowedUpdates.filter((value): value is string => typeof value === "string")
         : [];
+      // Select the oldest update that is actually eligible now. Filtering
+      // retry backoff and active leases in the query prevents one delayed
+      // update from blocking every newer update for this bot.
       const pending = await tx.botUpdate.findFirst({
-        where: { botId, ...(allowedUpdates.length ? { type: { in: [...allowedUpdates, "test"] } } : {}) },
+        where: {
+          botId,
+          ...(allowedUpdates.length ? { type: { in: [...allowedUpdates, "test"] } } : {}),
+          AND: [
+            { OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] },
+            { OR: [{ deliveryLeaseExpiresAt: null }, { deliveryLeaseExpiresAt: { lte: now } }] },
+          ],
+        },
         orderBy: { updateId: "asc" },
         select: {
           id: true,
