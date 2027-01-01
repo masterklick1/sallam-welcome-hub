@@ -579,7 +579,7 @@ describe("SALLAM bot runtime update filters", () => {
       { updateId: 12, type: "message", payload: { chat_id: "chat-1", text: "hello" }, createdAt: new Date("2026-01-01T00:00:00Z") },
     ]);
     const db = {
-      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot, webhookUrl: null }]) },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot, webhookUrl: null, webhookAllowedUpdates: null }]) },
       botUpdate: { findMany },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
@@ -687,6 +687,7 @@ describe("SALLAM bot webhook configuration", () => {
       where: { id: bot.id },
       data: expect.objectContaining({
         webhookUrl: "https://hooks.example.test/sallam",
+        webhookAllowedUpdates: null,
         webhookSecretHash: expectedHash,
         webhookLastError: null,
         webhookLastStatus: null,
@@ -708,6 +709,7 @@ describe("SALLAM bot webhook configuration", () => {
       data: {
         webhookUrl: null,
         webhookSecretHash: null,
+        webhookAllowedUpdates: null,
         webhookLastStatus: null,
         webhookLastError: null,
         webhookLastDeliveryAt: null,
@@ -716,7 +718,7 @@ describe("SALLAM bot webhook configuration", () => {
     expect(state.deleteMany).toHaveBeenCalledWith({ where: { botId: bot.id } });
   });
 
-  it("rejects insecure endpoints and weak webhook secrets before any database write", async () => {
+  it("persists supported allowed_updates and exposes them in webhook info", async () => {\n    bot.apiTokenHash = await hashOpaqueToken(token);\n    const state = makeDatabase();\n    const runtime = await BotRuntimeService.authenticate(state.db, `Bearer ${token}`);\n    await expect(runtime.setWebhook({ url: "https://hooks.example.test/sallam", secret_token: secret, allowed_updates: ["message", "callback_query", "message"] })).resolves.toBe(true);\n    expect(state.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ webhookAllowedUpdates: ["message", "callback_query"] }) }));\n  });\n\n  it("rejects unsupported allowed_updates before writing", async () => {\n    bot.apiTokenHash = await hashOpaqueToken(token);\n    const state = makeDatabase();\n    const runtime = await BotRuntimeService.authenticate(state.db, `Bearer ${token}`);\n    await expect(runtime.setWebhook({ url: "https://hooks.example.test/sallam", secret_token: secret, allowed_updates: ["unknown"] })).rejects.toMatchObject({ status: 422 });\n    expect(state.transaction).not.toHaveBeenCalled();\n  });\n\n  it("treats an empty allowed_updates array as no filter", async () => {\n    bot.apiTokenHash = await hashOpaqueToken(token);\n    const state = makeDatabase();\n    const runtime = await BotRuntimeService.authenticate(state.db, `Bearer ${token}`);\n    await runtime.setWebhook({ url: "https://hooks.example.test/sallam", secret_token: secret, allowed_updates: [] });\n    expect(state.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ webhookAllowedUpdates: null }) }));\n  });\n\n  it("rejects insecure endpoints and weak webhook secrets before any database write", async () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const state = makeDatabase();
     const runtime = await BotRuntimeService.authenticate(state.db, `Bearer ${token}`);
