@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { rankBotKnowledgeChunks, searchBotKnowledge, tokenizeBotKnowledgeQuery } from "./bot-knowledge-service";
+import { BotKnowledgeService, rankBotKnowledgeChunks, searchBotKnowledge, tokenizeBotKnowledgeQuery } from "./bot-knowledge-service";
+import { BOT_KNOWLEDGE_EMBEDDING_DIMENSIONS, encodeVector } from "./bot-knowledge-embeddings";
 
 describe("rankBotKnowledgeChunks", () => {
   const rows = [
@@ -32,6 +33,79 @@ describe("rankBotKnowledgeChunks", () => {
 });
 
 describe("searchBotKnowledge", () => {
+
+  it("falls back to lexical results when query embeddings fail", async () => {
+    const lexicalRow = { id: "lexical-1", content: "quantum fox facts", document: { fileName: "facts.txt" } };
+    const db = {
+      botKnowledgeChunk: { findMany: vi.fn(async () => [lexicalRow]) },
+      botKnowledgeEmbedding: { findMany: vi.fn() },
+    } as unknown as Parameters<typeof searchBotKnowledge>[0];
+    const ai = { run: vi.fn(async () => { throw new Error("AI unavailable"); }) };
+    const result = await searchBotKnowledge(db, "bot-1", "quantum fox", ai);
+    expect(result).toContain("quantum fox facts");
+    expect(db.botKnowledgeEmbedding.findMany).not.toHaveBeenCalled();
+  });
+
+  it("finds semantic-only matches and scopes candidates to READY chunks of the requested bot", async () => {
+    const semanticChunk = {
+      id: "semantic-1", botId: "bot-1", content: "A vulpine animal navigates by scent and landmarks.",
+      document: { fileName: "animals.txt" },
+    };
+    const foreignChunk = {
+      id: "foreign-1", botId: "bot-2", content: "A foreign bot secret.",
+      document: { fileName: "foreign.txt" },
+    };
+    const embeddingFindMany = vi.fn(async () => [
+      { chunkId: semanticChunk.id, vector: encodeVector(Array.from({ length: BOT_KNOWLEDGE_EMBEDDING_DIMENSIONS }, (_, i) => i === 0 ? 1 : 0)), chunk: semanticChunk },
+      { chunkId: foreignChunk.id, vector: encodeVector(Array.from({ length: BOT_KNOWLEDGE_EMBEDDING_DIMENSIONS }, (_, i) => i === 0 ? 1 : 0)), chunk: foreignChunk },
+    ]);
+    const db = {
+      botKnowledgeChunk: { findMany: vi.fn(async () => []) },
+      botKnowledgeEmbedding: { findMany: embeddingFindMany },
+    } as unknown as Parameters<typeof searchBotKnowledge>[0];
+    const ai = { run: vi.fn(async () => ({
+      data: [Array.from({ length: BOT_KNOWLEDGE_EMBEDDING_DIMENSIONS }, (_, i) => i === 0 ? 1 : 0)],
+    })) };
+
+    const result = await searchBotKnowledge(db, "bot-1", "where does it find its way?", ai);
+    expect(result).toContain("vulpine animal");
+    expect(result).not.toContain("foreign bot secret");
+    const where = embeddingFindMany.mock.calls[0]?.[0].where;
+    expect(where).toMatchObject({
+      botId: "bot-1",
+      model: expect.any(String),
+      chunk: { botId: "bot-1", document: { status: "READY" } },
+    });
+  });
+
+  it("keeps an uploaded document READY when embedding generation fails", async () => {
+    const chunk = { id: "chunk-1", content: "knowledge content" };
+    const db = {
+      bot: { findFirst: vi.fn(async () => ({ id: "bot-1" })) },
+      botKnowledgeDocument: {
+        count: vi.fn(async () => 0),
+        create: vi.fn(async () => ({
+          id: "doc-1", fileName: "facts.txt", mimeType: "text/plain", sizeBytes: 17,
+          status: "READY", createdAt: new Date("2027-01-01T00:00:00Z"), chunks: [chunk],
+        })),
+      },
+      botKnowledgeEmbedding: { createMany: vi.fn() },
+    };
+    const bucket = { put: vi.fn(async () => undefined), delete: vi.fn(async () => undefined) };
+    const ai = { run: vi.fn(async () => { throw new Error("AI quota exhausted"); }) };
+    const service = new BotKnowledgeService(
+      db as unknown as ConstructorParameters<typeof BotKnowledgeService>[0],
+      bucket as unknown as R2Bucket,
+      "owner-1",
+      ai,
+    );
+    const file = new File(["knowledge content"], "facts.txt", { type: "text/plain" });
+    const result = await service.upload("bot-1", file);
+    expect(result.status).toBe("READY");
+    expect(result.chunks).toBe(1);
+    expect(db.botKnowledgeDocument.create).toHaveBeenCalled();
+  });
+
   it("keeps rare-term matches even when common-term matches fill their own candidate window", async () => {
     const commonRows = Array.from({ length: 40 }, (_, index) => ({
       id: `common-${index}`,
