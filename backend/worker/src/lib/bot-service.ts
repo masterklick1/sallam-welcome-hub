@@ -613,7 +613,7 @@ export class BotService {
         ? "Webhook request timed out."
         : "Webhook network request failed.";
     }
-    const latencyMs = Math.max(0, Date.now() - startedAt);
+    const latencyMs = startedAt > 0 ? Math.max(0, Date.now() - startedAt) : -1;
 
     const completedAt = new Date();
     if (deliveryError === null && status !== null && status >= 200 && status < 300) {
@@ -652,7 +652,7 @@ export class BotService {
         });
         return configurationUnchanged;
       }, { maxWait: 5000, timeout: 8000 });
-      await this.recordWebhookDeliveryStat(botId, true, latencyMs);
+      await this.recordWebhookDeliveryStat(botId, acknowledged, latencyMs);
       return acknowledged;
     }
 
