@@ -120,10 +120,10 @@ export async function searchBotKnowledge(
       select: {
         chunkId: true,
         vector: true,
-        chunk: { select: { id: true, content: true, document: { select: { fileName: true } } } },
+        chunk: { select: { id: true, botId: true, content: true, document: { select: { fileName: true } } } },
       },
     });
-    const semanticRows = candidates.map((candidate) => ({
+    const semanticRows = candidates.filter((candidate) => candidate.chunk.botId === botId).map((candidate) => ({
       row: candidate.chunk,
       score: cosineSimilarity(queryVector, decodeVector(candidate.vector)),
     })).filter((candidate) => candidate.score >= BOT_KNOWLEDGE_SEMANTIC_THRESHOLD)
