@@ -196,7 +196,11 @@ async function makeState(webhookUrl: string | null = null) {
 }
 
 function makeEnv(db: unknown): Env {
-  const limiter = { limit: vi.fn().mockResolvedValue({ success: true }) };
+  const makeLimiter = () => ({ limit: vi.fn().mockResolvedValue({ success: true }) });
+  const rateLimiter = makeLimiter();
+  const pollRateLimiter = makeLimiter();
+  const writeRateLimiter = makeLimiter();
+  const mediaRateLimiter = makeLimiter();
   mocks.createDatabase.mockReturnValue(db);
   mocks.createReusableDatabase.mockReturnValue(db);
   return {
@@ -205,10 +209,10 @@ function makeEnv(db: unknown): Env {
     DATABASE_URL: "postgresql://test.invalid/sallam",
     BOT_RUNTIME_ENABLED: "true",
     SALLAM_ACCESS_TOKEN_SECRET: "test-access-token-secret-at-least-32-characters",
-    BOT_API_RATE_LIMITER: limiter,
-    BOT_API_POLL_RATE_LIMITER: limiter,
-    BOT_API_WRITE_RATE_LIMITER: limiter,
-    BOT_API_MEDIA_RATE_LIMITER: limiter,
+    BOT_API_RATE_LIMITER: rateLimiter,
+    BOT_API_POLL_RATE_LIMITER: pollRateLimiter,
+    BOT_API_WRITE_RATE_LIMITER: writeRateLimiter,
+    BOT_API_MEDIA_RATE_LIMITER: mediaRateLimiter,
   };
 }
 
