@@ -434,6 +434,10 @@ export function updateSallamGroup(groupId: string, input: { title?: string; desc
 export function addSallamGroupMember(groupId: string, userId: string): Promise<{ conversationId: string; addedUserId: string }> {
   return request(`/api/v1/groups/${encodeURIComponent(groupId)}/members`, { userId }, requireAccessToken());
 }
+
+export function addSallamGroupBot(groupId: string, botId: string): Promise<{ conversationId: string; addedBotId: string }> {
+  return request(`/api/v1/groups/${encodeURIComponent(groupId)}/bots`, { botId }, requireAccessToken());
+}
 export function removeSallamGroupMember(groupId: string, userId: string): Promise<{ conversationId: string; removedUserId: string; left: boolean }> {
   return request(`/api/v1/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}`, {}, requireAccessToken(), 'DELETE');
 }
