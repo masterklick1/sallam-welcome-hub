@@ -62,7 +62,7 @@ Baseline: `main` at `9caa06281f6ada39d28c5574597c117baccbc0bd`.
 
 ### Implementation sequence and acceptance criteria
 
-- [ ] **P0 — Contract and threat model:** finalize request/response shapes, validation limits, anonymity, vote changes, update payloads, and poll lifecycle.
+- [x] **P0 — Contract and threat model:** initial contract implemented: 2–10 unique options, question 1–300 chars, options 1–100 chars, anonymous by default, single-choice by default, vote replacement allowed, E2EE excluded. Revisit if product requirements change.
 - [ ] **P1 — Data model:** additive Prisma models/migration, FK/cascade policy, indexes and uniqueness constraints; migration SQL idempotent.
 - [ ] **P2 — Service layer:** create poll, cast/replace vote through trusted authenticated human context, stop poll; authorization and transaction/race guarantees.
 - [ ] **P3 — Bot API routes:** add `sendPoll` and `stopPoll` to exact method allowlists, POST rate limit and runtime dispatch; preserve token auth and existing quotas.
