@@ -531,7 +531,7 @@ export class BotService {
         botId,
         updateId: claim.updateId,
         errorName: error?.name ?? "UnknownError",
-        ? error?.message.replace(/https?:\/\/[^\s"'<>]+/gi, "[redacted-url]").slice(0, 160)
+        errorMessage: error?.message.replace(/https?:\/\/[^\s"\'<>]+/gi, "[redacted-url]").slice(0, 160),
         causeName: typeof nested?.name === "string" ? nested.name.slice(0, 48) : undefined,
         ...(safeCode ? { causeCode: safeCode } : {}),
         ...(safeCauseMessage ? { causeMessage: safeCauseMessage } : {}),
