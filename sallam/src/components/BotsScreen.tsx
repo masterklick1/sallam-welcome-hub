@@ -5,6 +5,8 @@ import { useAuthStore } from '@/store/auth'
 import { t as translateNow, useT } from '@/lib/i18n'
 import {
   createBot,
+  getBotAnalytics,
+  type BotAnalytics,
   getBotUpdateQueueStatus,
   listBotCommands,
   saveBotCommands,
@@ -63,6 +65,10 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
   const [commandsSaving, setCommandsSaving] = useState(false)
   const [commandsSaved, setCommandsSaved] = useState(false)
   const [commandsError, setCommandsError] = useState<string | null>(null)
+  const [analytics, setAnalytics] = useState<BotAnalytics | null>(null)
+  const [analyticsDays, setAnalyticsDays] = useState<7 | 30>(7)
+  const [analyticsLoading, setAnalyticsLoading] = useState(false)
+  const [analyticsError, setAnalyticsError] = useState<string | null>(null)
   const [queueStatus, setQueueStatus] = useState<BotUpdateQueueStatus | null>(null)
   const [queueLoading, setQueueLoading] = useState(false)
   const [queueError, setQueueError] = useState<string | null>(null)
@@ -87,6 +93,27 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
   const [webhookUrl, setWebhookUrl] = useState('')
   const [webhookSecret, setWebhookSecret] = useState('')
   const selectedBotReady = selectedBot?.provision_status === 'ready'
+
+  async function refreshAnalytics(days: 7 | 30 = analyticsDays) {
+    if (!selectedBot) return
+    setAnalyticsLoading(true)
+    setAnalyticsError(null)
+    try {
+      setAnalytics(await getBotAnalytics(selectedBot.id, days))
+    } catch (err) {
+      setAnalyticsError(err instanceof Error ? err.message : t('bots.analyticsError'))
+    } finally {
+      setAnalyticsLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    setAnalytics(null)
+    setAnalyticsError(null)
+    if (selectedBot) void refreshAnalytics(analyticsDays)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedBot?.id])
+
 
   useEffect(() => {
     if (!userId) return
@@ -581,6 +608,30 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
               </div>
             </details>
 
+            <details className="rounded-xl border border-white/40 dark:border-white/10 overflow-hidden">
+              <summary className="cursor-pointer list-none flex items-center justify-between gap-3 p-3"><span className="flex items-center gap-2 text-sm font-semibold"><RefreshCw size={16} />{t('bots.analyticsTitle')}</span><span className="text-xs text-gray-500">{analyticsDays === 7 ? t('bots.analytics7Days') : t('bots.analytics30Days')}</span></summary>
+              <div className="px-3 pb-3 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs"><span>{t('bots.analyticsPeriod')}</span>
+                    <button type="button" onClick={() => { setAnalyticsDays(7); void refreshAnalytics(7) }} aria-pressed={analyticsDays === 7} className="rounded-lg px-2.5 py-1.5 bg-brand text-white">{t('bots.analytics7Days')}</button>
+                    <button type="button" onClick={() => { setAnalyticsDays(30); void refreshAnalytics(30) }} aria-pressed={analyticsDays === 30} className="rounded-lg px-2.5 py-1.5 bg-white/70 dark:bg-black/20">{t('bots.analytics30Days')}</button>
+                  </div>
+                  <button type="button" onClick={() => void refreshAnalytics()} disabled={analyticsLoading} className="text-xs text-brand hover:underline disabled:opacity-50">{analyticsLoading ? t('common.loading') : t('common.refresh')}</button>
+                </div>
+                {analyticsLoading && !analytics ? <p className="text-xs text-gray-500">{t('common.loading')}</p> : null}
+                {analyticsError ? <p role="alert" className="text-xs text-red-600 dark:text-red-400 break-words">{analyticsError}</p> : null}
+                {analytics ? <div className="space-y-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    {([ ['bots.analyticsOutgoing', analytics.messages.outgoing], ['bots.analyticsAiReplies', analytics.messages.ai_replies], ['bots.analyticsActiveChats', analytics.messages.active_chats], ['bots.analyticsActiveUsers', analytics.messages.active_users] ] as const).map(([label, value]) => <div key={label} className="rounded-xl bg-white/60 dark:bg-black/10 p-3"><p className="text-[11px] text-gray-500">{t(label)}</p><p className="mt-1 text-xl font-semibold tabular-nums">{value}</p></div>)}
+                  </div>
+                  <div className="rounded-xl border border-white/30 dark:border-white/10 p-3 grid grid-cols-2 gap-3">
+                    {([ ['bots.analyticsDelivered', analytics.webhook.delivered], ['bots.analyticsFailed', analytics.webhook.failed], ['bots.analyticsLatency', analytics.webhook.avg_latency_ms], ['bots.analyticsPending', analytics.webhook.pending_updates], ['bots.analyticsLastStatus', analytics.webhook.last_status ?? '—'] ] as const).map(([label, value]) => <div key={label}><p className="text-[11px] text-gray-500">{t(label)}</p><p className="text-sm font-semibold tabular-nums">{value}</p></div>)}
+                  </div>
+                  {analytics.webhook.last_error ? <p className="text-[11px] text-red-600 dark:text-red-400 break-words">{analytics.webhook.last_error}</p> : null}
+                  {!analytics.messages.outgoing && !analytics.webhook.delivered && !analytics.webhook.failed ? <p className="text-xs text-gray-500">{t('bots.analyticsNoData')}</p> : null}
+                </div> : !analyticsLoading && !analyticsError ? <p className="text-xs text-gray-500">{t('bots.analyticsNoData')}</p> : null}
+              </div>
+            </details>
             <details className="rounded-xl border border-white/40 dark:border-white/10 overflow-hidden">
               <summary className="cursor-pointer list-none flex items-center justify-between gap-3 p-3"><span className="flex items-center gap-2 text-sm font-semibold"><Webhook size={16} />{t('bots.webhookTitle')}</span><span className="text-xs text-gray-500">{t('bots.developerOnly')}</span></summary>
               <div className="px-3 pb-3 space-y-3">

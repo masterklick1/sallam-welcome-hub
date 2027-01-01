@@ -465,3 +465,16 @@ Begin a source-level audit of Bot API polling behavior and client usage:
 - Не менять E2EE/Signal/crypto keys/decrypted cache, message persistence, realtime-store, Local-First sync, linked devices, media, WebRTC или Prisma schema/migrations.
 - Сохранить существующие Bot API функции и тесты; изменения небольшие и изолированные.
 - Документ обновлять после каждого значимого merge, фиксировать точные SHA и подтверждать deploy только по успешному workflow.
+
+## Current work — owner bot analytics (2027-01-01)
+
+- Draft PR: #300 — https://github.com/masterklick1/sallam-welcome-hub/pull/300
+- Branch: `feat/bot-owner-analytics`, based on verified `main` commit `e64d22843c687b5b6598b5156ca50032fdcf8431`.
+- Added `BotDailyStat` schema model and idempotent additive migration `20270101090000_bot_daily_stats`.
+- Added best-effort webhook delivery counters and latency recording after acknowledgement/backoff; analytics write errors are caught and logged without changing delivery return state.
+- Added owner-only `GET /api/v1/bots/:botId/analytics?days=7|30`, with rate limiting and strict period validation.
+- Message metrics use database counts and distinct conversation IDs; only PLAINTEXT, non-deleted messages are included. API response does not include message text or user IDs.
+- Added Bot API client and collapsible analytics UI; new strings are localized in RU, EN, UZ, KK, TG.
+- Added service tests for owner isolation, aggregate response and bots without runtime identity.
+- No production migration or deployment has been run. Do not merge PR #300 or deploy until the owner explicitly approves.
+- Pending: CI results, route-level tests for both router matchers, webhook metric recording/failure-isolation tests, and review of query semantics/performance before merge.

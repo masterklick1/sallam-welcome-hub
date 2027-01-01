@@ -76,6 +76,18 @@ export interface BotUpdateQueueStatus {
 export function getBotUpdateQueueStatus(botId: string): Promise<BotUpdateQueueStatus> {
   return call(`/api/v1/bots/${encodeURIComponent(botId)}/updates/status`, 'GET')
 }
+export interface BotAnalytics {
+  days: 7 | 30
+  messages: { outgoing: number; ai_replies: number; active_chats: number; active_users: number }
+  webhook: {
+    delivered: number; failed: number; avg_latency_ms: number; pending_updates: number
+    last_status: number | null; last_error: string | null; last_delivery_at: string | null
+  }
+  series: Array<{ day: string; webhook_delivered: number; webhook_failed: number }>
+}
+export function getBotAnalytics(botId: string, days: 7 | 30 = 7): Promise<BotAnalytics> {
+  return call(`/api/v1/bots/${encodeURIComponent(botId)}/analytics?days=${days}`, 'GET')
+}
 export interface BotCommand {
   command: string
   description: string
