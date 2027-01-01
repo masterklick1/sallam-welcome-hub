@@ -41,6 +41,28 @@ describe("SALLAM Worker foundation", () => {
     expect(body.error.code).toBe("DATABASE_UNAVAILABLE");
   });
 
+  it("routes group bot membership requests to the chat handler", async () => {
+    const response = await worker.fetch(
+      new Request("https://api.example.test/api/v1/groups/00000000-0000-4000-8000-0000000000a1/bots", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ botId: "00000000-0000-4000-8000-0000000000b1" }),
+      }),
+      env,
+    );
+    const body = await response.json() as {
+      success: boolean;
+      error: { code: string };
+    };
+
+    // The test environment intentionally has no DB/token configuration.
+    // Reaching handleChat returns SERVICE_NOT_CONFIGURED; an unrecognized
+    // route would instead fall through to the generic NOT_IMPLEMENTED response.
+    expect(response.status).toBe(503);
+    expect(body.success).toBe(false);
+    expect(body.error.code).toBe("SERVICE_NOT_CONFIGURED");
+  });
+
   it("rejects unknown API routes without pretending they work", async () => {
     const response = await worker.fetch(
       new Request("https://api.example.test/api/v1/unknown"),

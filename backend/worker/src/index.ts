@@ -2049,7 +2049,7 @@ export default {
         url.pathname === "/api/v1/conversations" ||
         url.pathname === "/api/v1/groups" ||
         url.pathname === "/api/v1/groups/discover" ||
-        /^\/api\/v1\/groups\/(?:join\/[A-Za-z0-9_-]{16,64}|[0-9a-f-]{36}(?:\/join|\/members(?:\/[0-9a-f-]{36})?|\/invite\/regenerate|\/avatar|\/owner)?)$/i.test(url.pathname) ||
+        /^\/api\/v1\/groups\/(?:join\/[A-Za-z0-9_-]{16,64}|[0-9a-f-]{36}(?:\/join|\/bots|\/members(?:\/[0-9a-f-]{36})?|\/invite\/regenerate|\/avatar|\/owner)?)$/i.test(url.pathname) ||
         url.pathname === "/api/v1/bot-callbacks/answer" ||
         /^\/api\/v1\/polls\/[0-9a-f-]{36}\/vote$/i.test(url.pathname) ||
         url.pathname === "/api/v1/messages" ||
