@@ -177,7 +177,7 @@ async function makeState(webhookUrl: string | null = null) {
       updateMany: vi.fn(async ({ data }: { data: { isClosed: boolean; closedAt: Date } }) => {
         if (pollRecord.isClosed) return { count: 0 };
         pollRecord.isClosed = data.isClosed;
-        pollRecord.closedAt = data.closedAt;
+        (pollRecord as { closedAt: Date | null }).closedAt = data.closedAt;
         return { count: 1 };
       }),
     },
