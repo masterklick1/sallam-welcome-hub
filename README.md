@@ -69,3 +69,14 @@ npm run dev
 - `handleBotRuntime()` returns to per-request `createDatabase(env)` and disconnects that client in `finally`. The four rate-limit bindings, token authentication, and Bot API routes are preserved.
 - `database.ts`, Wrangler configuration, secrets, database schema/migrations, message delivery, Durable Objects, realtime, E2EE, and WebRTC are unchanged.
 - Draft PR only. No merge or deployment authorized. Validate Worker tests, typecheck, and Wrangler dry-run in CI before considering merge.
+
+## SALLAM — Bot knowledge Hybrid RAG (Stage 1, Draft)
+
+- Work is isolated on branch `feat/bot-knowledge-hybrid-rag`, based on current `main`; Draft PR will remain unmerged until explicit owner approval.
+- The existing lexical search is preserved as the fallback. Semantic retrieval uses the existing `env.AI` binding and stores packed Float32 vectors in a separate PostgreSQL `BotKnowledgeEmbedding` table; no Vectorize, Queues, new bindings, or paid Cloudflare resources are introduced.
+- Model selected: `@cf/baai/bge-m3`, multilingual (Cloudflare describes it as multi-lingual); configured vector width: 1,024 dimensions. Model and dimensions are centralized in `bot-knowledge-embeddings.ts`.
+- Workers AI Free includes 10,000 Neurons/day. On Workers Free, exceeding the daily allocation rejects further inference rather than billing overage; failed embedding calls are best-effort and lexical retrieval remains available. Workers Free request CPU ceiling is 10 ms; waiting on AI/database network calls is excluded from CPU time.
+- Semantic search is bounded to 200 embeddings for the requested bot and READY documents, with a 0.35 cosine threshold and RRF fusion. At the full candidate cap, the similarity loop performs at most about 204,800 multiply-accumulate operations plus decoding up to 819,200 vector bytes; actual Worker CPU time is not yet measured and must be validated in CI/production telemetry before rollout.
+- New embedding storage migration is additive and idempotent (`CREATE TABLE/INDEX IF NOT EXISTS`, guarded FK creation); no existing columns or data are altered. Uploads remain READY if embeddings are unavailable. Backfill is an explicit owner-scoped, per-bot bounded service method; no automatic production backfill.
+- No changes to Wrangler bindings, rate limits, Bot API methods, polls, realtime delivery, E2EE, WebRTC, media, or Local-First sync.
+- Validation and CI status are tracked in the PR. No production migration, merge, or deployment is authorized.
