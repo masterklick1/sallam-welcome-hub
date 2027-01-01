@@ -80,7 +80,11 @@ Baseline: `main` at `9caa06281f6ada39d28c5574597c117baccbc0bd`.
 
 ## Current status
 
-- Main: `9caa06281f6ada39d28c5574597c117baccbc0bd`.
-- Polls feature branch created from the verified main baseline: `feat/bot-api-polls` (currently no implementation commits yet).
-- Documentation PR #301 is documentation-only; it does not implement Polls or change runtime behavior.
-- Exact next action: implement the Polls data/service/API contract on `feat/bot-api-polls`, using the acceptance checklist above, then add tests and a separate Draft feature PR.
+- Main includes Bot API Polls via PR #302, squash merge commit `248ca9186220ff9991cc72427f7e2658d27b4d74`.
+- PR #302 added `BotPoll` / `BotPollVote`, additive migration, `sendPoll` / `stopPoll`, authenticated plaintext-only voting, `poll` / `poll_answer` updates, history metadata, realtime updates, OpenAPI and HTTP-flow/service tests.
+- Post-merge automation on merge commit: Worker Deploy #160 — success; Prisma Deploy #15 — success. These were repository-triggered workflows.
+- Follow-up client UI is in Draft PR #303: https://github.com/masterklick1/sallam-welcome-hub/pull/303
+- PR #303 adds typed poll metadata, poll cards, localized RU/EN/UZ/KK/TG controls, authenticated voting and realtime result updates. Frontend CI #718 passed on exact head `d0882d1ba1e53493df5457fc9cc654a406a0f824` (TypeScript, E2EE media tests and production build).
+- PR #301 remains Draft documentation; PR #303 remains Draft implementation. Do not merge without explicit user approval.
+- No manual production migration or manual deployment was performed. The post-merge workflows above were automatic repository workflows.
+- Next: review PR #303 full diff and test actual poll creation/voting/close in an integrated environment; confirm realtime refresh and all five locales. Keep E2EE and ordinary message delivery untouched.
