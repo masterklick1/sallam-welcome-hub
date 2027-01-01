@@ -190,6 +190,67 @@ export class BotService {
       last_webhook_delivery_at: bot.webhookLastDeliveryAt?.toISOString() ?? null,
     };
   }
+  async getAnalytics(botId: string, days: 7 | 30 = 7) {
+    const bot = await this.ownedBot(botId);
+    const now = new Date();
+    const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const from = new Date(today.getTime() - (days - 1) * 86_400_000);
+    const to = new Date(today.getTime() + 86_400_000);
+    const [stats, pendingUpdates, runtimeMessages] = await Promise.all([
+      this.db.botDailyStat.findMany({
+        where: { botId: bot.id, day: { gte: from, lt: to } },
+        orderBy: { day: "asc" },
+        select: { day: true, webhookDelivered: true, webhookFailed: true, webhookLatencyMsSum: true, webhookLatencyCount: true },
+      }),
+      this.db.botUpdate.count({ where: { botId: bot.id } }),
+      bot.runtimeUserId ? this.db.message.findMany({
+        where: {
+          senderId: bot.runtimeUserId,
+          createdAt: { gte: from, lt: to },
+          deletedAt: null,
+          conversation: { encryptionMode: "PLAINTEXT" },
+        },
+        select: { conversationId: true, senderId: true, clientMessageId: true },
+      }) : Promise.resolve([]),
+    ]);
+    const conversations = [...new Set(runtimeMessages.map((message) => message.conversationId))];
+    const participants = conversations.length ? await this.db.conversationMember.findMany({
+      where: { conversationId: { in: conversations }, leftAt: null, userId: { not: bot.runtimeUserId ?? "" } },
+      select: { userId: true },
+      distinct: ["userId"],
+    }) : [];
+    const statsByDay = new Map(stats.map((stat) => [stat.day.toISOString().slice(0, 10), stat]));
+    const series = Array.from({ length: days }, (_, index) => {
+      const day = new Date(from.getTime() + index * 86_400_000);
+      const key = day.toISOString().slice(0, 10);
+      const stat = statsByDay.get(key);
+      return { day: key, webhook_delivered: stat?.webhookDelivered ?? 0, webhook_failed: stat?.webhookFailed ?? 0 };
+    });
+    const delivered = stats.reduce((sum, stat) => sum + stat.webhookDelivered, 0);
+    const failed = stats.reduce((sum, stat) => sum + stat.webhookFailed, 0);
+    const latencySum = stats.reduce((sum, stat) => sum + Number(stat.webhookLatencyMsSum), 0);
+    const latencyCount = stats.reduce((sum, stat) => sum + stat.webhookLatencyCount, 0);
+    return {
+      days,
+      messages: {
+        outgoing: runtimeMessages.length,
+        ai_replies: runtimeMessages.filter((message) => message.clientMessageId.startsWith("bot-reply:")).length,
+        active_chats: conversations.length,
+        active_users: participants.length,
+      },
+      webhook: {
+        delivered,
+        failed,
+        avg_latency_ms: latencyCount ? Math.round(latencySum / latencyCount) : 0,
+        pending_updates: pendingUpdates,
+        last_status: bot.webhookLastStatus,
+        last_error: bot.webhookLastError,
+        last_delivery_at: bot.webhookLastDeliveryAt?.toISOString() ?? null,
+      },
+      series,
+    };
+  }
+
   async updateCommands(botId: string, value: unknown) {
     if (!record(value) || !Array.isArray(value.commands) || value.commands.length > 100) {
       throw new ApiError(422, "VALIDATION_FAILED", "commands must be an array with at most 100 entries.");
