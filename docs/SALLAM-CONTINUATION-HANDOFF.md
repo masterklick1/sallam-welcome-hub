@@ -490,3 +490,12 @@ Begin a source-level audit of Bot API polling behavior and client usage:
 - Для следующего этапа сначала зафиксировать контракт: `sendPoll` payload/validation, варианты ответа (2–10), single/multiple choice, anonymous default, закрытие через `stopPoll`, результат poll, запрет повторного голосования/правила смены голоса, поведение в E2EE (Polls должны быть отключены в encrypted conversations до отдельного E2EE дизайна), и update types (`poll`, `poll_answer`) для webhook/getUpdates. Предпочтительно аддитивное хранение с FK к Message/Conversation и уникальностью голоса по poll+user; миграция только additive/idempotent.
 - После согласования контракта: отдельная ветка от актуального main; спроектировать schema/migration; service-level tests; HTTP flow tests token auth → sendPoll → user vote → poll_answer update → getUpdates/webhook → stopPoll; OpenAPI + RU/EN/UZ/KK/TG UI/client если нужен клиентский интерфейс; typecheck, Worker tests, frontend tests/build, Wrangler dry-run и все CI. Draft PR, остановиться до merge/deploy.
 - Ограничения: не трогать обычную доставку, E2EE/Signal, `realtime-store.ts`, `MediaService`, `isHumanCallPair`, `sallam-user-gateway.ts`, Local-First sync, linked devices, WebRTC и платежи. Не читать/модифицировать production BotUpdate queue для тестов; использовать test fixtures/DB. Не сливать PR без явного разрешения; не применять миграцию и не деплоить вручную.
+
+
+### Polls stage kickoff — 2027-01-01
+
+- Created feature branch `feat/bot-api-polls` from verified main `9caa06281f6ada39d28c5574597c117baccbc0bd`. No implementation commits have been made yet.
+- Read-only audit confirms no `sendPoll`/`stopPoll` routes or runtime service methods, no Poll/PollVote Prisma models, and no `poll`/`poll_answer` update types in the OpenAPI contract.
+- Key integration points identified: `backend/worker/src/index.ts` method allowlists and runtime dispatch; `backend/worker/src/lib/bot-runtime-service.ts` token-authenticated runtime; `prisma/schema.prisma` Message/Conversation models; existing BotUpdate queue for webhook/getUpdates.
+- Initial design constraint: keep polls out of E2EE conversations; use dedicated poll/vote persistence linked to a normal message rather than text-only emulation or overloading reply markup. Define vote replacement, anonymity, close races, deletion/expiry and update payloads before implementation.
+- Documentation roadmap is proposed in PR #301 (Draft): https://github.com/masterklick1/sallam-welcome-hub/pull/301. Do not merge without explicit approval.
