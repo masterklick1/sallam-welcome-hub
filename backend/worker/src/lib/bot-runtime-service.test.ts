@@ -710,7 +710,7 @@ describe("SALLAM bot webhook configuration", () => {
       data: {
         webhookUrl: null,
         webhookSecretHash: null,
-        webhookAllowedUpdates: null,
+        webhookAllowedUpdates: Prisma.DbNull,
         webhookLastStatus: null,
         webhookLastError: null,
         webhookLastDeliveryAt: null,
@@ -740,7 +740,7 @@ describe("SALLAM bot webhook configuration", () => {
     const state = makeDatabase();
     const runtime = await BotRuntimeService.authenticate(state.db, `Bearer ${token}`);
     await runtime.setWebhook({ url: "https://hooks.example.test/sallam", secret_token: secret, allowed_updates: [] });
-    expect(state.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ webhookAllowedUpdates: null }) }));
+    expect(state.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ webhookAllowedUpdates: Prisma.DbNull }) }));
   });
 
   it("rejects insecure endpoints and weak webhook secrets before any database write", async () => {
