@@ -436,12 +436,12 @@ export class BotService {
     const claim = await this.db.$transaction(async (tx) => {
       const bot = await tx.bot.findFirst({
         where: { id: botId, ownerUserId: this.ownerUserId, isActive: true },
-        select: { id: true, webhookUrl: true, webhookSecretHash: true },
+        select: { id: true, webhookUrl: true, webhookSecretHash: true, webhookAllowedUpdates: true },
       });
       if (!bot?.webhookUrl || !bot.webhookSecretHash) return null;
 
       const pending = await tx.botUpdate.findFirst({
-        where: { botId },
+        where: { botId, ...(bot.webhookAllowedUpdates?.length ? { type: { in: [...bot.webhookAllowedUpdates, "test"] } } : {}) },
         orderBy: { updateId: "asc" },
         select: {
           id: true,
