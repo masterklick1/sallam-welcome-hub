@@ -1,4 +1,4 @@
-import type { PrismaClient } from "../generated/prisma/client";
+import { Prisma, type PrismaClient } from "../generated/prisma/client";
 import { ApiError } from "./api-error";
 import { hashOpaqueToken } from "./auth-crypto";
 import { normalizeInlineKeyboard } from "./bot-inline-keyboard";
