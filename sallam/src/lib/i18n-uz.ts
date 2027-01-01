@@ -208,5 +208,5 @@ export const uz: Record<BaseTranslationKey, string> = {
   'poll.multiple': 'bir nechta javob tanlash mumkin',
   'poll.closed': 'So‘rovnoma yopildi',
   'poll.open': 'Ochiq',
-  'poll.error': 'Ovoz yuborilmadi
+  'poll.error': 'Ovoz yuborilmadi',
 }
