@@ -559,6 +559,7 @@ export class BotService {
     const body = JSON.stringify(claim.payload);
     let status: number | null = null;
     let deliveryError: string | null = null;
+    let startedAt = 0;
     try {
       const key = await crypto.subtle.importKey(
         "raw",
@@ -569,7 +570,7 @@ export class BotService {
       );
       const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
       const hex = Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, "0")).join("");
-      const startedAt = Date.now();
+      startedAt = Date.now();
       const response = await fetch(claim.webhookUrl, {
         method: "POST",
         headers: {
