@@ -60,4 +60,4 @@ npm run dev
 - No Wrangler config, DB schema, migrations, rate-limit bindings, E2EE, message delivery, Durable Objects, realtime store, or `handleChat` changes.
 - The reusable-client change is expected to reduce repeated Prisma/adapter initialization on warm isolates; it cannot guarantee that cold-start Prisma initialization or the authentication query will fit within 10 ms. Recheck real `cpuTimeMs` after an owner-approved deployment.
 - Validation status: GitHub CI pending. The requested local commands (`prisma:generate`, `typecheck`, `test`, and Wrangler dry-run) have not been run in this remote GitHub-editing session.
-- Draft PR only; no merge and no Worker deployment.
+- PR #309 merged by squash after GitHub Actions passed (worker and control-center). Merge commit: `630c2140ca8438b288aa1c30c843f18c5ff5e0bc`. No Worker deployment.
