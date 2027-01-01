@@ -499,3 +499,16 @@ Begin a source-level audit of Bot API polling behavior and client usage:
 - Key integration points identified: `backend/worker/src/index.ts` method allowlists and runtime dispatch; `backend/worker/src/lib/bot-runtime-service.ts` token-authenticated runtime; `prisma/schema.prisma` Message/Conversation models; existing BotUpdate queue for webhook/getUpdates.
 - Initial design constraint: keep polls out of E2EE conversations; use dedicated poll/vote persistence linked to a normal message rather than text-only emulation or overloading reply markup. Define vote replacement, anonymity, close races, deletion/expiry and update payloads before implementation.
 - Documentation roadmap is proposed in PR #301 (Draft): https://github.com/masterklick1/sallam-welcome-hub/pull/301. Do not merge without explicit approval.
+
+
+### Polls implementation progress — 2027-01-01
+
+- Draft implementation PR #302: https://github.com/masterklick1/sallam-welcome-hub/pull/302
+- Branch `feat/bot-api-polls`, final verified implementation head at last green CI: `dfc2156635147bbf2cc60d045ce355b5d79de559`.
+- Added `BotPoll` and `BotPollVote` models plus idempotent migration `20270101100000_bot_api_polls`.
+- Added `sendPoll`, `stopPoll`, authenticated human vote route `POST /api/v1/polls/:pollId/vote`; vote changes replace the prior selection. Polls are plaintext-only. Anonymous by default; `poll_answer` omits `user_id` for anonymous polls.
+- Added `poll` and `poll_answer` to supported update filters; update payloads enter existing BotUpdate queue for webhook/getUpdates. Added poll metadata to chat message history and OpenAPI method schemas.
+- Added `bot-poll-service.test.ts`: validation, creation/update enqueue, anonymous identity privacy, and owner-scoped close.
+- CI: backend #846 success; frontend #706 success at `dfc2156635147bbf2cc60d045ce355b5d79de559`. Earlier failing assertions/type errors were corrected; check CI again if branch changes.
+- Remaining review: route-level HTTP flow tests, confirm realtime/webhook/getUpdates behavior in an end-to-end test, and decide whether a dedicated poll vote UI is included in this stage. Poll display currently has question/options in the message text and structured poll metadata in history; dedicated UI still needs review.
+- No merge, production migration or deployment was performed.
