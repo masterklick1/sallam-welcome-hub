@@ -34,6 +34,7 @@ type RuntimeBot = {
   apiTokenPrefix: string | null;
   apiTokenRevokedAt: Date | null;
   webhookUrl: string | null;
+  webhookAllowedUpdates: string[] | null;
   webhookLastStatus: number | null;
   webhookLastError: string | null;
   webhookLastDeliveryAt: Date | null;
@@ -661,7 +662,7 @@ export class BotRuntimeService {
     await this.db.$transaction(async (tx) => {
       await tx.bot.update({ where: { id: this.bot.id }, data: {
         webhookUrl: parsed.toString(), webhookSecretHash: secretHash,
-        webhookAllowedUpdates: allowedUpdates,
+        webhookAllowedUpdates: allowedUpdates ?? Prisma.DbNull,
         webhookLastError: null, webhookLastStatus: null, webhookLastDeliveryAt: null,
       } });
       if (input.drop_pending_updates === true) {
@@ -674,7 +675,7 @@ export class BotRuntimeService {
   async deleteWebhook(dropPendingUpdates: boolean) {
     await this.db.$transaction(async (tx) => {
       await tx.bot.update({ where: { id: this.bot.id }, data: {
-        webhookUrl: null, webhookSecretHash: null, webhookAllowedUpdates: null, webhookLastStatus: null,
+        webhookUrl: null, webhookSecretHash: null, webhookAllowedUpdates: Prisma.DbNull, webhookLastStatus: null,
         webhookLastError: null, webhookLastDeliveryAt: null,
       } });
       if (dropPendingUpdates) await tx.botUpdate.deleteMany({ where: { botId: this.bot.id } });
