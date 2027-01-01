@@ -329,10 +329,11 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       const result = await voteBotPoll(prisma, pollVoteMatch[1], session.userId, (input as Record<string, unknown>).option_ids);
       data = result;
       realtimePayload = { event: "poll_updated", pollId: pollVoteMatch[1], poll: result };
-      const pollConversation = await prisma.botPoll.findUnique({ where: { id: pollVoteMatch[1] }, select: { conversationId: true } });
+      const pollConversation = await prisma.botPoll.findUnique({ where: { id: pollVoteMatch[1] }, select: { conversationId: true, botId: true } });
       realtimeRecipients = pollConversation
         ? (await prisma.conversationMember.findMany({ where: { conversationId: pollConversation.conversationId, leftAt: null }, select: { userId: true } })).map((member) => member.userId)
         : [session.userId];
+      if (ctx && pollConversation) scheduleBotWebhookDelivery(env, ctx, pollConversation.botId);
     } else if (path === "/api/v1/bot-callbacks/answer" && request.method === "POST") {
       if (!isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) throw new ApiError(404, "NOT_FOUND", "Route not found.");
       const input = await readJsonBody(request);
@@ -1402,6 +1403,15 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       if (!/^[0-9a-f-]{36}$/i.test(chatId)) throw new ApiError(422, "VALIDATION_FAILED", "A valid chat_id is required.");
       const question = typeof pollInput.question === "string" ? pollInput.question.trim() : "";
       if (!question || question.length > 300) throw new ApiError(422, "VALIDATION_FAILED", "question must contain 1–300 characters.");
+      if (!Array.isArray(pollInput.options) || pollInput.options.length < 2 || pollInput.options.length > 10 ||
+          pollInput.options.some((option) => typeof option !== "string" || !option.trim() || option.length > 100)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "options must contain 2–10 strings of 1–100 characters.");
+      }
+      const conversation = await prisma.conversation.findFirst({
+        where: { id: chatId, encryptionMode: "PLAINTEXT", members: { some: { userId: runtime.botRuntimeUserId, leftAt: null } } },
+        select: { id: true },
+      });
+      if (!conversation) throw new ApiError(404, "NOT_FOUND", "Chat not found or unavailable for polls.");
       const sender = await prisma.user.findFirst({
         where: { id: runtime.botRuntimeUserId, isBot: true, isActive: true },
         select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true },
@@ -1413,7 +1423,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       const service = new ChatService(prisma, sender.id);
       const message = await service.sendMessage({
         conversationId: chatId, clientMessageId,
-        text: question, kind: "TEXT",
+        text: question + "\\n\\n" + (pollInput.options as string[]).map((option, index) => `${index + 1}. ${option.trim()}`).join("\\n"), kind: "TEXT",
       }, { sender });
       const poll = await createBotPoll(prisma, {
         botId: runtime.botId, runtimeUserId: sender.id, conversationId: chatId,
