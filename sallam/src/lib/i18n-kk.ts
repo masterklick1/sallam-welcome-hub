@@ -208,5 +208,5 @@ export const kk: Record<BaseTranslationKey, string> = {
   'poll.multiple': 'бірнеше жауап таңдауға болады',
   'poll.closed': 'Сауалнама жабық',
   'poll.open': 'Ашық',
-  'poll.error': 'Дауыс жіберілмеді
+  'poll.error': 'Дауыс жіберілмеді',
 }
