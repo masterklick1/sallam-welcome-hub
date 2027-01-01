@@ -520,10 +520,10 @@ Begin a source-level audit of Bot API polling behavior and client usage:
 - PR #302 implements Bot API polls: Prisma `BotPoll` / `BotPollVote`, additive/idempotent migration, `sendPoll`, `stopPoll`, authenticated human vote route `POST /api/v1/polls/:pollId/vote`, poll and poll_answer updates, history metadata, realtime broadcasts, OpenAPI and tests.
 - Post-merge repository workflows on that merge commit completed: Worker Deploy #160 success; Prisma Deploy #15 success. These were automatic GitHub workflows; no manual production deployment or migration command was run.
 - **Current UI PR:** #303 Draft, https://github.com/masterklick1/sallam-welcome-hub/pull/303
-- Branch: `feat/poll-ui-voting`; verified head: `400345505b10648666a70c19f0428120dfff3163`.
-- Frontend CI #723 passed on that exact head: npm install, TypeScript check, all Vitest tests (including E2EE media and poll mapping tests), and production build all successful. Styles CI #931 also passed on the same head.
+- Branch: `feat/poll-ui-voting`; verified head: `7428bbd9099d27f152d246b8a5c0942f3d1df288`.
+- Frontend CI #726 passed on that exact head: npm install, TypeScript check, all Vitest tests (including E2EE media, poll payload mapping and poll realtime update tests), and production build all successful. Styles CI #935 also passed on the same head.
 - UI includes poll message metadata mapping, localized RU/EN/UZ/KK/TG labels, option selection, vote counts/percentages, authenticated vote submission, closed/open state and `poll_updated` realtime handling.
 - Earlier CI attempts exposed unterminated locale strings, test fixture typing, and a test import alias issue. Fixed through isolated commits; the current exact head is green.
 - PR #303 remains Draft. Do not merge without explicit user approval. No production deploy/migration should be run manually.
-- Added `sallam/src/lib/poll-message.ts` pure mapping helper and `sallam/src/lib/sallam-chat-adapter.test.ts` coverage for vote counts, fallback counts, multi-answer mode and closed state.
+- Added `sallam/src/lib/poll-message.ts` pure mapping/realtime helpers and `sallam/src/lib/sallam-chat-adapter.test.ts` coverage for vote counts, fallback counts, multi-answer mode, closed state, realtime updates and unrelated-message preservation.
 - Next: review the full PR #303 diff; exercise poll display/vote/revote/close and realtime propagation against an integrated test environment; add/adjust tests if required. Ensure poll message rendering is restricted to plaintext and does not affect E2EE, ordinary message delivery, Local-First sync or unrelated chat flows.
