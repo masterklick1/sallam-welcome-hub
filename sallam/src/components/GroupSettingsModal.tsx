@@ -28,6 +28,7 @@ export default function GroupSettingsModal() {
 
   const t = useT()
   const [copied, setCopied] = useState(false)
+  const [idCopyStatus, setIdCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle')
   const [groupName, setGroupName] = useState('')
   const [groupDescription, setGroupDescription] = useState('')
   const [groupType, setGroupType] = useState<'private' | 'public'>('private')
@@ -125,6 +126,7 @@ export default function GroupSettingsModal() {
     setGroupDescription(group.description || '')
     setGroupType(groupSettings[group.id]?.groupType || 'private')
     setMemberSearch('')
+    setIdCopyStatus('idle')
   }, [group?.id])
 
   if (!showGroupSettingsModal || !group) return null
@@ -141,6 +143,15 @@ export default function GroupSettingsModal() {
       window.setTimeout(() => setCopied(false), 1200)
     } catch {
       // no-op for unsupported clipboard API
+    }
+  }
+
+  const handleCopyGroupId = async () => {
+    try {
+      await navigator.clipboard.writeText(group.id)
+      setIdCopyStatus('copied')
+    } catch {
+      setIdCopyStatus('error')
     }
   }
 
@@ -224,6 +235,22 @@ export default function GroupSettingsModal() {
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 space-y-5">
+          <div className="space-y-2">
+            <label htmlFor="sallam-group-id" className="text-[13px] font-medium text-gray-600 dark:text-gray-300">{t('group.id')}</label>
+            <div className="flex items-center gap-2">
+              <input id="sallam-group-id" type="text" readOnly value={group.id}
+                onFocus={(event) => event.currentTarget.select()}
+                className="min-w-0 flex-1 h-11 rounded-xl px-3 bg-gray-50 dark:bg-surface-variant-dark border border-gray-200/60 dark:border-gray-700/40 font-mono text-xs text-gray-800 dark:text-gray-100" />
+              <button type="button" onClick={() => { void handleCopyGroupId() }}
+                aria-label={t('group.copyId')} title={t('group.copyId')}
+                className="shrink-0 h-11 px-3 rounded-xl bg-gray-100 dark:bg-surface-variant-dark text-gray-700 dark:text-gray-200">
+                <Copy size={16} />
+              </button>
+            </div>
+            <p className="text-xs text-gray-500 dark:text-gray-400">{t('group.idHint')}</p>
+            {idCopyStatus === 'copied' && <p role="status" className="text-xs text-brand">{t('group.idCopied')}</p>}
+            {idCopyStatus === 'error' && <p role="alert" className="text-xs text-red-500">{t('group.idCopyError')}</p>}
+          </div>
           <div className="space-y-2.5">
             <p className="text-[13px] font-medium text-gray-600 dark:text-gray-300">{t('group.profile')}</p>
             <div className="flex items-center gap-3">

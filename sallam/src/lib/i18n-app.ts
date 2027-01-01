@@ -7,6 +7,11 @@ import type { AppLanguage } from '@/store/userSettingsStore'
 type Row = readonly [string, string, string, string, string]
 
 const rows = {
+  'group.id': ['ID группы', 'Group ID', 'Guruh IDsi', 'Топ ID-і', 'ID-и гурӯҳ'],
+  'group.copyId': ['Скопировать ID группы', 'Copy group ID', 'Guruh IDsini nusxalash', 'Топ ID-ін көшіру', 'Нусхабардории ID-и гурӯҳ'],
+  'group.idHint': ['Используйте этот ID как chat_id для бота. Это не ссылка-приглашение.', 'Use this ID as chat_id for your bot. It is not an invite link.', 'Bot uchun bu IDni chat_id sifatida ishlating. Bu taklif havolasi emas.', 'Бот үшін осы ID-ді chat_id ретінде пайдаланыңыз. Бұл шақыру сілтемесі емес.', 'Ин ID-ро барои бот ҳамчун chat_id истифода баред. Ин пайванди даъват нест.'],
+  'group.idCopied': ['ID группы скопирован', 'Group ID copied', 'Guruh IDsi nusxalandi', 'Топ ID-і көшірілді', 'ID-и гурӯҳ нусхабардорӣ шуд'],
+  'group.idCopyError': ['Не удалось скопировать. Выделите ID и скопируйте вручную.', 'Could not copy. Select the ID and copy it manually.', 'Nusxalab boʻlmadi. IDni tanlab, qoʻlda nusxalang.', 'Көшіру мүмкін болмады. ID-ді таңдап, қолмен көшіріңіз.', 'Нусхабардорӣ нашуд. ID-ро интихоб карда, дастӣ нусхабардорӣ кунед.'],
   'bot.inline.title': ['Результаты бота', 'Bot results', 'Bot natijalari', 'Бот нәтижелері', 'Натиҷаҳои бот'],
   'bot.inline.enterQuery': ['Введите запрос после имени бота.', 'Enter a query after the bot name.', 'Bot nomidan keyin soʻrov kiriting.', 'Бот атауынан кейін сұрау енгізіңіз.', 'Пас аз номи бот дархост ворид кунед.'],
   'bot.inline.searching': ['Ищем результаты…', 'Searching results…', 'Natijalar qidirilmoqda…', 'Нәтижелер ізделуде…', 'Ҷустуҷӯи натиҷаҳо…'],
