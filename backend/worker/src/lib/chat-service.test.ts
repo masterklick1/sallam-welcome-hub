@@ -663,3 +663,61 @@ describe("ChatService bot ownership isolation", () => {
     expect(transaction).not.toHaveBeenCalled();
   });
 });
+
+
+describe("ChatService conversation bot identity", () => {
+  it("returns public bot usernames and isBot flags without exposing runtimeBot", async () => {
+    const now = new Date("2027-01-01T10:00:00.000Z");
+    const findMany = vi.fn().mockResolvedValue([{
+      e2eeAcceptedAt: null,
+      conversation: {
+        id: "group-id",
+        type: "GROUP",
+        title: "Team",
+        description: null,
+        avatarKey: null,
+        createdAt: now,
+        lastMessageAt: null,
+        disappearAfterSeconds: null,
+        encryptionMode: "PLAINTEXT",
+        pinnedMessageId: null,
+        pinnedMessage: null,
+        members: [
+          {
+            userId: "human-user",
+            e2eeAcceptedAt: null,
+            user: {
+              id: "human-user", username: "alice", displayName: "Alice",
+              sallamGoNumber: "+999123456789", avatarKey: null, showOnlineTo: "EVERYONE",
+              isBot: false, runtimeBot: null, devices: [], contacts: [], blocksMade: [], blocksReceived: [],
+            },
+          },
+          {
+            userId: "bot-runtime-user",
+            e2eeAcceptedAt: null,
+            user: {
+              id: "bot-runtime-user", username: "bot_00000000-0000-4000-8000-000000000001",
+              displayName: "Test Bot", sallamGoNumber: "+999000000001", avatarKey: null,
+              showOnlineTo: "EVERYONE", isBot: true, runtimeBot: { username: "test_bot" },
+              devices: [], contacts: [], blocksMade: [], blocksReceived: [],
+            },
+          },
+        ],
+        typingStates: [],
+        messages: [],
+      },
+    }]);
+    const service = new ChatService({ conversationMember: { findMany } } as never, "human-user");
+
+    const result = await service.listConversations();
+    const members = result[0]!.members as Array<Record<string, unknown>>;
+    const human = members.find((member) => member.id === "human-user")!;
+    const bot = members.find((member) => member.id === "bot-runtime-user")!;
+
+    expect(human).toMatchObject({ username: "alice", isBot: false });
+    expect(bot).toMatchObject({ username: "test_bot", isBot: true });
+    expect(bot).not.toHaveProperty("runtimeBot");
+    expect(findMany.mock.calls[0]![0].select.conversation.select.members.select.user.select)
+      .toMatchObject({ isBot: true, runtimeBot: { select: { username: true } } });
+  });
+});
