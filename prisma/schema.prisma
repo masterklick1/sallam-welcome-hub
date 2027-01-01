@@ -115,6 +115,7 @@ model User {
   bots              Bot[]                 @relation("BotOwner")
   runtimeBot        Bot?                  @relation("BotRuntimeUser")
   inlineQueries     BotInlineQuery[]      @relation("BotInlineQueryRequester")
+  pollVotes         BotPollVote[]
 
   @@index([createdAt])
 }
@@ -255,6 +256,7 @@ model Conversation {
   calls             Call[]
   pinnedMessage     Message?           @relation("PinnedConversationMessage", fields: [pinnedMessageId], references: [id], onDelete: SetNull)
   botMarkups        BotMessageMarkup[]
+  polls             BotPoll[]
 
   @@index([lastMessageAt])
 }
@@ -331,6 +333,7 @@ model Message {
   isForwarded       Boolean      @default(false)
   pinnedInConversations Conversation[] @relation("PinnedConversationMessage")
   botMarkup          BotMessageMarkup?
+  poll               BotPoll?
 
   @@unique([senderId, clientMessageId])
   @@index([conversationId, createdAt, id])
@@ -519,6 +522,7 @@ model Bot {
   knowledgeDocuments    BotKnowledgeDocument[]
   knowledgeChunks       BotKnowledgeChunk[]
   dailyStats            BotDailyStat[]
+  polls                 BotPoll[]
 
   @@index([apiTokenPrefix])
   @@index([ownerUserId, createdAt])
@@ -653,3 +657,41 @@ model BotDailyStat {
   @@index([botId, day])
 }
 
+
+
+/// Polls created by Bot API. Vote identities are kept server-side for
+/// one-vote-per-user enforcement and are never exposed in anonymous responses.
+model BotPoll {
+  id                    String   @id @default(uuid()) @db.Uuid
+  botId                 String   @db.Uuid
+  conversationId        String   @db.Uuid
+  messageId             String   @unique @db.Uuid
+  question              String   @db.VarChar(300)
+  options               Json
+  isAnonymous           Boolean  @default(true)
+  allowsMultipleAnswers Boolean  @default(false)
+  isClosed              Boolean  @default(false)
+  createdAt             DateTime @default(now())
+  closedAt              DateTime?
+  bot                   Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+  conversation          Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  message               Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  votes                 BotPollVote[]
+
+  @@index([botId, createdAt])
+  @@index([conversationId, createdAt])
+}
+
+model BotPollVote {
+  id          String   @id @default(uuid()) @db.Uuid
+  pollId      String   @db.Uuid
+  voterUserId String   @db.Uuid
+  optionIds   Json
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  poll        BotPoll  @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  voter       User     @relation(fields: [voterUserId], references: [id], onDelete: Cascade)
+
+  @@unique([pollId, voterUserId])
+  @@index([voterUserId, updatedAt])
+}
