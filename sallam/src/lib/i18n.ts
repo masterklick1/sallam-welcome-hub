@@ -215,6 +215,14 @@ const ru = {
   'group.deleteConfirm': 'Удалить группу вместе с историей? Это действие нельзя отменить.',
   'group.transferConfirm': 'Передать права владельца этому участнику?',
   'group.leave': 'Выйти из группы',
+  'poll.title': 'Опрос',
+  'poll.vote': 'Голосовать',
+  'poll.submitting': 'Отправка…',
+  'poll.votes': 'голосов',
+  'poll.multiple': 'можно выбрать несколько',
+  'poll.closed': 'Опрос завершён',
+  'poll.open': 'Открыт',
+  'poll.error': 'Не удалось отправить голос',
 } as const
 
 export type BaseTranslationKey = keyof typeof ru
@@ -421,6 +429,14 @@ const en: Record<BaseTranslationKey, string> = {
   'group.deleteConfirm': 'Delete this group and its history? This cannot be undone.',
   'group.transferConfirm': 'Transfer group ownership to this member?',
   'group.leave': 'Leave group',
+  'poll.title': 'Poll',
+  'poll.vote': 'Vote',
+  'poll.submitting': 'Submitting…',
+  'poll.votes': 'votes',
+  'poll.multiple': 'multiple answers allowed',
+  'poll.closed': 'Poll closed',
+  'poll.open': 'Open',
+  'poll.error': 'Could not submit your vote',
 }
 
 const dictionaries: Record<AppLanguage, Record<TranslationKey, string>> = {
