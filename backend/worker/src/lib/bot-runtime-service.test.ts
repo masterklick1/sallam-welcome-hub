@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { Prisma } from "../generated/prisma/client";
 import { hashOpaqueToken } from "./auth-crypto";
 import { BotRuntimeService, enqueueBotChatMemberUpdate, isolateBotUpdateFailure, normalizeBotAllowedUpdates, requireBotClientMessageId } from "./bot-runtime-service";
 
@@ -579,7 +580,7 @@ describe("SALLAM bot runtime update filters", () => {
       { updateId: 12, type: "message", payload: { chat_id: "chat-1", text: "hello" }, createdAt: new Date("2026-01-01T00:00:00Z") },
     ]);
     const db = {
-      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot, webhookUrl: null }]) },
+      bot: { findMany: vi.fn().mockResolvedValue([{ ...bot, webhookUrl: null, webhookAllowedUpdates: null }]) },
       botUpdate: { findMany },
     } as never;
     const runtime = await BotRuntimeService.authenticate(db, `Bearer ${token}`);
@@ -687,6 +688,7 @@ describe("SALLAM bot webhook configuration", () => {
       where: { id: bot.id },
       data: expect.objectContaining({
         webhookUrl: "https://hooks.example.test/sallam",
+        webhookAllowedUpdates: Prisma.DbNull,
         webhookSecretHash: expectedHash,
         webhookLastError: null,
         webhookLastStatus: null,
@@ -708,12 +710,37 @@ describe("SALLAM bot webhook configuration", () => {
       data: {
         webhookUrl: null,
         webhookSecretHash: null,
+        webhookAllowedUpdates: Prisma.DbNull,
         webhookLastStatus: null,
         webhookLastError: null,
         webhookLastDeliveryAt: null,
       },
     });
     expect(state.deleteMany).toHaveBeenCalledWith({ where: { botId: bot.id } });
+  });
+
+  it("persists supported allowed_updates", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const state = makeDatabase();
+    const runtime = await BotRuntimeService.authenticate(state.db, `Bearer ${token}`);
+    await expect(runtime.setWebhook({ url: "https://hooks.example.test/sallam", secret_token: secret, allowed_updates: ["message", "callback_query", "message"] })).resolves.toBe(true);
+    expect(state.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ webhookAllowedUpdates: ["message", "callback_query"] }) }));
+  });
+
+  it("rejects unsupported allowed_updates before writing", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const state = makeDatabase();
+    const runtime = await BotRuntimeService.authenticate(state.db, `Bearer ${token}`);
+    await expect(runtime.setWebhook({ url: "https://hooks.example.test/sallam", secret_token: secret, allowed_updates: ["unknown"] })).rejects.toMatchObject({ status: 422 });
+    expect(state.transaction).not.toHaveBeenCalled();
+  });
+
+  it("treats an empty allowed_updates array as no filter", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const state = makeDatabase();
+    const runtime = await BotRuntimeService.authenticate(state.db, `Bearer ${token}`);
+    await runtime.setWebhook({ url: "https://hooks.example.test/sallam", secret_token: secret, allowed_updates: [] });
+    expect(state.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ webhookAllowedUpdates: Prisma.DbNull }) }));
   });
 
   it("rejects insecure endpoints and weak webhook secrets before any database write", async () => {

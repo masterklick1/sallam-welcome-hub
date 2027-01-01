@@ -323,6 +323,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       if (typeof input !== "object" || input === null || Array.isArray(input)) {
         throw new ApiError(422, "VALIDATION_FAILED", "Callback details are invalid.");
       }
+      await enforceBotApiRateLimit(env.BOT_API_RATE_LIMITER, `user:${session.userId}`, "requests");
       const callbackInput = input as Record<string, unknown>;
       const messageId = typeof callbackInput.message_id === "string" ? callbackInput.message_id : "";
       const callbackData = typeof callbackInput.data === "string" ? callbackInput.data : "";
@@ -948,6 +949,9 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
       if (!match) throw new ApiError(404, "NOT_FOUND", "Route not found.");
       const botId = match[1]!;
       const action = match[2] || "";
+      if ((action === "inline-query" || action === "knowledge") && request.method === "POST") {
+        await enforceBotApiRateLimit(env.BOT_API_RATE_LIMITER, action === "knowledge" ? `bot-knowledge:${session.userId}` : `user:${session.userId}`, "requests");
+      }
       if (action === "commands" && request.method === "GET") data = await service.listCommands(botId);
       else if (action === "public-commands" && request.method === "GET") data = await service.listPublicCommands(botId);
       else if (action === "updates/status" && request.method === "GET") data = await service.getUpdateQueueStatus(botId);
@@ -1774,10 +1778,11 @@ async function dispatchPendingBotWebhooks(env: Env): Promise<void> {
           SELECT 1
           FROM "BotUpdate" u
           WHERE u."botId" = b."id"
-            AND u."updateId" = (
-              SELECT MIN(first_update."updateId")
-              FROM "BotUpdate" first_update
-              WHERE first_update."botId" = b."id"
+            AND (
+              b."webhookAllowedUpdates" IS NULL
+              OR jsonb_array_length(b."webhookAllowedUpdates") = 0
+              OR u."type" = 'test'
+              OR u."type" IN (SELECT jsonb_array_elements_text(b."webhookAllowedUpdates"))
             )
             AND (u."nextAttemptAt" IS NULL OR u."nextAttemptAt" <= NOW())
             AND (u."deliveryLeaseExpiresAt" IS NULL OR u."deliveryLeaseExpiresAt" <= NOW())

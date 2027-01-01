@@ -503,6 +503,7 @@ model Bot {
   apiTokenRevokedAt     DateTime?
   webhookUrl            String?     @db.VarChar(2048)
   webhookSecretHash     String?
+  webhookAllowedUpdates Json?
   webhookLastStatus     Int?
   webhookLastError      String?     @db.VarChar(500)
   webhookLastDeliveryAt DateTime?
