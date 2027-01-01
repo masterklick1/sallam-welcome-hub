@@ -45,7 +45,7 @@ export type SallamMessage = {
   text?: string | null;
   encryptionVersion?: number | null;
   isForwarded?: boolean;
-  poll?: { id: string; question: string; options: Array<{ text: string; voter_count: number }>; isAnonymous: boolean; allowsMultipleAnswers: boolean; isClosed: boolean; closedAt?: string | null; votes?: Array<{ optionIds: number[] }> } | null;
+  poll?: { id: string; question: string; options: Array<{ text: string; voter_count: number }>; isAnonymous: boolean; allowsMultipleAnswers: boolean; isClosed: boolean; closedAt?: string | null; votes?: Array<{ optionIds: number[] }>; total_voter_count?: number } | null;
   createdAt: string;
   editedAt?: string | null;
   deletedAt?: string | null;
