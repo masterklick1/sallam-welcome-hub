@@ -59,7 +59,7 @@ export default function GroupSettingsModal() {
     const query = memberSearch.trim().toLowerCase()
     const phoneDigits = query.replace(/\D/g, '')
     return chats
-      .filter((chat) => !chat.isGroup && !!chat.peerId && sallamConversationIds.includes(chat.id) && !existingIds.has(chat.peerId))
+      .filter((chat) => !chat.isGroup && !chat.isBot && !!chat.peerId && sallamConversationIds.includes(chat.id) && !existingIds.has(chat.peerId))
       .filter((chat) => {
         if (!query) return true
         const byText = [chat.name, chat.login, chat.id]
