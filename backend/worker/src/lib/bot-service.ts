@@ -196,26 +196,30 @@ export class BotService {
     const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
     const from = new Date(today.getTime() - (days - 1) * 86_400_000);
     const to = new Date(today.getTime() + 86_400_000);
-    const [stats, pendingUpdates, runtimeMessages] = await Promise.all([
+    const messageWhere = bot.runtimeUserId ? {
+      senderId: bot.runtimeUserId,
+      createdAt: { gte: from, lt: to },
+      deletedAt: null,
+      conversation: { encryptionMode: "PLAINTEXT" as const },
+    } : null;
+    const [stats, pendingUpdates, outgoing, aiReplies, activeChatRows] = await Promise.all([
       this.db.botDailyStat.findMany({
         where: { botId: bot.id, day: { gte: from, lt: to } },
         orderBy: { day: "asc" },
         select: { day: true, webhookDelivered: true, webhookFailed: true, webhookLatencyMsSum: true, webhookLatencyCount: true },
       }),
       this.db.botUpdate.count({ where: { botId: bot.id } }),
-      bot.runtimeUserId ? this.db.message.findMany({
-        where: {
-          senderId: bot.runtimeUserId,
-          createdAt: { gte: from, lt: to },
-          deletedAt: null,
-          conversation: { encryptionMode: "PLAINTEXT" },
-        },
-        select: { conversationId: true, senderId: true, clientMessageId: true },
+      messageWhere ? this.db.message.count({ where: messageWhere }) : Promise.resolve(0),
+      messageWhere ? this.db.message.count({ where: { ...messageWhere, clientMessageId: { startsWith: "bot-reply:" } } }) : Promise.resolve(0),
+      messageWhere ? this.db.message.findMany({
+        where: messageWhere,
+        select: { conversationId: true },
+        distinct: ["conversationId"],
       }) : Promise.resolve([]),
     ]);
-    const conversations = [...new Set(runtimeMessages.map((message) => message.conversationId))];
-    const participants = conversations.length ? await this.db.conversationMember.findMany({
-      where: { conversationId: { in: conversations }, leftAt: null, userId: { not: bot.runtimeUserId ?? "" } },
+    const conversations = activeChatRows.map((message) => message.conversationId);
+    const participants = conversations.length && bot.runtimeUserId ? await this.db.conversationMember.findMany({
+      where: { conversationId: { in: conversations }, leftAt: null, userId: { not: bot.runtimeUserId } },
       select: { userId: true },
       distinct: ["userId"],
     }) : [];
@@ -233,8 +237,8 @@ export class BotService {
     return {
       days,
       messages: {
-        outgoing: runtimeMessages.length,
-        ai_replies: runtimeMessages.filter((message) => message.clientMessageId.startsWith("bot-reply:")).length,
+        outgoing,
+        ai_replies: aiReplies,
         active_chats: conversations.length,
         active_users: participants.length,
       },
