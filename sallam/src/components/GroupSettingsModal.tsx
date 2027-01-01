@@ -107,7 +107,7 @@ export default function GroupSettingsModal() {
     const timer = window.setTimeout(() => {
       setBotSearchBusy(true)
       setBotSearchError(null)
-      void discoverBots(query).then((bots) => {
+      void discoverBots(query.replace(/^@/, '')).then((bots) => {
         if (cancelled) return
         setRemoteBots(bots)
       }).catch((error) => {
