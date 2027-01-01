@@ -133,6 +133,19 @@ export async function voteBotPoll(db: Db, pollIdValue: unknown, userId: string, 
   if (optionIds.some((id) => id >= options.length) || (!poll.allowsMultipleAnswers && optionIds.length !== 1)) {
     throw new ApiError(422, "VALIDATION_FAILED", "Select valid poll options.");
   }
+
+  const existingVote = await db.botPollVote.findUnique({
+    where: { pollId_voterUserId: { pollId, voterUserId: userId } },
+    select: { optionIds: true },
+  });
+  const previousOptionIds = Array.isArray(existingVote?.optionIds)
+    ? existingVote.optionIds.filter((id): id is number => Number.isInteger(id)).sort((a, b) => a - b)
+    : [];
+  const selectionUnchanged = previousOptionIds.length === optionIds.length &&
+    previousOptionIds.every((id, index) => id === optionIds[index]);
+
+  if (selectionUnchanged) return serializePoll(db, pollId);
+
   await db.botPollVote.upsert({
     where: { pollId_voterUserId: { pollId, voterUserId: userId } },
     create: { pollId, voterUserId: userId, optionIds: optionIds as Prisma.InputJsonValue },

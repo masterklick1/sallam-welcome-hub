@@ -26,7 +26,10 @@ function makeDb() {
       findFirst: vi.fn().mockResolvedValue({ ...pollRecord, options: pollRecord.options }),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
-    botPollVote: { upsert: vi.fn().mockResolvedValue({}) },
+    botPollVote: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      upsert: vi.fn().mockResolvedValue({}),
+    },
     $transaction: vi.fn(async (callback: (value: typeof tx) => Promise<unknown>) => callback(tx)),
   };
   return { db, tx };
@@ -68,6 +71,43 @@ describe("Bot API polls", () => {
     expect(updatePayload.type).toBe("poll_answer");
     expect(updatePayload).not.toHaveProperty("user_id");
     expect(result.is_closed).toBe(false);
+  });
+
+  it("does not enqueue poll_answer when the voter repeats the same selection", async () => {
+    const { db, tx } = makeDb();
+    db.botPollVote.findUnique.mockResolvedValue({ optionIds: [0] });
+
+    const result = await voteBotPoll(db as never, pollId, userId, [0]);
+
+    expect(result.question).toBe("Choose?");
+    expect(db.botPollVote.upsert).not.toHaveBeenCalled();
+    expect(tx.botUpdate.create).not.toHaveBeenCalled();
+  });
+
+  it("treats a multi-select vote with a different option order as unchanged", async () => {
+    const { db, tx } = makeDb();
+    db.botPoll.findFirst.mockResolvedValue({ ...pollRecord, allowsMultipleAnswers: true });
+    db.botPollVote.findUnique.mockResolvedValue({ optionIds: [1, 0] });
+
+    const result = await voteBotPoll(db as never, pollId, userId, [0, 1]);
+
+    expect(result.question).toBe("Choose?");
+    expect(db.botPollVote.upsert).not.toHaveBeenCalled();
+    expect(tx.botUpdate.create).not.toHaveBeenCalled();
+  });
+
+  it("updates a changed vote and queues the new poll_answer selection", async () => {
+    const { db, tx } = makeDb();
+    db.botPollVote.findUnique.mockResolvedValue({ optionIds: [0] });
+
+    await voteBotPoll(db as never, pollId, userId, [1]);
+
+    expect(db.botPollVote.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { pollId_voterUserId: { pollId, voterUserId: userId } },
+      update: { optionIds: [1] },
+    }));
+    const updatePayload = tx.botUpdate.create.mock.calls[0]![0].data.payload as Record<string, unknown>;
+    expect(updatePayload).toMatchObject({ type: "poll_answer", poll_id: pollId, option_ids: [1] });
   });
 
   it("closes only a poll owned by the calling bot", async () => {
