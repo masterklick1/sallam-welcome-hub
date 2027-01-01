@@ -520,9 +520,10 @@ Begin a source-level audit of Bot API polling behavior and client usage:
 - PR #302 implements Bot API polls: Prisma `BotPoll` / `BotPollVote`, additive/idempotent migration, `sendPoll`, `stopPoll`, authenticated human vote route `POST /api/v1/polls/:pollId/vote`, poll and poll_answer updates, history metadata, realtime broadcasts, OpenAPI and tests.
 - Post-merge repository workflows on that merge commit completed: Worker Deploy #160 success; Prisma Deploy #15 success. These were automatic GitHub workflows; no manual production deployment or migration command was run.
 - **Current UI PR:** #303 Draft, https://github.com/masterklick1/sallam-welcome-hub/pull/303
-- Branch: `feat/poll-ui-voting`; verified head: `d0882d1ba1e53493df5457fc9cc654a406a0f824`.
-- Frontend CI #718 passed on that exact head: npm install, TypeScript check, E2EE media tests and production build all successful.
+- Branch: `feat/poll-ui-voting`; verified head: `400345505b10648666a70c19f0428120dfff3163`.
+- Frontend CI #723 passed on that exact head: npm install, TypeScript check, all Vitest tests (including E2EE media and poll mapping tests), and production build all successful. Styles CI #931 also passed on the same head.
 - UI includes poll message metadata mapping, localized RU/EN/UZ/KK/TG labels, option selection, vote counts/percentages, authenticated vote submission, closed/open state and `poll_updated` realtime handling.
-- First frontend CI attempt failed because three locale files had unterminated poll translation strings. Fixed in follow-up commits; the latest run #718 is green.
+- Earlier CI attempts exposed unterminated locale strings, test fixture typing, and a test import alias issue. Fixed through isolated commits; the current exact head is green.
 - PR #303 remains Draft. Do not merge without explicit user approval. No production deploy/migration should be run manually.
+- Added `sallam/src/lib/poll-message.ts` pure mapping helper and `sallam/src/lib/sallam-chat-adapter.test.ts` coverage for vote counts, fallback counts, multi-answer mode and closed state.
 - Next: review the full PR #303 diff; exercise poll display/vote/revote/close and realtime propagation against an integrated test environment; add/adjust tests if required. Ensure poll message rendering is restricted to plaintext and does not affect E2EE, ordinary message delivery, Local-First sync or unrelated chat flows.
