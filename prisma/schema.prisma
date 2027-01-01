@@ -617,9 +617,25 @@ model BotKnowledgeChunk {
   createdAt  DateTime            @default(now())
   document   BotKnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
   bot        Bot                 @relation(fields: [botId], references: [id], onDelete: Cascade)
+  embedding  BotKnowledgeEmbedding?
 
   @@unique([documentId, chunkIndex])
   @@index([botId, documentId])
+}
+
+
+
+/// Compact per-chunk embeddings; kept separate from ordinary chunk reads.
+model BotKnowledgeEmbedding {
+  chunkId    String            @id @db.Uuid
+  botId      String            @db.Uuid
+  model      String            @db.VarChar(120)
+  dimensions Int
+  vector     Bytes
+  createdAt  DateTime          @default(now())
+  chunk      BotKnowledgeChunk @relation(fields: [chunkId], references: [id], onDelete: Cascade)
+
+  @@index([botId, model])
 }
 
 
