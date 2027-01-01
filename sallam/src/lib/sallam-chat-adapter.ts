@@ -114,9 +114,11 @@ export function mapSallamMessageToMessage(message: SallamMessage, currentUserId:
     ...(message.poll ? { poll: {
       id: message.poll.id,
       question: message.poll.question,
-      options: Array.isArray(message.poll.options) ? message.poll.options.map((option) => ({
+      options: Array.isArray(message.poll.options) ? message.poll.options.map((option, index) => ({
         text: typeof option.text === 'string' ? option.text : '',
-        voter_count: Number(option.voter_count) || 0,
+        voter_count: Array.isArray(message.poll?.votes)
+          ? message.poll.votes.filter((vote) => Array.isArray(vote.optionIds) && vote.optionIds.includes(index)).length
+          : Number(option.voter_count) || 0,
       })) : [],
       isAnonymous: message.poll.isAnonymous,
       allowsMultipleAnswers: message.poll.allowsMultipleAnswers,
