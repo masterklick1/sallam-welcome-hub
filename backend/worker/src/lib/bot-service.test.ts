@@ -952,7 +952,10 @@ describe("BotService.getAnalytics", () => {
       }) },
       botDailyStat,
       botUpdate: { count: vi.fn().mockResolvedValue(2) },
-      message: { findMany: vi.fn().mockResolvedValue(messages) },
+      message: {
+        count: vi.fn().mockResolvedValueOnce(3).mockResolvedValueOnce(2),
+        findMany: vi.fn().mockResolvedValue([{ conversationId: "chat-a" }, { conversationId: "chat-b" }]),
+      },
       conversationMember: { findMany: vi.fn().mockResolvedValue([{ userId: "human-a" }, { userId: "human-b" }]) },
     } as never;
 
