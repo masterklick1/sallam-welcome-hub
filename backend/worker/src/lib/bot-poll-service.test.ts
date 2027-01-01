@@ -54,7 +54,8 @@ describe("Bot API polls", () => {
     expect(tx.botUpdate.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ type: "poll" }),
     }));
-    expect(result).toMatchObject({ question: "Choose?", is_anonymous: true, options: [{ text: "A", voter_count: 0 }] });
+    expect(result).toMatchObject({ question: "Choose?", is_anonymous: true });
+    expect(result.options[0]).toEqual({ text: "A", voter_count: 0 });
   });
 
   it("records a vote and never exposes voter identity for anonymous polls", async () => {
