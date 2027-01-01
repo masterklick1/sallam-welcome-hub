@@ -139,7 +139,13 @@ async function makeState(webhookUrl: string | null = null) {
       findFirst: vi.fn().mockResolvedValue(bot),
       findMany: vi.fn().mockResolvedValue([bot]),
     },
-    botUpdate: { create: createUpdateRow, deleteMany, findMany },
+    botUpdate: {
+      create: createUpdateRow,
+      deleteMany,
+      findMany,
+      count: vi.fn(async ({ where }: { where: { botId: string } }) =>
+        queue.filter((row) => row.botId === where.botId).length),
+    },
     user: {
       findFirst: vi.fn().mockResolvedValue({
         id: runtimeUserId,
