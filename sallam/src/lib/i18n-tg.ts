@@ -201,4 +201,12 @@ export const tg: Record<BaseTranslationKey, string> = {
   'group.deleteConfirm': 'Гурӯҳ ва таърихи онро нест мекунед? Ин амал баргардонида намешавад.',
   'group.transferConfirm': 'Ҳуқуқи соҳибии гурӯҳро ба ин иштирокчӣ медиҳед?',
   'group.leave': 'Аз гурӯҳ баромадан',
+  'poll.title': 'Пурсиш',
+  'poll.vote': 'Овоз додан',
+  'poll.submitting': 'Фиристода мешавад…',
+  'poll.votes': 'овоз',
+  'poll.multiple': 'чанд ҷавобро интихоб кардан мумкин',
+  'poll.closed': 'Пурсиш анҷом ёфт',
+  'poll.open': 'Кушода',
+  'poll.error': 'Овоз фиристода нашуд
 }
