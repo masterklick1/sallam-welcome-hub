@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { applyPollRealtimeUpdate, mapPollMessage } from './poll-message'
+import { mapSallamConversationToChat } from './sallam-chat-adapter'
+import type { SallamConversation } from './sallam-api'
+
+vi.mock('./i18n', () => ({ t: (key: string) => key }))
 
 const poll = {
   id: 'poll-1',
@@ -97,9 +101,6 @@ describe('poll realtime updates', () => {
   })
 })
 
-
-import { mapSallamConversationToChat } from './sallam-chat-adapter'
-import type { SallamConversation } from './sallam-api'
 
 describe('SALLAM conversation bot identity mapping', () => {
   const makeDirectConversation = (peer: SallamConversation['members'][number]): SallamConversation => ({
