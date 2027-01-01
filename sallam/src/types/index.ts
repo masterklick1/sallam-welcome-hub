@@ -41,6 +41,7 @@ export interface Message {
   deleted?: boolean
   isEncrypted?: boolean
   isForwarded?: boolean
+  poll?: { id: string; question: string; options: Array<{ text: string; voter_count: number }>; isAnonymous: boolean; allowsMultipleAnswers: boolean; isClosed: boolean; totalVoterCount: number }
   inlineKeyboard?: Array<Array<{ text: string; callback_data?: string; url?: string }>>
   replyKeyboard?: { keyboard: string[][] } | null
   replyKeyboardResize?: boolean

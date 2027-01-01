@@ -45,6 +45,7 @@ export type SallamMessage = {
   text?: string | null;
   encryptionVersion?: number | null;
   isForwarded?: boolean;
+  poll?: { id: string; question: string; options: Array<{ text: string; voter_count: number }>; isAnonymous: boolean; allowsMultipleAnswers: boolean; isClosed: boolean; closedAt?: string | null; votes?: Array<{ optionIds: number[] }> } | null;
   createdAt: string;
   editedAt?: string | null;
   deletedAt?: string | null;
@@ -478,6 +479,10 @@ export function translateSallamText(text: string, sourceLanguage: TranslationLan
 
 export function answerSallamBotCallback(messageId: string, data: string): Promise<{ callback_query_id: string; accepted: boolean }> {
   return request('/api/v1/bot-callbacks/answer', { message_id: messageId, data }, requireAccessToken());
+}
+
+export function voteSallamPoll(pollId: string, optionIds: number[]): Promise<{ id: string; question: string; options: Array<{ text: string; voter_count: number }>; is_closed: boolean; is_anonymous: boolean; allows_multiple_answers: boolean; total_voter_count: number }> {
+  return request(`/api/v1/polls/${encodeURIComponent(pollId)}/vote`, { option_ids: optionIds }, requireAccessToken());
 }
 
 export function sendSallamMessage(input: {

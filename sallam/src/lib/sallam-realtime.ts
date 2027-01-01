@@ -2,6 +2,7 @@ import { API_BASE, downloadSallamGroupAvatar, markSallamConversationRead, readSa
 import type { SallamMessage, TranslationLanguage } from '@/lib/sallam-api'
 import { useChatStore } from '@/store/chatStore'
 import { mapSallamMessageToMessage } from '@/lib/sallam-chat-adapter'
+import { applyPollRealtimeUpdate } from '@/lib/poll-message'
 import { getSallamE2EEClient } from '@/lib/e2ee'
 
 type ReceiptUpdate = {
@@ -11,6 +12,7 @@ type ReceiptUpdate = {
 }
 
 type RealtimeFrame =
+  | { event: 'poll_updated'; conversationId: string; pollId: string; poll: { id: string; question: string; options: Array<{ text: string; voter_count: number }>; is_closed: boolean; is_anonymous: boolean; allows_multiple_answers: boolean; total_voter_count: number } }
   | { event: 'message_created' | 'message_updated'; conversationId: string; message: SallamMessage }
   | { event: 'receipts_updated'; conversationId: string; userId: string; readAt: string; receiptUpdates: ReceiptUpdate[] }
   | { event: 'conversation_read'; conversationId: string; userId: string; readAt: string }
@@ -342,6 +344,20 @@ async function connect(currentGeneration: number): Promise<void> {
       }
       if (typeof frame.event === 'string' && frame.event.startsWith('call_')) {
         window.dispatchEvent(new CustomEvent('sallam-call', { detail: frame }))
+        return
+      }
+      if (frame.event === 'poll_updated') {
+        if (typeof frame.conversationId !== 'string' || !frame.poll || frame.poll.id !== frame.pollId) return
+        useChatStore.setState((current) => ({
+          messages: {
+            ...current.messages,
+            [frame.conversationId]: applyPollRealtimeUpdate(
+              current.messages[frame.conversationId] || [],
+              frame.pollId,
+              frame.poll,
+            ),
+          },
+        }))
         return
       }
       const state = useChatStore.getState()
