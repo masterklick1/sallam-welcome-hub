@@ -5,7 +5,7 @@ import { Check, CheckCheck, Copy, Download, FileText, Archive, Table, Presentati
 import { useEffect, useRef, useState } from 'react'
 import type { Message, Reaction, ReactionType } from '@/types'
 import { useChatStore } from '@/store/chatStore'
-import { answerSallamBotCallback, downloadSallamAttachment, joinSallamGroupByInvite, readSallamSession } from '@/lib/sallam-api'
+import { answerSallamBotCallback, downloadSallamAttachment, joinSallamGroupByInvite, readSallamSession, voteSallamPoll } from '@/lib/sallam-api'
 import VoicePlayer from './VoicePlayer'
 import { translateSallamText, type TranslationLanguage } from '@/lib/sallam-api'
 import { detectLanguage } from '@/lib/language-detector'
@@ -238,6 +238,62 @@ interface MessageBubbleProps {
 }
 
 export const QUICK_REACTIONS: ReactionType[] = ['❤️', '🔥', '😂', '👍', '😮', '😢']
+
+function PollCard({ poll, disabled }: { poll: NonNullable<Message['poll']>; disabled?: boolean }) {
+  const [selected, setSelected] = useState<number[]>([])
+  const [currentPoll, setCurrentPoll] = useState(poll)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => setCurrentPoll(poll), [poll])
+  const total = currentPoll.options.reduce((sum, option) => sum + option.voter_count, 0)
+  const toggle = (index: number) => {
+    if (currentPoll.isClosed || busy || disabled) return
+    setSelected((value) => currentPoll.allowsMultipleAnswers
+      ? value.includes(index) ? value.filter((item) => item !== index) : [...value, index]
+      : [index])
+  }
+  const submit = async () => {
+    if (!selected.length || busy || currentPoll.isClosed || disabled) return
+    setBusy(true); setError('')
+    try {
+      const result = await voteSallamPoll(currentPoll.id, selected)
+      setCurrentPoll({
+        ...currentPoll,
+        options: result.options,
+        isClosed: result.is_closed,
+        totalVoterCount: result.total_voter_count,
+      })
+      setSelected([])
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Не удалось отправить голос')
+    } finally { setBusy(false) }
+  }
+  return (
+    <section className="my-2 w-[min(320px,75vw)] rounded-xl border border-brand/20 bg-white/70 p-3 dark:bg-slate-900/50" aria-label="Опрос">
+      <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-brand"><span aria-hidden>📊</span> Опрос</div>
+      <p className="mb-3 text-sm font-semibold text-gray-900 dark:text-gray-100">{currentPoll.question}</p>
+      <div className="space-y-2">
+        {currentPoll.options.map((option, index) => {
+          const count = option.voter_count || 0
+          const percent = total > 0 ? Math.round(count / total * 100) : 0
+          const chosen = selected.includes(index)
+          return (
+            <button key={index} type="button" disabled={currentPoll.isClosed || busy || disabled}
+              onClick={(event) => { event.stopPropagation(); toggle(index) }}
+              className={clsx('relative flex min-h-10 w-full items-center justify-between overflow-hidden rounded-lg border px-3 py-2 text-left text-xs', chosen ? 'border-brand bg-brand/10' : 'border-gray-200 dark:border-gray-700', (currentPoll.isClosed || total > 0) && 'cursor-default')}>
+              {(currentPoll.isClosed || total > 0) && <span className="absolute inset-y-0 left-0 bg-brand/10" style={{ width: `${percent}%` }} />}
+              <span className="relative z-10 flex items-center gap-2"><span className={clsx('h-3.5 w-3.5 rounded-full border', chosen ? 'border-brand bg-brand' : 'border-gray-400')} />{option.text}</span>
+              <span className="relative z-10 text-gray-500">{count} · {percent}%</span>
+            </button>
+          )
+        })}
+      </div>
+      {!currentPoll.isClosed && !disabled && <button type="button" disabled={!selected.length || busy} onClick={(event) => { event.stopPropagation(); void submit() }} className="mt-3 flex min-h-9 w-full items-center justify-center rounded-lg bg-brand px-3 text-xs font-semibold text-white disabled:opacity-50">{busy ? 'Отправка…' : 'Голосовать'}</button>}
+      <div className="mt-2 flex items-center justify-between text-[10px] text-gray-500"><span>{currentPoll.totalVoterCount} голосов{currentPoll.allowsMultipleAnswers ? ' · можно выбрать несколько' : ''}</span><span>{currentPoll.isClosed ? 'Опрос завершён' : 'Открыт'}</span></div>
+      {error && <p role="alert" className="mt-2 text-[11px] text-red-600">{error}</p>}
+    </section>
+  )
+}
 
 export default function MessageBubble({
   message,
@@ -669,6 +725,8 @@ export default function MessageBubble({
             </div>
           )
         })}
+
+        {message.poll && <PollCard poll={message.poll} disabled={message.isEncrypted} />}
 
         {/* Text and optional translation */}
         {message.text && (
