@@ -47,8 +47,9 @@ export async function embedTexts(ai: EmbeddingAI, texts: string[]): Promise<Floa
 }
 
 /** Encodes Float32 values as little-endian bytes for PostgreSQL BYTEA. */
-export function encodeVector(values: number[]): Uint8Array {
-  const bytes = new Uint8Array(values.length * 4);
+export function encodeVector(values: number[]): Uint8Array<ArrayBuffer> {
+  const buffer = new ArrayBuffer(values.length * 4);
+  const bytes = new Uint8Array(buffer);
   const view = new DataView(bytes.buffer);
   values.forEach((value, index) => {
     if (!Number.isFinite(value)) throw new Error("Vector values must be finite");
