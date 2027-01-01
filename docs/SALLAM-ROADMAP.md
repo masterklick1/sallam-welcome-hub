@@ -81,6 +81,6 @@ Baseline: `main` at `9caa06281f6ada39d28c5574597c117baccbc0bd`.
 ## Current status
 
 - Main: `9caa06281f6ada39d28c5574597c117baccbc0bd`.
-- No Polls feature branch or PR has been created yet.
-- The present documentation PR is documentation-only; it does not implement Polls or change runtime behavior.
-- Exact next action: finalize Polls API/data contract from the audited codebase, then create a dedicated feature branch from the latest verified main.
+- Polls feature branch created from the verified main baseline: `feat/bot-api-polls` (currently no implementation commits yet).
+- Documentation PR #301 is documentation-only; it does not implement Polls or change runtime behavior.
+- Exact next action: implement the Polls data/service/API contract on `feat/bot-api-polls`, using the acceptance checklist above, then add tests and a separate Draft feature PR.
