@@ -61,3 +61,11 @@ npm run dev
 - The reusable-client change is expected to reduce repeated Prisma/adapter initialization on warm isolates; it cannot guarantee that cold-start Prisma initialization or the authentication query will fit within 10 ms. Recheck real `cpuTimeMs` after an owner-approved deployment.
 - Validation status: GitHub CI pending. The requested local commands (`prisma:generate`, `typecheck`, `test`, and Wrangler dry-run) have not been run in this remote GitHub-editing session.
 - PR #309 merged by squash after GitHub Actions passed (worker and control-center). Merge commit: `630c2140ca8438b288aa1c30c843f18c5ff5e0bc`. No Worker deployment.
+
+## SALLAM — Bot API Prisma client reuse rollback (2027-01-01)
+
+- Draft rollback branch `revert/bot-api-prisma-reuse-309` reverses only the `handleBotRuntime()` Prisma lifecycle and its corresponding regression test from PR #309 (`630c2140ca8438b288aa1c30c843f18c5ff5e0bc`).
+- Bot API returns HTTP 500 on `getMe`, `getWebhookInfo`, and `getUpdates`; Worker logs previously showed PrismaPg connection timeouts. The `/ready` endpoint independently reports `database: connected` and `databaseEndpoint: prisma-pooled`. This does not prove the reusable Bot API pool is healthy; rollback is intended to isolate the lifecycle change.
+- `handleBotRuntime()` returns to per-request `createDatabase(env)` and disconnects that client in `finally`. The four rate-limit bindings, token authentication, and Bot API routes are preserved.
+- `database.ts`, Wrangler configuration, secrets, database schema/migrations, message delivery, Durable Objects, realtime, E2EE, and WebRTC are unchanged.
+- Draft PR only. No merge or deployment authorized. Validate Worker tests, typecheck, and Wrangler dry-run in CI before considering merge.
