@@ -240,6 +240,7 @@ interface MessageBubbleProps {
 export const QUICK_REACTIONS: ReactionType[] = ['❤️', '🔥', '😂', '👍', '😮', '😢']
 
 function PollCard({ poll, disabled }: { poll: NonNullable<Message['poll']>; disabled?: boolean }) {
+  const t = useT()
   const [selected, setSelected] = useState<number[]>([])
   const [currentPoll, setCurrentPoll] = useState(poll)
   const [busy, setBusy] = useState(false)
@@ -269,7 +270,7 @@ function PollCard({ poll, disabled }: { poll: NonNullable<Message['poll']>; disa
     } finally { setBusy(false) }
   }
   return (
-    <section className="my-2 w-[min(320px,75vw)] rounded-xl border border-brand/20 bg-white/70 p-3 dark:bg-slate-900/50" aria-label="Опрос">
+    <section className="my-2 w-[min(320px,75vw)] rounded-xl border border-brand/20 bg-white/70 p-3 dark:bg-slate-900/50" aria-label={t('poll.title')}>
       <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-brand"><span aria-hidden >📊</span> {t('poll.title')}</div>
       <p className="mb-3 text-sm font-semibold text-gray-900 dark:text-gray-100">{currentPoll.question}</p>
       <div className="space-y-2">
