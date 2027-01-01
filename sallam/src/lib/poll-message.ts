@@ -51,7 +51,7 @@ export function applyPollRealtimeUpdate<T extends { poll?: ChatPoll }>(
   pollId: string,
   update: PollRealtimePayload,
 ): T[] {
-  if (update.id !== pollId) return messages
+  if (update.id !== pollId || !messages.some((message) => message.poll?.id === pollId)) return messages
   return messages.map((message) => message.poll?.id === pollId
     ? {
         ...message,
