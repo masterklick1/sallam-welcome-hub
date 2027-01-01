@@ -1406,8 +1406,15 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       const question = typeof pollInput.question === "string" ? pollInput.question.trim() : "";
       if (!question || question.length > 300) throw new ApiError(422, "VALIDATION_FAILED", "question must contain 1–300 characters.");
       if (!Array.isArray(pollInput.options) || pollInput.options.length < 2 || pollInput.options.length > 10 ||
-          pollInput.options.some((option) => typeof option !== "string" || !option.trim() || option.length > 100)) {
-        throw new ApiError(422, "VALIDATION_FAILED", "options must contain 2–10 strings of 1–100 characters.");
+          pollInput.options.some((option) => typeof option !== "string" || !option.trim() || option.length > 100) ||
+          new Set((pollInput.options as string[]).map((option) => option.trim().toLocaleLowerCase())).size !== pollInput.options.length) {
+        throw new ApiError(422, "VALIDATION_FAILED", "options must contain 2–10 unique strings of 1–100 characters.");
+      }
+      if (pollInput.is_anonymous !== undefined && typeof pollInput.is_anonymous !== "boolean") {
+        throw new ApiError(422, "VALIDATION_FAILED", "is_anonymous must be a boolean.");
+      }
+      if (pollInput.allows_multiple_answers !== undefined && typeof pollInput.allows_multiple_answers !== "boolean") {
+        throw new ApiError(422, "VALIDATION_FAILED", "allows_multiple_answers must be a boolean.");
       }
       const conversation = await prisma.conversation.findFirst({
         where: { id: chatId, encryptionMode: "PLAINTEXT", members: { some: { userId: runtime.botRuntimeUserId, leftAt: null } } },
