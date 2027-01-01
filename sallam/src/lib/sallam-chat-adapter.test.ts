@@ -96,3 +96,47 @@ describe('poll realtime updates', () => {
     })).toBe(messages)
   })
 })
+
+
+import { mapSallamConversationToChat } from './sallam-chat-adapter'
+import type { SallamConversation } from './sallam-api'
+
+describe('SALLAM conversation bot identity mapping', () => {
+  const makeDirectConversation = (peer: SallamConversation['members'][number]): SallamConversation => ({
+    id: 'direct-conversation',
+    type: 'DIRECT',
+    createdAt: '2027-01-01T10:00:00.000Z',
+    members: [{
+      id: 'current-user',
+      username: 'current_user',
+      displayName: 'Current User',
+      sallamGoNumber: '+999123456789',
+      isBot: false,
+    }, peer],
+    lastMessage: null,
+  })
+
+  it('marks bot peers as bots', () => {
+    const conversation = makeDirectConversation({
+      id: 'bot-user',
+      username: 'test_bot',
+      displayName: 'Test Bot',
+      sallamGoNumber: '+999000000001',
+      isBot: true,
+    })
+    expect(mapSallamConversationToChat(conversation, 'current-user'))
+      .toMatchObject({ isBot: true, login: 'test_bot', peerId: 'bot-user' })
+  })
+
+  it('marks human peers as non-bots', () => {
+    const conversation = makeDirectConversation({
+      id: 'human-user',
+      username: 'alice',
+      displayName: 'Alice',
+      sallamGoNumber: '+999123456780',
+      isBot: false,
+    })
+    expect(mapSallamConversationToChat(conversation, 'current-user'))
+      .toMatchObject({ isBot: false, login: 'alice', peerId: 'human-user' })
+  })
+})
