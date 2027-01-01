@@ -180,7 +180,14 @@ export default function GroupSettingsModal() {
       setRemoteBots((current) => current.filter((item) => item.id !== bot.id))
       await openGroupSettingsModal(group.id)
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : 'Не удалось добавить бота в группу.')
+      if (error && typeof error === 'object' && 'status' in error) {
+        const apiError = error as { status: number; code?: string; message?: string }
+        console.error('[SALLAM_GROUP_BOT_ADD] failed', { groupId: group.id, botId: bot.id, status: apiError.status, code: apiError.code, message: apiError.message })
+        window.alert(`Не удалось добавить бота. Код: ${apiError.code || 'UNKNOWN'}, HTTP: ${apiError.status}. ${apiError.message || ''}`)
+      } else {
+        console.error('[SALLAM_GROUP_BOT_ADD] failed', error)
+        window.alert(error instanceof Error ? error.message : 'Не удалось добавить бота в группу.')
+      }
     } finally {
       setAddingUserId(null)
     }
