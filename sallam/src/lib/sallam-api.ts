@@ -10,6 +10,7 @@ export type AuthTokens = { userId: string; accessToken: string; refreshToken: st
 
 export type SallamUser = {
   id: string;
+  isBot?: boolean;
   username: string;
   displayName: string;
   sallamGoNumber: string;

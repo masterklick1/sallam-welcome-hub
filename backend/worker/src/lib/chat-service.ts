@@ -279,6 +279,7 @@ export class ChatService {
               userId: true, e2eeAcceptedAt: true,
               user: { select: {
               id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, showOnlineTo: true,
+              isBot: true, runtimeBot: { select: { username: true } },
               devices: { select: { lastActiveAt: true } },
               // Only the rows that concern the person asking: is he in their contacts, is either blocked.
               contacts: { where: { targetUserId: this.userId }, take: 1, select: { id: true } },
@@ -310,7 +311,7 @@ export class ChatService {
       members: conversation.members.map((m) => {
         const devices = m.user.devices ?? [];
         const dates = devices.map((device) => device.lastActiveAt).filter((value): value is Date => value !== null);
-        const { devices: _devices, showOnlineTo, contacts, blocksMade, blocksReceived, ...user } = m.user;
+        const { devices: _devices, showOnlineTo, contacts, blocksMade, blocksReceived, runtimeBot, ...user } = m.user;
         const blockedByMe = (blocksReceived ?? []).length > 0;
         const blockedMe = (blocksMade ?? []).length > 0;
         const visible = m.user.id === this.userId || canSeeOnline({
@@ -320,7 +321,10 @@ export class ChatService {
         const lastSeenAt = visible && dates.length ? new Date(Math.max(...dates.map((value) => value.getTime()))) : null;
         const online = !!lastSeenAt && Date.now() - lastSeenAt.getTime() < 60000;
         return {
-          ...user, online, lastSeenAt: lastSeenAt?.toISOString() ?? null,
+          ...user,
+          username: user.isBot && runtimeBot?.username ? runtimeBot.username : user.username,
+          isBot: Boolean(user.isBot),
+          online, lastSeenAt: lastSeenAt?.toISOString() ?? null,
           // The person chose not to show when they are online (or one side blocked the other).
           presenceHidden: !visible, blockedByMe,
           typing: !blockedByMe && !blockedMe && (conversation.typingStates ?? []).some((state) => state.userId === m.user.id),
@@ -410,6 +414,7 @@ export class ChatService {
         members: { where: { leftAt: null }, select: { role: true, joinedAt: true, user: {
           select: {
             id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true, showOnlineTo: true,
+            isBot: true, runtimeBot: { select: { username: true } },
             devices: { select: { lastActiveAt: true } },
             contacts: { where: { targetUserId: this.userId }, take: 1, select: { id: true } },
             blocksMade: { where: { targetUserId: this.userId }, take: 1, select: { id: true } },
@@ -426,7 +431,7 @@ export class ChatService {
       members: group.members.map(({ user, role, joinedAt }) => {
         const activeDates = user.devices.map((device) => device.lastActiveAt).filter((value): value is Date => value !== null);
         const lastActive = activeDates.length ? Math.max(...activeDates.map((value) => value.getTime())) : 0;
-        const { devices: _devices, showOnlineTo, contacts, blocksMade, blocksReceived, ...profile } = user;
+        const { devices: _devices, showOnlineTo, contacts, blocksMade, blocksReceived, runtimeBot, ...profile } = user;
         const blockedEitherWay = (blocksMade ?? []).length > 0 || (blocksReceived ?? []).length > 0;
         const visible = user.id === this.userId || canSeeOnline({
           viewerShowOnlineTo,
@@ -434,7 +439,12 @@ export class ChatService {
           ownerHasViewerInContacts: (contacts ?? []).length > 0,
           blockedEitherWay,
         });
-        return { ...profile, role, joinedAt, online: visible && lastActive > Date.now() - 60000 };
+        return {
+          ...profile,
+          username: profile.isBot && runtimeBot?.username ? runtimeBot.username : profile.username,
+          isBot: Boolean(profile.isBot),
+          role, joinedAt, online: visible && lastActive > Date.now() - 60000,
+        };
       }),
     };
   }
