@@ -3,7 +3,7 @@
   "name": "sallam-api",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-14",
-  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public", "fetch_redirect_error"],
   "workers_dev": true,
   "observability": { "enabled": true },
   // Every 15 minutes: erase disappearing messages whose lifetime ended.
