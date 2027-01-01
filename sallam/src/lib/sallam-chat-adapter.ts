@@ -2,6 +2,7 @@ import type { Chat, Message, Reaction, ReactionType } from '@/types'
 import type { SallamConversation, SallamMessage } from './sallam-api'
 import { t } from './i18n'
 import { decodeSallamStickerPayload } from './sallam-sticker'
+import { mapPollMessage } from './poll-message'
 
 function formatCallSystemText(value: string | null | undefined): string {
   const match = value?.match(/^call:(AUDIO|VIDEO):(MISSED|REJECTED|CANCELLED|COMPLETED|FAILED):(\d+)$/i)
@@ -111,20 +112,7 @@ export function mapSallamMessageToMessage(message: SallamMessage, currentUserId:
     senderId: isOwnMessage ? 'usr_me' : message.senderId,
     senderName: isOwnMessage ? t('common.you') : (message.sender?.displayName || message.sender?.username || t('common.user')),
     kind: message.kind,
-    ...(message.poll ? { poll: {
-      id: message.poll.id,
-      question: message.poll.question,
-      options: Array.isArray(message.poll.options) ? message.poll.options.map((option, index) => ({
-        text: typeof option.text === 'string' ? option.text : '',
-        voter_count: Array.isArray(message.poll?.votes)
-          ? message.poll.votes.filter((vote) => Array.isArray(vote.optionIds) && vote.optionIds.includes(index)).length
-          : Number(option.voter_count) || 0,
-      })) : [],
-      isAnonymous: message.poll.isAnonymous,
-      allowsMultipleAnswers: message.poll.allowsMultipleAnswers,
-      isClosed: message.poll.isClosed,
-      totalVoterCount: Array.isArray(message.poll.votes) ? message.poll.votes.length : 0,
-    } } : {}),
+    ...(message.poll ? { poll: mapPollMessage(message.poll) } : {}),
     ...(!message.deletedAt && stickerId ? { stickerId } : {}),
     text: message.deletedAt
       ? t('msg.deleted')
