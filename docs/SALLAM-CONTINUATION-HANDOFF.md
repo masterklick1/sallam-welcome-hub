@@ -512,3 +512,17 @@ Begin a source-level audit of Bot API polling behavior and client usage:
 - CI: backend #847 success; frontend #707 success at `59c71a859f4e006a5ffdb438e06b80644dd2489a`. Earlier failing assertions/type errors were corrected.
 - Remaining review: route-level HTTP flow tests, confirm webhook/getUpdates behavior in an end-to-end test, and decide whether a dedicated poll vote UI is included in this stage. Realtime broadcast is now wired for vote and stop state changes. Poll display currently has question/options in the message text and structured poll metadata in history; dedicated UI still needs review.
 - No merge, production migration or deployment was performed.
+
+
+### Polls backend merged + frontend UI progress — 2027-01-01
+
+- **Main commit:** `248ca9186220ff9991cc72427f7e2658d27b4d74` (PR #302 squash-merged).
+- PR #302 implements Bot API polls: Prisma `BotPoll` / `BotPollVote`, additive/idempotent migration, `sendPoll`, `stopPoll`, authenticated human vote route `POST /api/v1/polls/:pollId/vote`, poll and poll_answer updates, history metadata, realtime broadcasts, OpenAPI and tests.
+- Post-merge repository workflows on that merge commit completed: Worker Deploy #160 success; Prisma Deploy #15 success. These were automatic GitHub workflows; no manual production deployment or migration command was run.
+- **Current UI PR:** #303 Draft, https://github.com/masterklick1/sallam-welcome-hub/pull/303
+- Branch: `feat/poll-ui-voting`; verified head: `d0882d1ba1e53493df5457fc9cc654a406a0f824`.
+- Frontend CI #718 passed on that exact head: npm install, TypeScript check, E2EE media tests and production build all successful.
+- UI includes poll message metadata mapping, localized RU/EN/UZ/KK/TG labels, option selection, vote counts/percentages, authenticated vote submission, closed/open state and `poll_updated` realtime handling.
+- First frontend CI attempt failed because three locale files had unterminated poll translation strings. Fixed in follow-up commits; the latest run #718 is green.
+- PR #303 remains Draft. Do not merge without explicit user approval. No production deploy/migration should be run manually.
+- Next: review the full PR #303 diff; exercise poll display/vote/revote/close and realtime propagation against an integrated test environment; add/adjust tests if required. Ensure poll message rendering is restricted to plaintext and does not affect E2EE, ordinary message delivery, Local-First sync or unrelated chat flows.
