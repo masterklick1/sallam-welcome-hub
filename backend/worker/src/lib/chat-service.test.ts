@@ -1,4 +1,34 @@
 
+
+describe("ChatService poll history privacy", () => {
+  it("returns aggregate counts without exposing individual ballot selections", () => {
+    const poll = {
+      id: "poll-1",
+      question: "Choose?",
+      options: [{ text: "A" }, { text: "B" }, { text: "C" }],
+      isAnonymous: true,
+      votes: [{ optionIds: [0] }, { optionIds: [1] }, { optionIds: [0, 2] }],
+    };
+
+    const result = serializePollForMessage(poll);
+
+    expect(result).toMatchObject({
+      id: "poll-1",
+      total_voter_count: 3,
+      options: [
+        { text: "A", voter_count: 2 },
+        { text: "B", voter_count: 1 },
+        { text: "C", voter_count: 1 },
+      ],
+    });
+    expect(result).not.toHaveProperty("votes");
+  });
+
+  it("keeps a null poll unchanged", () => {
+    expect(serializePollForMessage(null)).toBeNull();
+  });
+});
+
 describe("ChatService message transaction limits", () => {
   it("allows message writes to wait for DB contention and finish beyond Prisma's 5s default", () => {
     expect(CHAT_MESSAGE_TRANSACTION_OPTIONS).toEqual({
@@ -9,7 +39,7 @@ describe("ChatService message transaction limits", () => {
 });
 
 import { describe, expect, it, vi } from "vitest";
-import { CHAT_MESSAGE_TRANSACTION_OPTIONS, ChatService } from "./chat-service";
+import { CHAT_MESSAGE_TRANSACTION_OPTIONS, ChatService, serializePollForMessage } from "./chat-service";
 
 describe("ChatService receipt synchronization", () => {
   it("marks messages delivered to the current recipient and returns outgoing receipt updates", async () => {
