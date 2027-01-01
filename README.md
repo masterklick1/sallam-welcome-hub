@@ -48,3 +48,16 @@ npm run dev
 - Added Worker and client regression tests for bot and human identities.
 - No DB migration. No changes to message delivery, E2EE, realtime store, media, call-pair logic, or user gateway. Existing E2EE bot-add rejection and human-only `addGroupMember` validation remain unchanged.
 - Status: Draft PR #308. Frontend CI and backend checks passed (frontend run `53126843019`; backend run `53126843070`, including Worker typecheck, bundle validation, tests, and Prisma validation). No merge or deploy; wait for explicit approval.
+
+## SALLAM — Bot API Free-plan CPU reduction (2027-01-01)
+
+- Work is isolated on branch `fix/bot-api-free-cpu-reuse-prisma`, created from the current `main`.
+- `handleBotRuntime()` now uses the existing isolate-local `createReusableDatabase(env)` cache and no longer disconnects that reusable Prisma client after each request. Runtime-enabled, DATABASE_URL, token authentication, and all four Bot API rate-limit checks remain intact.
+- Bot API flow regression coverage asserts `getMe`, `getWebhookInfo`, and `getUpdates` use the reusable factory and do not call `$disconnect()`.
+- Read-only Cloudflare Observability inspection (last 24 hours) confirmed `exceededCpu` on all three Bot API read routes. Recent failed samples: `getMe` 19 ms CPU; `getWebhookInfo` 10 ms; `getUpdates` 10–22 ms. Earlier successful calls also recorded 14–28 ms CPU, showing that the current Free-plan 10 ms ceiling is exceeded intermittently.
+- The same inspection also confirmed `exceededCpu` for `POST /api/v1/polls/:pollId/vote` (9–10 ms on failed samples); a successful vote sample used 40 ms CPU and 10.6 s wall time. Per scope, `handleChat` and poll voting are deliberately unchanged; track this as a separate follow-up if it persists after the Bot API client-reuse change.
+- `BotRuntimeService.authenticate()` performs one indexed bot lookup by token prefix, one SHA-256 digest, and constant-time comparison. No duplicate hashing or obvious safe CPU optimization was found; token validation/security is unchanged.
+- No Wrangler config, DB schema, migrations, rate-limit bindings, E2EE, message delivery, Durable Objects, realtime store, or `handleChat` changes.
+- The reusable-client change is expected to reduce repeated Prisma/adapter initialization on warm isolates; it cannot guarantee that cold-start Prisma initialization or the authentication query will fit within 10 ms. Recheck real `cpuTimeMs` after an owner-approved deployment.
+- Validation status: GitHub CI pending. The requested local commands (`prisma:generate`, `typecheck`, `test`, and Wrangler dry-run) have not been run in this remote GitHub-editing session.
+- Draft PR only; no merge and no Worker deployment.
