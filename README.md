@@ -47,4 +47,4 @@ npm run dev
 - The client `SallamUser` type and conversation adapter preserve `isBot`, allowing the existing `!chat.isBot` filter in `GroupSettingsModal` to exclude bot principals from the human-member list.
 - Added Worker and client regression tests for bot and human identities.
 - No DB migration. No changes to message delivery, E2EE, realtime store, media, call-pair logic, or user gateway. Existing E2EE bot-add rejection and human-only `addGroupMember` validation remain unchanged.
-- Status: Draft PR and CI validation pending. Do not merge or deploy until explicitly approved.
+- Status: Draft PR #308. Frontend CI and backend checks passed (frontend run `53126843019`; backend run `53126843070`, including Worker typecheck, bundle validation, tests, and Prisma validation). No merge or deploy; wait for explicit approval.
