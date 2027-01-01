@@ -37,6 +37,7 @@ import { enforceBotApiRateLimit, type BotApiRateLimitBinding } from "./lib/bot-a
 import { hasInlineKeyboardCallback, normalizeInlineKeyboard } from "./lib/bot-inline-keyboard";
 import { normalizeBotReplyMarkup } from "./lib/bot-reply-keyboard";
 import { resolveBotMediaKind, validateBotMediaContentType } from "./lib/bot-media-method";
+import { createBotPoll, stopBotPoll, voteBotPoll } from "./lib/bot-poll-service";
 
 export interface Env {
   APP_ENV: string;
@@ -317,7 +318,22 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     let realtimeRecipients: string[] = [];
     let createdMessage: { conversationId: string; message: unknown } | null = null;
     let changedMessageId: string | null = null;
-    if (path === "/api/v1/bot-callbacks/answer" && request.method === "POST") {
+    const pollVoteMatch = path.match(/^\\/api\\/v1\\/polls\\/([0-9a-f-]{36})\\/vote$/i);
+    if (pollVoteMatch && request.method === "POST") {
+      if (!isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) throw new ApiError(404, "NOT_FOUND", "Route not found.");
+      const input = await readJsonBody(request);
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Poll vote details are invalid.");
+      }
+      await enforceBotApiRateLimit(env.BOT_API_RATE_LIMITER, `user:${session.userId}`, "requests");
+      const result = await voteBotPoll(prisma, pollVoteMatch[1], session.userId, (input as Record<string, unknown>).option_ids);
+      data = result;
+      realtimePayload = { event: "poll_updated", pollId: pollVoteMatch[1], poll: result };
+      const pollConversation = await prisma.botPoll.findUnique({ where: { id: pollVoteMatch[1] }, select: { conversationId: true } });
+      realtimeRecipients = pollConversation
+        ? (await prisma.conversationMember.findMany({ where: { conversationId: pollConversation.conversationId, leftAt: null }, select: { userId: true } })).map((member) => member.userId)
+        : [session.userId];
+    } else if (path === "/api/v1/bot-callbacks/answer" && request.method === "POST") {
       if (!isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) throw new ApiError(404, "NOT_FOUND", "Route not found.");
       const input = await readJsonBody(request);
       if (typeof input !== "object" || input === null || Array.isArray(input)) {
@@ -1019,7 +1035,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
   if (!env.DATABASE_URL) throw new ApiError(503, "SERVICE_NOT_CONFIGURED", "Bot runtime is not configured.");
   const url = new URL(request.url);
   const getMethods = ["/api/v1/bot-api/getMe", "/api/v1/bot-api/getUpdates", "/api/v1/bot-api/getWebhookInfo", "/api/v1/bot-api/getChat", "/api/v1/bot-api/getChatMember", "/api/v1/bot-api/getChatAdministrators", "/api/v1/bot-api/getChatMemberCount", "/api/v1/bot-api/getChatHistory", "/api/v1/bot-api/getFile", "/api/v1/bot-api/downloadFile", "/api/v1/bot-api/getMyCommands"];
-  const postMethods = ["/api/v1/bot-api/leaveChat", "/api/v1/bot-api/exportChatInviteLink", "/api/v1/bot-api/forwardMessage", "/api/v1/bot-api/copyMessage", "/api/v1/bot-api/answerInlineQuery", "/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/sendChatAction", "/api/v1/bot-api/sendPhoto", "/api/v1/bot-api/sendVideo", "/api/v1/bot-api/sendDocument", "/api/v1/bot-api/sendAudio", "/api/v1/bot-api/sendVoice", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage", "/api/v1/bot-api/addChatMember", "/api/v1/bot-api/kickChatMember", "/api/v1/bot-api/promoteChatMember", "/api/v1/bot-api/demoteChatMember", "/api/v1/bot-api/setChatTitle", "/api/v1/bot-api/setChatDescription", "/api/v1/bot-api/editMessageText", "/api/v1/bot-api/editMessageCaption", "/api/v1/bot-api/editMessageReplyMarkup", "/api/v1/bot-api/deleteMessage", "/api/v1/bot-api/answerCallbackQuery", "/api/v1/bot-api/setMyCommands", "/api/v1/bot-api/deleteMyCommands"];
+  const postMethods = ["/api/v1/bot-api/sendPoll", "/api/v1/bot-api/stopPoll", "/api/v1/bot-api/leaveChat", "/api/v1/bot-api/exportChatInviteLink", "/api/v1/bot-api/forwardMessage", "/api/v1/bot-api/copyMessage", "/api/v1/bot-api/answerInlineQuery", "/api/v1/bot-api/setWebhook", "/api/v1/bot-api/deleteWebhook", "/api/v1/bot-api/sendMessage", "/api/v1/bot-api/sendChatAction", "/api/v1/bot-api/sendPhoto", "/api/v1/bot-api/sendVideo", "/api/v1/bot-api/sendDocument", "/api/v1/bot-api/sendAudio", "/api/v1/bot-api/sendVoice", "/api/v1/bot-api/pinChatMessage", "/api/v1/bot-api/unpinChatMessage", "/api/v1/bot-api/addChatMember", "/api/v1/bot-api/kickChatMember", "/api/v1/bot-api/promoteChatMember", "/api/v1/bot-api/demoteChatMember", "/api/v1/bot-api/setChatTitle", "/api/v1/bot-api/setChatDescription", "/api/v1/bot-api/editMessageText", "/api/v1/bot-api/editMessageCaption", "/api/v1/bot-api/editMessageReplyMarkup", "/api/v1/bot-api/deleteMessage", "/api/v1/bot-api/answerCallbackQuery", "/api/v1/bot-api/setMyCommands", "/api/v1/bot-api/deleteMyCommands"];
   if ((getMethods.includes(url.pathname) && request.method !== "GET") ||
       (postMethods.includes(url.pathname) && request.method !== "POST")) {
     throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
@@ -1374,6 +1390,51 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
           .catch((error) => console.warn("[SALLAM_RT] bot message transfer relay failed", String(error))));
       }
       return json({ success: true, data: message, error: null }, duplicate ? 200 : 201);
+    }
+    if (url.pathname === "/api/v1/bot-api/sendPoll") {
+      const input = await readJsonBody(request);
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Poll details are invalid.");
+      }
+      if (!runtime.botRuntimeUserId) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+      const pollInput = input as Record<string, unknown>;
+      const chatId = typeof pollInput.chat_id === "string" ? pollInput.chat_id.trim() : "";
+      if (!/^[0-9a-f-]{36}$/i.test(chatId)) throw new ApiError(422, "VALIDATION_FAILED", "A valid chat_id is required.");
+      const question = typeof pollInput.question === "string" ? pollInput.question.trim() : "";
+      if (!question || question.length > 300) throw new ApiError(422, "VALIDATION_FAILED", "question must contain 1–300 characters.");
+      const sender = await prisma.user.findFirst({
+        where: { id: runtime.botRuntimeUserId, isBot: true, isActive: true },
+        select: { id: true, username: true, displayName: true, sallamGoNumber: true, avatarKey: true },
+      });
+      if (!sender) throw new ApiError(409, "CONFLICT", "Bot sender identity is unavailable.");
+      const clientMessageId = pollInput.client_message_id === undefined
+        ? crypto.randomUUID()
+        : requireBotClientMessageId(pollInput.client_message_id);
+      const service = new ChatService(prisma, sender.id);
+      const message = await service.sendMessage({
+        conversationId: chatId, clientMessageId,
+        text: question, kind: "TEXT",
+      }, { sender });
+      const poll = await createBotPoll(prisma, {
+        botId: runtime.botId, runtimeUserId: sender.id, conversationId: chatId,
+        messageId: message.id, question, options: pollInput.options,
+        isAnonymous: pollInput.is_anonymous, allowsMultipleAnswers: pollInput.allows_multiple_answers,
+      });
+      if (!(message as { duplicate?: boolean }).duplicate) {
+        ctx?.waitUntil(publishCreatedMessage(env, sender.id, chatId, { ...message, poll })
+          .catch((error) => console.warn("[SALLAM_RT] bot poll relay failed", String(error))));
+      }
+      if (ctx && runtime.botId) scheduleBotWebhookDelivery(env, ctx, runtime.botId);
+      return json({ success: true, data: { ...message, poll }, error: null }, 201);
+    }
+    if (url.pathname === "/api/v1/bot-api/stopPoll") {
+      const input = await readJsonBody(request);
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        throw new ApiError(422, "VALIDATION_FAILED", "Poll details are invalid.");
+      }
+      const result = await stopBotPoll(prisma, runtime.botId, (input as Record<string, unknown>).message_id);
+      if (ctx) scheduleBotWebhookDelivery(env, ctx, runtime.botId);
+      return json({ success: true, data: result, error: null });
     }
     if (url.pathname === "/api/v1/bot-api/sendMessage") {
       const input = await readJsonBody(request);
@@ -1961,7 +2022,7 @@ export default {
         url.pathname === "/api/v1/groups" ||
         url.pathname === "/api/v1/groups/discover" ||
         /^\/api\/v1\/groups\/(?:join\/[A-Za-z0-9_-]{16,64}|[0-9a-f-]{36}(?:\/join|\/members(?:\/[0-9a-f-]{36})?|\/invite\/regenerate|\/avatar|\/owner)?)$/i.test(url.pathname) ||
-        url.pathname === "/api/v1/bot-callbacks/answer" ||
+        url.pathname === "/api/v1/bot-callbacks/answer" ||\n        /^\\/api\\/v1\\/polls\\/[0-9a-f-]{36}\\/vote$/i.test(url.pathname) ||
         url.pathname === "/api/v1/messages" ||
         url.pathname === "/api/v1/translate" ||
         url.pathname === "/api/v1/media/upload" ||
