@@ -655,12 +655,13 @@ export class BotRuntimeService {
     if (input.drop_pending_updates !== undefined && typeof input.drop_pending_updates !== "boolean") {
       throw new ApiError(422, "VALIDATION_FAILED", "drop_pending_updates must be a boolean.");
     }
+    const allowedUpdates = input.allowed_updates === undefined ? null : normalizeBotAllowedUpdates(input.allowed_updates);
     const secretDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
     const secretHash = Array.from(new Uint8Array(secretDigest), (byte) => byte.toString(16).padStart(2, "0")).join("");
     await this.db.$transaction(async (tx) => {
       await tx.bot.update({ where: { id: this.bot.id }, data: {
         webhookUrl: parsed.toString(), webhookSecretHash: secretHash,
-        webhookAllowedUpdates: input.allowed_updates === undefined ? null : normalizeBotAllowedUpdates(input.allowed_updates),
+        webhookAllowedUpdates: allowedUpdates,
         webhookLastError: null, webhookLastStatus: null, webhookLastDeliveryAt: null,
       } });
       if (input.drop_pending_updates === true) {
