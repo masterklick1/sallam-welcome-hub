@@ -17,6 +17,33 @@ const cleanString = (value: unknown, max: number) =>
 /** Messages whose lifetime ended are never returned, even before they are erased. */
 const notExpired = (now: Date) => ({ OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] });
 
+/**
+ * Message history exposes poll aggregates only. Individual ballot selections
+ * are private poll data and must never be serialized to chat participants.
+ */
+export function serializePollForMessage<T>(poll: T): T {
+  if (!isRecord(poll)) return poll;
+  const { votes, ...publicPoll } = poll;
+  const options = (Array.isArray(poll.options) ? poll.options : []).map((option) => ({
+    text: isRecord(option) && typeof option.text === "string" ? option.text : "",
+    voter_count: 0,
+  }));
+  const ballots = Array.isArray(votes) ? votes : [];
+  for (const ballot of ballots) {
+    if (!isRecord(ballot) || !Array.isArray(ballot.optionIds)) continue;
+    for (const optionId of ballot.optionIds) {
+      if (Number.isInteger(optionId) && options[optionId as number]) {
+        options[optionId as number]!.voter_count += 1;
+      }
+    }
+  }
+  return {
+    ...publicPoll,
+    options,
+    total_voter_count: ballots.length,
+  } as T;
+}
+
 export const CHAT_MESSAGE_TRANSACTION_OPTIONS = {
   // Message writes can wait behind short-lived Prisma/Postgres contention.
   maxWait: 10_000,
@@ -704,6 +731,7 @@ export class ChatService {
       ...(message.botMarkup ? { reply_markup: message.botMarkup.replyMarkup } : {}),
       replyTo: message.replyTo?.conversationId === conversationId ? message.replyTo : null,
       attachments: (message.attachments ?? []).map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
+      ...(message.poll ? { poll: serializePollForMessage(message.poll) } : {}),
     }));
   }
 
@@ -771,6 +799,7 @@ export class ChatService {
       ...(message.botMarkup ? { reply_markup: message.botMarkup.replyMarkup } : {}),
       replyTo: message.replyTo?.conversationId === conversationId ? message.replyTo : null,
       attachments: (message.attachments ?? []).map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
+      ...(message.poll ? { poll: serializePollForMessage(message.poll) } : {}),
     }));
     const last = messages[messages.length - 1];
     // Receipt state changes independently of message creation, so return a
@@ -819,6 +848,7 @@ export class ChatService {
       ...(message.botMarkup ? { reply_markup: message.botMarkup.replyMarkup } : {}),
       replyTo: message.replyTo?.conversationId === conversationId ? message.replyTo : null,
       attachments: (message.attachments ?? []).map((attachment) => ({ ...attachment, sizeBytes: Number(attachment.sizeBytes) })),
+      ...(message.poll ? { poll: serializePollForMessage(message.poll) } : {}),
     };
   }
 
