@@ -440,8 +440,11 @@ export class BotService {
       });
       if (!bot?.webhookUrl || !bot.webhookSecretHash) return null;
 
+      const allowedUpdates = Array.isArray(bot.webhookAllowedUpdates)
+        ? bot.webhookAllowedUpdates.filter((value): value is string => typeof value === "string")
+        : [];
       const pending = await tx.botUpdate.findFirst({
-        where: { botId, ...(bot.webhookAllowedUpdates?.length ? { type: { in: [...bot.webhookAllowedUpdates, "test"] } } : {}) },
+        where: { botId, ...(allowedUpdates.length ? { type: { in: [...allowedUpdates, "test"] } } : {}) },
         orderBy: { updateId: "asc" },
         select: {
           id: true,
