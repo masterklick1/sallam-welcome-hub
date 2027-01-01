@@ -3,7 +3,7 @@
   "info": {
     "title": "SALLAM Bot API",
     "version": "1.0.0",
-    "description": "SALLAM bot runtime API. All methods require Authorization: Bearer <bot token>. Responses use {success,data,error}. Consult https://sallam-go.lovable.app/bot-api/ for detailed guides, webhook signature rules, queue acknowledgement, and examples. Supported method families also include chat/member metadata, chat history, private attachment retrieval, bot message edits/deletion, group administration actions, and raw photo/video/document uploads. See the HTML guide for request details and limitations.\n\nSupported incoming update types: message, edited_message, callback_query, inline_query, my_chat_member. getUpdates.allowed_updates accepts only these values. Webhook delivery uses the SALLAM-specific HMAC-SHA256 contract documented in BOT_RUNTIME_IDENTITY.md."
+    "description": "SALLAM bot runtime API. All methods require Authorization: Bearer <bot token>. Responses use {success,data,error}. Consult https://sallam-go.lovable.app/bot-api/ for detailed guides, webhook signature rules, queue acknowledgement, and examples. Supported method families also include chat/member metadata, chat history, private attachment retrieval, bot message edits/deletion, group administration actions, and raw photo/video/document uploads. See the HTML guide for request details and limitations.\n\nSupported incoming update types: message, edited_message, callback_query, inline_query, my_chat_member, poll, poll_answer. getUpdates.allowed_updates accepts only these values. Polls are supported only in plaintext conversations. Webhook delivery uses the SALLAM-specific HMAC-SHA256 contract documented in BOT_RUNTIME_IDENTITY.md."
   },
   "servers": [
     {
@@ -66,6 +66,14 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "poll": {
+            "type": "object",
+            "description": "Poll lifecycle update"
+          },
+          "poll_answer": {
+            "type": "object",
+            "description": "Poll vote update; user_id is omitted for anonymous polls"
           }
         },
         "required": [
@@ -159,7 +167,7 @@
             "description": "Webhook is configured; disable it before polling"
           }
         },
-        "description": "Long polling waits until an update arrives or timeout expires. timeout must be 0–25 seconds. getUpdates is limited to approximately 120 requests per minute per bot per Cloudflare location. Supported allowed_updates values: message, edited_message, callback_query, inline_query, my_chat_member."
+        "description": "Long polling waits until an update arrives or timeout expires. timeout must be 0–25 seconds. getUpdates is limited to approximately 120 requests per minute per bot per Cloudflare location. Supported allowed_updates values: message, edited_message, callback_query, inline_query, my_chat_member, poll, poll_answer."
       }
     },
     "/getWebhookInfo": {
@@ -1346,6 +1354,103 @@
           },
           "4XX": {
             "description": "Validation, authorization or access error"
+          }
+        }
+      }
+    },
+    "/sendPoll": {
+      "post": {
+        "summary": "Create a poll in a plaintext chat",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "chat_id",
+                  "question",
+                  "options"
+                ],
+                "properties": {
+                  "chat_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "question": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "options": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 10,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  },
+                  "is_anonymous": {
+                    "type": "boolean",
+                    "default": true
+                  },
+                  "allows_multiple_answers": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "client_message_id": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Poll message created"
+          },
+          "404": {
+            "description": "Chat unavailable or encrypted"
+          },
+          "422": {
+            "description": "Invalid poll"
+          }
+        }
+      }
+    },
+    "/stopPoll": {
+      "post": {
+        "summary": "Close a poll created by this bot",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "message_id"
+                ],
+                "properties": {
+                  "message_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Final poll result"
+          },
+          "404": {
+            "description": "Poll not found"
           }
         }
       }
