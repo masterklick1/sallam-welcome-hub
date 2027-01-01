@@ -504,11 +504,11 @@ Begin a source-level audit of Bot API polling behavior and client usage:
 ### Polls implementation progress — 2027-01-01
 
 - Draft implementation PR #302: https://github.com/masterklick1/sallam-welcome-hub/pull/302
-- Branch `feat/bot-api-polls`, final verified implementation head at last green CI: `dfc2156635147bbf2cc60d045ce355b5d79de559`.
+- Branch `feat/bot-api-polls`, final verified implementation head at last green CI: `59c71a859f4e006a5ffdb438e06b80644dd2489a`.
 - Added `BotPoll` and `BotPollVote` models plus idempotent migration `20270101100000_bot_api_polls`.
 - Added `sendPoll`, `stopPoll`, authenticated human vote route `POST /api/v1/polls/:pollId/vote`; vote changes replace the prior selection. Polls are plaintext-only. Anonymous by default; `poll_answer` omits `user_id` for anonymous polls.
 - Added `poll` and `poll_answer` to supported update filters; update payloads enter existing BotUpdate queue for webhook/getUpdates. Added poll metadata to chat message history and OpenAPI method schemas.
 - Added `bot-poll-service.test.ts`: validation, creation/update enqueue, anonymous identity privacy, and owner-scoped close.
-- CI: backend #846 success; frontend #706 success at `dfc2156635147bbf2cc60d045ce355b5d79de559`. Earlier failing assertions/type errors were corrected; check CI again if branch changes.
-- Remaining review: route-level HTTP flow tests, confirm realtime/webhook/getUpdates behavior in an end-to-end test, and decide whether a dedicated poll vote UI is included in this stage. Poll display currently has question/options in the message text and structured poll metadata in history; dedicated UI still needs review.
+- CI: backend #847 success; frontend #707 success at `59c71a859f4e006a5ffdb438e06b80644dd2489a`. Earlier failing assertions/type errors were corrected.
+- Remaining review: route-level HTTP flow tests, confirm webhook/getUpdates behavior in an end-to-end test, and decide whether a dedicated poll vote UI is included in this stage. Realtime broadcast is now wired for vote and stop state changes. Poll display currently has question/options in the message text and structured poll metadata in history; dedicated UI still needs review.
 - No merge, production migration or deployment was performed.
