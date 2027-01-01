@@ -1043,8 +1043,9 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       (postMethods.includes(url.pathname) && request.method !== "POST")) {
     throw new ApiError(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
   }
-  const prisma = createReusableDatabase(env);
-  const runtime = await BotRuntimeService.authenticate(prisma, request.headers.get("authorization"));
+  const prisma = createDatabase(env);
+  try {
+    const runtime = await BotRuntimeService.authenticate(prisma, request.headers.get("authorization"));
     const rateLimitKey = `bot:${runtime.botId}`;
     await enforceBotApiRateLimit(env.BOT_API_RATE_LIMITER, rateLimitKey, "requests");
     if (url.pathname === "/api/v1/bot-api/getUpdates") {
@@ -1583,6 +1584,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       return json({ success: true, data: await runtime.deleteWebhook(drop), error: null });
     }
     throw new ApiError(404, "NOT_FOUND", "Bot API method not found.");
+  } finally { await prisma.$disconnect(); }
 }
 
 async function handleRegistration(request: Request, env: Env): Promise<Response> {
