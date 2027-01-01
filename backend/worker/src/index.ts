@@ -1778,10 +1778,11 @@ async function dispatchPendingBotWebhooks(env: Env): Promise<void> {
           SELECT 1
           FROM "BotUpdate" u
           WHERE u."botId" = b."id"
-            AND u."updateId" = (
-              SELECT MIN(first_update."updateId")
-              FROM "BotUpdate" first_update
-              WHERE first_update."botId" = b."id"
+            AND (
+              b."webhookAllowedUpdates" IS NULL
+              OR jsonb_array_length(b."webhookAllowedUpdates") = 0
+              OR u."type" = 'test'
+              OR u."type" IN (SELECT jsonb_array_elements_text(b."webhookAllowedUpdates"))
             )
             AND (u."nextAttemptAt" IS NULL OR u."nextAttemptAt" <= NOW())
             AND (u."deliveryLeaseExpiresAt" IS NULL OR u."deliveryLeaseExpiresAt" <= NOW())
