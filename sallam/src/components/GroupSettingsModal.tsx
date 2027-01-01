@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { Copy, Link2, Plus, RefreshCcw, Users, X, ArrowLeftRight, Trash2 } from 'lucide-react'
 import { useChatStore } from '@/store/chatStore'
 import { useT } from '@/lib/i18n'
-import { readSallamSession, searchSallamUsers } from '@/lib/sallam-api'
+import { addSallamGroupBot, readSallamSession, searchSallamUsers } from '@/lib/sallam-api'
+import { discoverBots } from '@/lib/bot-directory-api'
+import type { PublicBot } from '@/lib/bot-directory-api'
 import type { SallamUser } from '@/lib/sallam-api'
 
 export default function GroupSettingsModal() {
@@ -15,6 +17,7 @@ export default function GroupSettingsModal() {
     closeGroupSettingsModal,
     updateGroupProfile,
     addGroupMember,
+    openGroupSettingsModal,
     removeGroupMember,
     changeGroupMemberRole,
     transferGroupOwnership,
@@ -38,6 +41,9 @@ export default function GroupSettingsModal() {
   const [remoteUsers, setRemoteUsers] = useState<SallamUser[]>([])
   const [remoteSearchBusy, setRemoteSearchBusy] = useState(false)
   const [remoteSearchError, setRemoteSearchError] = useState<string | null>(null)
+  const [remoteBots, setRemoteBots] = useState<PublicBot[]>([])
+  const [botSearchBusy, setBotSearchBusy] = useState(false)
+  const [botSearchError, setBotSearchError] = useState<string | null>(null)
   const currentUserId = readSallamSession()?.userId
   const myRole = activeGroupSettingsId ? groupSettings[activeGroupSettingsId]?.members.find((member) => member.id === currentUserId)?.role : undefined
 
@@ -53,7 +59,7 @@ export default function GroupSettingsModal() {
     const query = memberSearch.trim().toLowerCase()
     const phoneDigits = query.replace(/\D/g, '')
     return chats
-      .filter((chat) => !chat.isGroup && !!chat.peerId && sallamConversationIds.includes(chat.id) && !existingIds.has(chat.peerId))
+      .filter((chat) => !chat.isGroup && !chat.isBot && !!chat.peerId && sallamConversationIds.includes(chat.id) && !existingIds.has(chat.peerId))
       .filter((chat) => {
         if (!query) return true
         const byText = [chat.name, chat.login, chat.id]
@@ -88,6 +94,30 @@ export default function GroupSettingsModal() {
     }, 250)
     return () => { cancelled = true; window.clearTimeout(timer) }
   }, [memberSearch, settings?.members])
+
+  useEffect(() => {
+    const query = memberSearch.trim()
+    if (query.length < 2 || !settings || !group) {
+      setRemoteBots([])
+      setBotSearchBusy(false)
+      setBotSearchError(null)
+      return
+    }
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      setBotSearchBusy(true)
+      setBotSearchError(null)
+      void discoverBots(query.replace(/^@/, '')).then((bots) => {
+        if (cancelled) return
+        setRemoteBots(bots)
+      }).catch((error) => {
+        if (!cancelled) setBotSearchError(error instanceof Error ? error.message : 'Не удалось найти ботов.')
+      }).finally(() => {
+        if (!cancelled) setBotSearchBusy(false)
+      })
+    }, 250)
+    return () => { cancelled = true; window.clearTimeout(timer) }
+  }, [memberSearch, settings?.members, group?.id])
 
   useEffect(() => {
     if (!group) return
@@ -137,6 +167,20 @@ export default function GroupSettingsModal() {
       setRemoteUsers((current) => current.filter((item) => item.id !== userId))
     } catch (error) {
       window.alert(error instanceof Error ? error.message : 'Не удалось добавить участника.')
+    } finally {
+      setAddingUserId(null)
+    }
+  }
+
+  const handleAddBot = async (bot: PublicBot) => {
+    if (!group || addingUserId) return
+    setAddingUserId(bot.id)
+    try {
+      await addSallamGroupBot(group.id, bot.id)
+      setRemoteBots((current) => current.filter((item) => item.id !== bot.id))
+      await openGroupSettingsModal(group.id)
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'Не удалось добавить бота в группу.')
     } finally {
       setAddingUserId(null)
     }
@@ -336,7 +380,20 @@ export default function GroupSettingsModal() {
                   <button onClick={() => { void handleAddMember(user.id, user.displayName || user.username) }} disabled={addingUserId !== null} className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-brand/15 text-brand disabled:opacity-50" title={t('group.addMember')}>{addingUserId === user.id ? <span className="text-[10px]">…</span> : <Plus size={14} />}</button>
                 </div>
               ))}
-            </div>
+                          {remoteBots.map((bot) => (
+                <div key={bot.id} className="px-3 py-2 rounded-lg bg-brand/5 dark:bg-brand/10 text-sm text-gray-800 dark:text-gray-100 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="truncate">{bot.display_name}</div>
+                    <div className="text-xs text-gray-500 dark:text-gray-400">@{bot.username} · {t('chat.bot')}</div>
+                  </div>
+                  <button onClick={() => { void handleAddBot(bot) }} disabled={addingUserId !== null} className="w-7 h-7 shrink-0 rounded-md flex items-center justify-center hover:bg-brand/15 text-brand disabled:opacity-50" title={t('group.addMember')}>
+                    {addingUserId === bot.id ? <span className="text-[10px]">…</span> : <Plus size={14} />}
+                  </button>
+                </div>
+              ))}
+              {botSearchBusy && <div className="px-3 py-2 text-xs text-gray-500">{t('chat.bot')}…</div>}
+              {botSearchError && <div role="alert" className="px-3 py-2 text-xs text-red-500">{botSearchError}</div>}
+</div>
           </div>
           )}
 
