@@ -59,6 +59,7 @@ const botId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f4";
 const runtimeUserId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f5";
 const ownerId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6";
 const conversationId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f7";
+const pollId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8";
 
 async function makeState(webhookUrl: string | null = null) {
   const now = new Date("2026-12-28T08:00:00.000Z");
@@ -121,7 +122,6 @@ async function makeState(webhookUrl: string | null = null) {
     .slice(0, take)
     .map((row) => ({ updateId: row.updateId, type: row.type, payload: row.payload, createdAt: row.createdAt })));
 
-  const pollId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f8";
   const pollRecord = {
     id: pollId, botId, conversationId, messageId: "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f9",
     question: "Which colour?", options: [{ text: "Blue" }, { text: "Green" }],
