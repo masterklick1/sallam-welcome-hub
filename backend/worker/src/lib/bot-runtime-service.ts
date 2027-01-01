@@ -12,6 +12,8 @@ export const BOT_API_SUPPORTED_UPDATES = [
   "callback_query",
   "inline_query",
   "my_chat_member",
+  "poll",
+  "poll_answer",
 ] as const;
 
 export function normalizeBotAllowedUpdates(value: unknown): string[] | null {
