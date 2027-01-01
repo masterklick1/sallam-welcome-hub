@@ -38,12 +38,13 @@ describe('poll message mapping', () => {
       ...poll,
       options: [{ text: 'First', voter_count: 4 }, { text: 'Second', voter_count: 2 }],
       votes: undefined,
+      total_voter_count: 6,
     })
     expect(mapped.options).toEqual([
       { text: 'First', voter_count: 4 },
       { text: 'Second', voter_count: 2 },
     ])
-    expect(mapped.totalVoterCount).toBe(0)
+    expect(mapped.totalVoterCount).toBe(6)
   })
 
   it('preserves poll mode and closed state', () => {
