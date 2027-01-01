@@ -655,14 +655,12 @@ export class BotRuntimeService {
     if (input.drop_pending_updates !== undefined && typeof input.drop_pending_updates !== "boolean") {
       throw new ApiError(422, "VALIDATION_FAILED", "drop_pending_updates must be a boolean.");
     }
-    if (input.allowed_updates !== undefined) {
-      throw new ApiError(422, "VALIDATION_FAILED", "setWebhook allowed_updates is not supported yet because webhook filters are not persisted. Use getUpdates allowed_updates with long polling.");
-    }
     const secretDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
     const secretHash = Array.from(new Uint8Array(secretDigest), (byte) => byte.toString(16).padStart(2, "0")).join("");
     await this.db.$transaction(async (tx) => {
       await tx.bot.update({ where: { id: this.bot.id }, data: {
         webhookUrl: parsed.toString(), webhookSecretHash: secretHash,
+        webhookAllowedUpdates: input.allowed_updates === undefined ? null : normalizeBotAllowedUpdates(input.allowed_updates),
         webhookLastError: null, webhookLastStatus: null, webhookLastDeliveryAt: null,
       } });
       if (input.drop_pending_updates === true) {
@@ -675,7 +673,7 @@ export class BotRuntimeService {
   async deleteWebhook(dropPendingUpdates: boolean) {
     await this.db.$transaction(async (tx) => {
       await tx.bot.update({ where: { id: this.bot.id }, data: {
-        webhookUrl: null, webhookSecretHash: null, webhookLastStatus: null,
+        webhookUrl: null, webhookSecretHash: null, webhookAllowedUpdates: null, webhookLastStatus: null,
         webhookLastError: null, webhookLastDeliveryAt: null,
       } });
       if (dropPendingUpdates) await tx.botUpdate.deleteMany({ where: { botId: this.bot.id } });
@@ -691,6 +689,7 @@ export class BotRuntimeService {
       url: this.bot.webhookUrl ?? "",
       has_custom_certificate: false,
       pending_update_count: pendingUpdateCount,
+      ...(this.bot.webhookAllowedUpdates ? { allowed_updates: this.bot.webhookAllowedUpdates } : {}),
       ...(this.bot.webhookLastError ? { last_error_message: this.bot.webhookLastError } : {}),
       ...(this.bot.webhookLastError && this.bot.webhookLastDeliveryAt ? { last_error_date: Math.floor(this.bot.webhookLastDeliveryAt.getTime() / 1000) } : {}),
       ...(this.bot.webhookLastStatus !== null ? { last_http_status: this.bot.webhookLastStatus } : {}),
