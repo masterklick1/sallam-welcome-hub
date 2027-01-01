@@ -1582,7 +1582,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
         (body as Record<string, unknown>).drop_pending_updates === true;
       return json({ success: true, data: await runtime.deleteWebhook(drop), error: null });
     }
-  throw new ApiError(404, "NOT_FOUND", "Bot API method not found.");
+    throw new ApiError(404, "NOT_FOUND", "Bot API method not found.");
 }
 
 async function handleRegistration(request: Request, env: Env): Promise<Response> {
