@@ -154,9 +154,10 @@ export async function stopBotPoll(db: Db, botId: string, messageIdValue: unknown
   const poll = await db.botPoll.findFirst({ where: { botId, messageId }, select: { id: true, isClosed: true } });
   if (!poll) throw new ApiError(404, "NOT_FOUND", "Poll not found.");
   if (!poll.isClosed) {
-    await db.botPoll.updateMany({ where: { id: poll.id, isClosed: false }, data: { isClosed: true, closedAt: new Date() } });
+    const closed = await db.botPoll.updateMany({ where: { id: poll.id, isClosed: false }, data: { isClosed: true, closedAt: new Date() } });
+    const result = await serializePoll(db, poll.id);
+    if (closed.count > 0) await enqueuePollUpdate(db, botId, "poll", { poll: result });
+    return result;
   }
-  const result = await serializePoll(db, poll.id);
-  await enqueuePollUpdate(db, botId, "poll", { poll: result });
-  return result;
+  return serializePoll(db, poll.id);
 }
