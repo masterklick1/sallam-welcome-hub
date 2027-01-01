@@ -718,7 +718,31 @@ describe("SALLAM bot webhook configuration", () => {
     expect(state.deleteMany).toHaveBeenCalledWith({ where: { botId: bot.id } });
   });
 
-  it("persists supported allowed_updates and exposes them in webhook info", async () => {\n    bot.apiTokenHash = await hashOpaqueToken(token);\n    const state = makeDatabase();\n    const runtime = await BotRuntimeService.authenticate(state.db, `Bearer ${token}`);\n    await expect(runtime.setWebhook({ url: "https://hooks.example.test/sallam", secret_token: secret, allowed_updates: ["message", "callback_query", "message"] })).resolves.toBe(true);\n    expect(state.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ webhookAllowedUpdates: ["message", "callback_query"] }) }));\n  });\n\n  it("rejects unsupported allowed_updates before writing", async () => {\n    bot.apiTokenHash = await hashOpaqueToken(token);\n    const state = makeDatabase();\n    const runtime = await BotRuntimeService.authenticate(state.db, `Bearer ${token}`);\n    await expect(runtime.setWebhook({ url: "https://hooks.example.test/sallam", secret_token: secret, allowed_updates: ["unknown"] })).rejects.toMatchObject({ status: 422 });\n    expect(state.transaction).not.toHaveBeenCalled();\n  });\n\n  it("treats an empty allowed_updates array as no filter", async () => {\n    bot.apiTokenHash = await hashOpaqueToken(token);\n    const state = makeDatabase();\n    const runtime = await BotRuntimeService.authenticate(state.db, `Bearer ${token}`);\n    await runtime.setWebhook({ url: "https://hooks.example.test/sallam", secret_token: secret, allowed_updates: [] });\n    expect(state.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ webhookAllowedUpdates: null }) }));\n  });\n\n  it("rejects insecure endpoints and weak webhook secrets before any database write", async () => {
+  it("persists supported allowed_updates", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const state = makeDatabase();
+    const runtime = await BotRuntimeService.authenticate(state.db, `Bearer ${token}`);
+    await expect(runtime.setWebhook({ url: "https://hooks.example.test/sallam", secret_token: secret, allowed_updates: ["message", "callback_query", "message"] })).resolves.toBe(true);
+    expect(state.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ webhookAllowedUpdates: ["message", "callback_query"] }) }));
+  });
+
+  it("rejects unsupported allowed_updates before writing", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const state = makeDatabase();
+    const runtime = await BotRuntimeService.authenticate(state.db, `Bearer ${token}`);
+    await expect(runtime.setWebhook({ url: "https://hooks.example.test/sallam", secret_token: secret, allowed_updates: ["unknown"] })).rejects.toMatchObject({ status: 422 });
+    expect(state.transaction).not.toHaveBeenCalled();
+  });
+
+  it("treats an empty allowed_updates array as no filter", async () => {
+    bot.apiTokenHash = await hashOpaqueToken(token);
+    const state = makeDatabase();
+    const runtime = await BotRuntimeService.authenticate(state.db, `Bearer ${token}`);
+    await runtime.setWebhook({ url: "https://hooks.example.test/sallam", secret_token: secret, allowed_updates: [] });
+    expect(state.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ webhookAllowedUpdates: null }) }));
+  });
+
+  it("rejects insecure endpoints and weak webhook secrets before any database write", async () => {
     bot.apiTokenHash = await hashOpaqueToken(token);
     const state = makeDatabase();
     const runtime = await BotRuntimeService.authenticate(state.db, `Bearer ${token}`);
