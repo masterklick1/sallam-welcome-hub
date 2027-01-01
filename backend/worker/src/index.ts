@@ -318,7 +318,7 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
     let realtimeRecipients: string[] = [];
     let createdMessage: { conversationId: string; message: unknown } | null = null;
     let changedMessageId: string | null = null;
-    const pollVoteMatch = path.match(/^\\/api\\/v1\\/polls\\/([0-9a-f-]{36})\\/vote$/i);
+    const pollVoteMatch = path.match(/^\/api\/v1\/polls\/([0-9a-f-]{36})\/vote$/i);
     if (pollVoteMatch && request.method === "POST") {
       if (!isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) throw new ApiError(404, "NOT_FOUND", "Route not found.");
       const input = await readJsonBody(request);
@@ -1423,7 +1423,7 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
       const service = new ChatService(prisma, sender.id);
       const message = await service.sendMessage({
         conversationId: chatId, clientMessageId,
-        text: question + "\\n\\n" + (pollInput.options as string[]).map((option, index) => `${index + 1}. ${option.trim()}`).join("\\n"), kind: "TEXT",
+        text: question + "\n\n" + (pollInput.options as string[]).map((option, index) => `${index + 1}. ${option.trim()}`).join("\n"), kind: "TEXT",
       }, { sender });
       const poll = await createBotPoll(prisma, {
         botId: runtime.botId, runtimeUserId: sender.id, conversationId: chatId,
