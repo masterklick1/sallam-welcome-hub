@@ -35,3 +35,35 @@ export function mapPollMessage(poll: PollMessagePayload): ChatPoll {
     totalVoterCount: votes.length,
   }
 }
+
+export type PollRealtimePayload = {
+  id: string
+  question: string
+  options: Array<{ text: string; voter_count: number }>
+  is_closed: boolean
+  is_anonymous: boolean
+  allows_multiple_answers: boolean
+  total_voter_count: number
+}
+
+export function applyPollRealtimeUpdate<T extends { poll?: ChatPoll }>(
+  messages: T[],
+  pollId: string,
+  update: PollRealtimePayload,
+): T[] {
+  if (update.id !== pollId) return messages
+  return messages.map((message) => message.poll?.id === pollId
+    ? {
+        ...message,
+        poll: {
+          ...message.poll,
+          question: update.question,
+          options: update.options,
+          isClosed: update.is_closed,
+          isAnonymous: update.is_anonymous,
+          allowsMultipleAnswers: update.allows_multiple_answers,
+          totalVoterCount: update.total_voter_count,
+        },
+      }
+    : message)
+}
