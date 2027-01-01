@@ -201,4 +201,12 @@ export const kk: Record<BaseTranslationKey, string> = {
   'group.deleteConfirm': 'Топ пен оның тарихын жою керек пе? Бұл әрекетті қайтару мүмкін емес.',
   'group.transferConfirm': 'Топ иелігін осы қатысушыға бересіз бе?',
   'group.leave': 'Топтан шығу',
+  'poll.title': 'Сауалнама',
+  'poll.vote': 'Дауыс беру',
+  'poll.submitting': 'Жіберілуде…',
+  'poll.votes': 'дауыс',
+  'poll.multiple': 'бірнеше жауап таңдауға болады',
+  'poll.closed': 'Сауалнама жабық',
+  'poll.open': 'Ашық',
+  'poll.error': 'Дауыс жіберілмеді
 }
