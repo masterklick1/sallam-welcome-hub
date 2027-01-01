@@ -3,6 +3,16 @@ import { ApiError } from "./api-error";
 import { chunkBotKnowledgeText } from "./bot-knowledge-chunking";
 import { extractDocxText, extractPdfText } from "./bot-knowledge-extract";
 import type { TranslationAI } from "./translation";
+import {
+  BOT_KNOWLEDGE_EMBEDDING_MODEL,
+  BOT_KNOWLEDGE_MAX_EMBEDDING_CHUNKS,
+  BOT_KNOWLEDGE_SEMANTIC_THRESHOLD,
+  cosineSimilarity,
+  decodeVector,
+  embedTexts,
+  encodeVector,
+  fuseHybridRanks,
+} from "./bot-knowledge-embeddings";
 
 const MAX_DOCUMENT_BYTES = 1024 * 1024;
 const MAX_DOCUMENTS_PER_BOT = 50;
@@ -58,17 +68,9 @@ export function rankBotKnowledgeChunks<T extends BotKnowledgeSearchRow>(
     .map((item) => item.row);
 }
 
-export async function searchBotKnowledge(
-  db: Db,
-  botId: string,
-  query: string,
-): Promise<string> {
+async function loadLexicalKnowledgeRows(db: Db, botId: string, query: string) {
   const terms = tokenizeBotKnowledgeQuery(query);
-  if (!terms.length) return "";
-  // Query each term independently so a common term cannot fill the entire
-  // candidate window before rarer, more discriminative terms are considered.
-  // At most eight terms are produced by tokenizeBotKnowledgeQuery, with a
-  // hard cap of 40 rows per term (320 candidates total).
+  if (!terms.length) return [];
   const candidateGroups = await Promise.all(terms.map((term) =>
     db.botKnowledgeChunk.findMany({
       where: {
@@ -82,14 +84,58 @@ export async function searchBotKnowledge(
     }),
   ));
   const uniqueRows = new Map<string, (typeof candidateGroups)[number][number]>();
-  for (const group of candidateGroups) {
-    for (const row of group) uniqueRows.set(row.id, row);
-  }
-  const selected = rankBotKnowledgeChunks([...uniqueRows.values()], query, 4);
-  if (!selected.length) return "";
-  return selected.map((row, index) =>
+  for (const group of candidateGroups) for (const row of group) uniqueRows.set(row.id, row);
+  return rankBotKnowledgeChunks([...uniqueRows.values()], query, 4);
+}
+
+function serializeKnowledgeRows(rows: Array<{ content: string; document: { fileName: string } }>): string {
+  return rows.map((row, index) =>
     `[Source ${index + 1}: ${row.document.fileName}]\n${row.content.slice(0, 1800)}`,
   ).join("\n\n").slice(0, 8000);
+}
+
+export async function searchBotKnowledge(
+  db: Db,
+  botId: string,
+  query: string,
+  ai?: TranslationAI,
+): Promise<string> {
+  const lexicalPromise = loadLexicalKnowledgeRows(db, botId, query);
+  if (!ai) return serializeKnowledgeRows(await lexicalPromise);
+  try {
+    const [lexicalRows, queryVectors] = await Promise.all([
+      lexicalPromise,
+      embedTexts(ai, [query]),
+    ]);
+    const queryVector = queryVectors[0];
+    if (!queryVector) return serializeKnowledgeRows(lexicalRows);
+    const candidates = await db.botKnowledgeEmbedding.findMany({
+      where: {
+        botId,
+        model: BOT_KNOWLEDGE_EMBEDDING_MODEL,
+        chunk: { botId, document: { status: "READY" } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+      select: {
+        chunkId: true,
+        vector: true,
+        chunk: { select: { id: true, botId: true, content: true, document: { select: { fileName: true } } } },
+      },
+    });
+    const semanticRows = candidates.filter((candidate) => candidate.chunk.botId === botId).map((candidate) => ({
+      row: candidate.chunk,
+      score: cosineSimilarity(queryVector, decodeVector(candidate.vector)),
+    })).filter((candidate) => candidate.score >= BOT_KNOWLEDGE_SEMANTIC_THRESHOLD)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 20)
+      .map((candidate) => candidate.row);
+    const fused = fuseHybridRanks(lexicalRows, semanticRows, 4);
+    return serializeKnowledgeRows(fused);
+  } catch (error) {
+    console.warn("[SALLAM_BOT_KNOWLEDGE] semantic search unavailable; lexical fallback", error instanceof Error ? error.message : "unknown error");
+    return serializeKnowledgeRows(await lexicalPromise.catch(() => []));
+  }
 }
 
 export class BotKnowledgeService {
@@ -99,6 +145,43 @@ export class BotKnowledgeService {
     private readonly ownerUserId: string,
     private readonly ai?: TranslationAI,
   ) {}
+
+  private async indexChunks(botId: string, chunks: Array<{ id: string; content: string }>) {
+    if (!this.ai || !chunks.length) return 0;
+    const bounded = chunks.slice(0, BOT_KNOWLEDGE_MAX_EMBEDDING_CHUNKS);
+    try {
+      const vectors = await embedTexts(this.ai, bounded.map((chunk) => chunk.content));
+      await this.db.botKnowledgeEmbedding.createMany({
+        data: bounded.map((chunk, index) => ({
+          chunkId: chunk.id,
+          botId,
+          model: BOT_KNOWLEDGE_EMBEDDING_MODEL,
+          dimensions: vectors[index]!.length,
+          vector: encodeVector(Array.from(vectors[index]!)),
+        })),
+        skipDuplicates: true,
+      });
+      return vectors.length;
+    } catch (error) {
+      console.warn("[SALLAM_BOT_KNOWLEDGE] embedding indexing skipped; lexical search remains available", error instanceof Error ? error.message : "unknown error");
+      return 0;
+    }
+  }
+
+  /** Owner-scoped, bounded backfill. Each call processes at most 200 missing chunks for one bot. */
+  async backfill(botId: string, limit = 50) {
+    const bot = await this.ownedBot(botId);
+    if (!Number.isInteger(limit) || limit < 1) throw new ApiError(422, "VALIDATION_FAILED", "Backfill limit must be a positive integer.");
+    const take = Math.min(limit, BOT_KNOWLEDGE_MAX_EMBEDDING_CHUNKS);
+    const chunks = await this.db.botKnowledgeChunk.findMany({
+      where: { botId: bot.id, document: { status: "READY" }, embedding: { is: null } },
+      orderBy: [{ documentId: "asc" }, { chunkIndex: "asc" }],
+      take,
+      select: { id: true, content: true },
+    });
+    const indexed = await this.indexChunks(bot.id, chunks);
+    return { bot_id: bot.id, scanned: chunks.length, indexed, remainingUnknown: chunks.length === take };
+  }
 
   private async ownedBot(botId: string) {
     const bot = await this.db.bot.findFirst({
@@ -183,8 +266,13 @@ export class BotKnowledgeService {
           status: "READY",
           chunks: { create: chunks.map((content, chunkIndex) => ({ botId: bot.id, chunkIndex, content })) },
         },
-        select: { id: true, fileName: true, mimeType: true, sizeBytes: true, status: true, createdAt: true },
+        select: {
+          id: true, fileName: true, mimeType: true, sizeBytes: true, status: true, createdAt: true,
+          chunks: { select: { id: true, content: true } },
+        },
       });
+      // Embeddings are best-effort: READY documents remain usable through lexical search.
+      await this.indexChunks(bot.id, document.chunks);
       return {
         id: document.id,
         file_name: document.fileName,
