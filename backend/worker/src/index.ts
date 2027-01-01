@@ -225,6 +225,7 @@ type RealtimePayload =
   | { event: "conversation_created"; conversationId: string }
   | { event: "bot_callback_answered"; messageId: string; text: string | null; showAlert: boolean }
   | { event: "bot_inline_results"; botId: string; inlineQueryId: string; results: unknown; cacheTime: number; isPersonal: boolean; nextOffset: string }
+  | { event: "poll_updated"; conversationId: string; pollId: string; poll: unknown }
   | { event: "conversation_updated"; conversationId: string; disappearAfterSeconds?: number | null; encryptionMode?: "PLAINTEXT" | "E2EE"; pinnedMessageId?: string | null; title?: string | null; description?: string | null; avatarKey?: string | null; removedUserId?: string; deleted?: boolean }
   | { event: "receipts_updated"; conversationId: string; userId: string; readAt: string; receiptUpdates: Array<{ messageId: string; senderId: string; receipts: Array<{ userId: string; status: string; deliveredAt: Date | string | null; readAt: Date | string | null }> }> };
 type MessageReceiptView = { userId: string; status: string; deliveredAt: Date | string | null; readAt: Date | string | null };
@@ -326,13 +327,15 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
         throw new ApiError(422, "VALIDATION_FAILED", "Poll vote details are invalid.");
       }
       await enforceBotApiRateLimit(env.BOT_API_RATE_LIMITER, `user:${session.userId}`, "requests");
-      const result = await voteBotPoll(prisma, pollVoteMatch[1], session.userId, (input as Record<string, unknown>).option_ids);
+      const pollId = pollVoteMatch[1]!;
+      const result = await voteBotPoll(prisma, pollId, session.userId, (input as Record<string, unknown>).option_ids);
       data = result;
-      realtimePayload = { event: "poll_updated", pollId: pollVoteMatch[1], poll: result };
-      const pollConversation = await prisma.botPoll.findUnique({ where: { id: pollVoteMatch[1] }, select: { conversationId: true, botId: true } });
+      realtimePayload = { event: "poll_updated", conversationId: "", pollId, poll: result };
+      const pollConversation = await prisma.botPoll.findUnique({ where: { id: pollId }, select: { conversationId: true, botId: true } });
       realtimeRecipients = pollConversation
         ? (await prisma.conversationMember.findMany({ where: { conversationId: pollConversation.conversationId, leftAt: null }, select: { userId: true } })).map((member) => member.userId)
         : [session.userId];
+      if (pollConversation) realtimePayload = { event: "poll_updated", conversationId: pollConversation.conversationId, pollId, poll: result };
       if (ctx && pollConversation) scheduleBotWebhookDelivery(env, ctx, pollConversation.botId);
     } else if (path === "/api/v1/bot-callbacks/answer" && request.method === "POST") {
       if (!isBotRuntimeEnabled(env.BOT_RUNTIME_ENABLED)) throw new ApiError(404, "NOT_FOUND", "Route not found.");
