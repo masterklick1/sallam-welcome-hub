@@ -1452,7 +1452,16 @@ async function handleBotRuntime(request: Request, env: Env, ctx?: ExecutionConte
         throw new ApiError(422, "VALIDATION_FAILED", "Poll details are invalid.");
       }
       const result = await stopBotPoll(prisma, runtime.botId, (input as Record<string, unknown>).message_id);
-      if (ctx) scheduleBotWebhookDelivery(env, ctx, runtime.botId);
+      const stoppedPoll = await prisma.botPoll.findUnique({ where: { id: result.id }, select: { conversationId: true } });
+      if (stoppedPoll && ctx) {
+        const recipients = (await prisma.conversationMember.findMany({
+          where: { conversationId: stoppedPoll.conversationId, leftAt: null }, select: { userId: true },
+        })).map((member) => member.userId);
+        ctx.waitUntil(publishRealtime(env, recipients, {
+          event: "poll_updated", conversationId: stoppedPoll.conversationId, pollId: result.id, poll: result,
+        }));
+        scheduleBotWebhookDelivery(env, ctx, runtime.botId);
+      }
       return json({ success: true, data: result, error: null });
     }
     if (url.pathname === "/api/v1/bot-api/sendMessage") {
