@@ -478,3 +478,65 @@ Begin a source-level audit of Bot API polling behavior and client usage:
 - Added service tests for owner isolation, aggregate response and bots without runtime identity.
 - No production migration or deployment has been run. Do not merge PR #300 or deploy until the owner explicitly approves.
 - Pending: CI results, route-level tests for both router matchers, webhook metric recording/failure-isolation tests, and review of query semantics/performance before merge.
+
+
+## Обновление дорожной карты — 2027-01-01 (после PR #300)
+
+- Актуальный main: `9caa06281f6ada39d28c5574597c117baccbc0bd` (PR #300, owner bot analytics).
+- Этап «Bot Owner Analytics» завершён: PR #300 слит; UI проверен владельцем на реальном боте. После тестового события показатели обновились: исходящие 5→6, AI 3→4, webhook delivered 0→1, failed 0, latency 34 ms, pending 0. Это подтверждает основной happy path; полный негативный сценарий webhook failure/timeout отдельно не подтверждён пользователем.
+- Post-merge workflows 2027-01-01: Deploy SALLAM Worker #159 success; Prisma deploy #14 success; style generation #910 success. Worker workflow выполнил Apply database changes и применил `20270101090000_bot_daily_stats`; Worker deployed, version `5c50e71f-72fb-498e-8d24-b271e4c8f33b`. Prisma Compute production deploy также success. Это произошло автоматически после merge; не запускать повторный deploy/migration без необходимости.
+- Следующий продуктовый этап: Bot API Polls — `sendPoll` / `stopPoll`, голосование и соответствующие Updates.
+- Read-only аудит main: в `backend/worker/src/index.ts` методы `sendPoll` и `stopPoll` отсутствуют в allowlists; `backend/worker/src/lib/bot-runtime-service.ts` не содержит реализации poll API; `sallam/public/bot-api/openapi.json` не описывает Polls и среди supported allowed_updates перечисляет только message, edited_message, callback_query, inline_query. В `prisma/schema.prisma` нет моделей Poll/PollVote; `Message` имеет kind/text, но нет отдельной poll relation. Не пытаться эмулировать Poll только текстом сообщения.
+- Для следующего этапа сначала зафиксировать контракт: `sendPoll` payload/validation, варианты ответа (2–10), single/multiple choice, anonymous default, закрытие через `stopPoll`, результат poll, запрет повторного голосования/правила смены голоса, поведение в E2EE (Polls должны быть отключены в encrypted conversations до отдельного E2EE дизайна), и update types (`poll`, `poll_answer`) для webhook/getUpdates. Предпочтительно аддитивное хранение с FK к Message/Conversation и уникальностью голоса по poll+user; миграция только additive/idempotent.
+- После согласования контракта: отдельная ветка от актуального main; спроектировать schema/migration; service-level tests; HTTP flow tests token auth → sendPoll → user vote → poll_answer update → getUpdates/webhook → stopPoll; OpenAPI + RU/EN/UZ/KK/TG UI/client если нужен клиентский интерфейс; typecheck, Worker tests, frontend tests/build, Wrangler dry-run и все CI. Draft PR, остановиться до merge/deploy.
+- Ограничения: не трогать обычную доставку, E2EE/Signal, `realtime-store.ts`, `MediaService`, `isHumanCallPair`, `sallam-user-gateway.ts`, Local-First sync, linked devices, WebRTC и платежи. Не читать/модифицировать production BotUpdate queue для тестов; использовать test fixtures/DB. Не сливать PR без явного разрешения; не применять миграцию и не деплоить вручную.
+
+
+### Polls stage kickoff — 2027-01-01
+
+- Created feature branch `feat/bot-api-polls` from verified main `9caa06281f6ada39d28c5574597c117baccbc0bd`. No implementation commits have been made yet.
+- Read-only audit confirms no `sendPoll`/`stopPoll` routes or runtime service methods, no Poll/PollVote Prisma models, and no `poll`/`poll_answer` update types in the OpenAPI contract.
+- Key integration points identified: `backend/worker/src/index.ts` method allowlists and runtime dispatch; `backend/worker/src/lib/bot-runtime-service.ts` token-authenticated runtime; `prisma/schema.prisma` Message/Conversation models; existing BotUpdate queue for webhook/getUpdates.
+- Initial design constraint: keep polls out of E2EE conversations; use dedicated poll/vote persistence linked to a normal message rather than text-only emulation or overloading reply markup. Define vote replacement, anonymity, close races, deletion/expiry and update payloads before implementation.
+- Documentation roadmap is proposed in PR #301 (Draft): https://github.com/masterklick1/sallam-welcome-hub/pull/301. Do not merge without explicit approval.
+
+
+### Polls implementation progress — 2027-01-01
+
+- Draft implementation PR #302: https://github.com/masterklick1/sallam-welcome-hub/pull/302
+- Branch `feat/bot-api-polls`, final verified implementation head at last green CI: `59c71a859f4e006a5ffdb438e06b80644dd2489a`.
+- Added `BotPoll` and `BotPollVote` models plus idempotent migration `20270101100000_bot_api_polls`.
+- Added `sendPoll`, `stopPoll`, authenticated human vote route `POST /api/v1/polls/:pollId/vote`; vote changes replace the prior selection. Polls are plaintext-only. Anonymous by default; `poll_answer` omits `user_id` for anonymous polls.
+- Added `poll` and `poll_answer` to supported update filters; update payloads enter existing BotUpdate queue for webhook/getUpdates. Added poll metadata to chat message history and OpenAPI method schemas.
+- Added `bot-poll-service.test.ts`: validation, creation/update enqueue, anonymous identity privacy, and owner-scoped close.
+- CI: backend #847 success; frontend #707 success at `59c71a859f4e006a5ffdb438e06b80644dd2489a`. Earlier failing assertions/type errors were corrected.
+- Remaining review: route-level HTTP flow tests, confirm webhook/getUpdates behavior in an end-to-end test, and decide whether a dedicated poll vote UI is included in this stage. Realtime broadcast is now wired for vote and stop state changes. Poll display currently has question/options in the message text and structured poll metadata in history; dedicated UI still needs review.
+- No merge, production migration or deployment was performed.
+
+
+### Polls backend merged + frontend UI progress — 2027-01-01
+
+- **Main commit:** `248ca9186220ff9991cc72427f7e2658d27b4d74` (PR #302 squash-merged).
+- PR #302 implements Bot API polls: Prisma `BotPoll` / `BotPollVote`, additive/idempotent migration, `sendPoll`, `stopPoll`, authenticated human vote route `POST /api/v1/polls/:pollId/vote`, poll and poll_answer updates, history metadata, realtime broadcasts, OpenAPI and tests.
+- Post-merge repository workflows on that merge commit completed: Worker Deploy #160 success; Prisma Deploy #15 success. These were automatic GitHub workflows; no manual production deployment or migration command was run.
+- **Current UI PR:** #303 Draft, https://github.com/masterklick1/sallam-welcome-hub/pull/303
+- Branch: `feat/poll-ui-voting`; verified head: `7428bbd9099d27f152d246b8a5c0942f3d1df288`.
+- Frontend CI #726 passed on that exact head: npm install, TypeScript check, all Vitest tests (including E2EE media, poll payload mapping and poll realtime update tests), and production build all successful. Styles CI #935 also passed on the same head.
+- UI includes poll message metadata mapping, localized RU/EN/UZ/KK/TG labels, option selection, vote counts/percentages, authenticated vote submission, closed/open state and `poll_updated` realtime handling.
+- Earlier CI attempts exposed unterminated locale strings, test fixture typing, and a test import alias issue. Fixed through isolated commits; the current exact head is green.
+- PR #303 remains Draft. Do not merge without explicit user approval. No production deploy/migration should be run manually.
+- Added `sallam/src/lib/poll-message.ts` pure mapping/realtime helpers and `sallam/src/lib/sallam-chat-adapter.test.ts` coverage for vote counts, fallback counts, multi-answer mode, closed state, realtime updates and unrelated-message preservation.
+- Next: review the full PR #303 diff; exercise poll display/vote/revote/close and realtime propagation against an integrated test environment; add/adjust tests if required. Ensure poll message rendering is restricted to plaintext and does not affect E2EE, ordinary message delivery, Local-First sync or unrelated chat flows.
+
+### Poll UI merged + ballot privacy hardening — 2027-01-01
+
+- PR #303 was merged after its exact head 7428bbd9099d27f152d246b8a5c0942f3d1df288 passed Frontend CI #726 and Styles CI #935. Merge commit: d197723228f4b53e12e39387795fd0d66457e75b.
+- Post-merge Prisma Deploy #16 and Styles CI #936 both completed successfully on the merge commit. No manual deployment was performed.
+- Main was then advanced by the generated styles commit to 1ae67f44b8b5ae716dbb16a4b9a0aaf4b12a9ffc.
+- Follow-up privacy review found that chat history, incremental sync and full-message reload included individual ballot optionIds in poll metadata. The UI needs only aggregate counts; individual ballot selections should not be exposed to chat participants.
+- Draft PR #304: https://github.com/masterklick1/sallam-welcome-hub/pull/304
+- Branch fix/poll-history-aggregate-votes, current verified head: 4f6afbf285f1bb3a3560da3430a64b614cb34dbc.
+- PR #304 sanitizes poll metadata in all three message read paths, returning only option voter counts and total_voter_count, with no votes array. Frontend mapper now reads aggregate voter totals when ballots are absent.
+- CI on exact PR #304 head is green: Backend checks #853 (Worker + Control Center), Frontend CI #728, Styles CI #939. Worker typecheck, bundle validation, full tests, Prisma validation and migration SQL generation passed; frontend TypeScript, tests and production build passed.
+- PR #304 remains Draft and unmerged. Do not merge without explicit user approval. No schema change, production deploy or migration.
+- Remaining: inspect final PR #304 diff; consider a focused authenticated multi-user smoke test in a non-production test environment to verify poll vote/revote/realtime and closed-state propagation without exposing ballots. PR #301 roadmap remains Draft.
