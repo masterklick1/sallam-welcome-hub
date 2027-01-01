@@ -514,9 +514,24 @@ export class BotService {
       if (!response.ok) deliveryError = "Webhook returned HTTP " + response.status;
       await response.body?.cancel().catch(() => undefined);
     } catch (cause) {
-      // Do not persist or expose raw fetch errors: runtimes may include the
-      // webhook URL (which can contain sensitive query parameters).
-      deliveryError = cause instanceof Error && cause.name === "TimeoutError"
+      // Never log the raw error: runtimes may include the webhook URL or other
+      // request details. The stable error name and nested network code are
+      // sufficient to distinguish timeout, DNS, TLS, and connection failures.
+      const error = cause instanceof Error ? cause : null;
+      const nested = error && typeof error.cause === "object" && error.cause !== null
+        ? error.cause as { name?: unknown; code?: unknown }
+        : null;
+      const safeCode = typeof nested?.code === "string" && /^[A-Z0-9_]{1,48}$/.test(nested.code)
+        ? nested.code
+        : undefined;
+      console.error("[SALLAM_BOT] webhook fetch failed", {
+        botId,
+        updateId: claim.updateId,
+        errorName: error?.name ?? "UnknownError",
+        causeName: typeof nested?.name === "string" ? nested.name.slice(0, 48) : undefined,
+        ...(safeCode ? { causeCode: safeCode } : {}),
+      });
+      deliveryError = error?.name === "TimeoutError"
         ? "Webhook request timed out."
         : "Webhook network request failed.";
     }
