@@ -696,6 +696,7 @@ export class ChatService {
         receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
         reactions: { select: { userId: true, emoji: true } },
         botMarkup: { select: { replyMarkup: true } },
+        poll: { select: { id: true, question: true, options: true, isAnonymous: true, allowsMultipleAnswers: true, isClosed: true, closedAt: true, votes: { select: { optionIds: true } } } },
       },
     });
     return rows.reverse().map((message) => ({
@@ -760,6 +761,7 @@ export class ChatService {
         receipts: { where: { userId: this.userId }, select: { status: true, deliveredAt: true, readAt: true } },
         reactions: { select: { userId: true, emoji: true } },
         botMarkup: { select: { replyMarkup: true } },
+        poll: { select: { id: true, question: true, options: true, isAnonymous: true, allowsMultipleAnswers: true, isClosed: true, closedAt: true, votes: { select: { optionIds: true } } } },
       },
     });
     const hasMore = rows.length > 100;
@@ -808,6 +810,7 @@ export class ChatService {
         receipts: { select: { userId: true, status: true, deliveredAt: true, readAt: true } },
         reactions: { select: { userId: true, emoji: true } },
         botMarkup: { select: { replyMarkup: true } },
+        poll: { select: { id: true, question: true, options: true, isAnonymous: true, allowsMultipleAnswers: true, isClosed: true, closedAt: true, votes: { select: { optionIds: true } } } },
       },
     });
     if (!message) return null;
