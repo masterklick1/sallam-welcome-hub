@@ -518,6 +518,7 @@ model Bot {
   inlineQueries         BotInlineQuery[]
   knowledgeDocuments    BotKnowledgeDocument[]
   knowledgeChunks       BotKnowledgeChunk[]
+  dailyStats            BotDailyStat[]
 
   @@index([apiTokenPrefix])
   @@index([ownerUserId, createdAt])
@@ -634,3 +635,21 @@ model BotMessageMarkup {
   @@index([botId, createdAt])
   @@index([conversationId, createdAt])
 }
+
+
+model BotDailyStat {
+  id                  String   @id @default(uuid()) @db.Uuid
+  botId               String   @db.Uuid
+  day                 DateTime @db.Date
+  webhookDelivered    Int      @default(0)
+  webhookFailed       Int      @default(0)
+  webhookLatencyMsSum BigInt   @default(0)
+  webhookLatencyCount Int      @default(0)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  bot                 Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@unique([botId, day])
+  @@index([botId, day])
+}
+
