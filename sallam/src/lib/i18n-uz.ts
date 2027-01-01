@@ -201,4 +201,12 @@ export const uz: Record<BaseTranslationKey, string> = {
   'group.deleteConfirm': 'Guruh va uning tarixini o‘chirasizmi? Buni ortga qaytarib bo‘lmaydi.',
   'group.transferConfirm': 'Guruh egaligini ushbu ishtirokchiga berasizmi?',
   'group.leave': 'Guruhdan chiqish',
+  'poll.title': 'So‘rovnoma',
+  'poll.vote': 'Ovoz berish',
+  'poll.submitting': 'Yuborilmoqda…',
+  'poll.votes': 'ovoz',
+  'poll.multiple': 'bir nechta javob tanlash mumkin',
+  'poll.closed': 'So‘rovnoma yopildi',
+  'poll.open': 'Ochiq',
+  'poll.error': 'Ovoz yuborilmadi
 }
