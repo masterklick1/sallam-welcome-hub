@@ -2,6 +2,7 @@ import { API_BASE, downloadSallamGroupAvatar, markSallamConversationRead, readSa
 import type { SallamMessage, TranslationLanguage } from '@/lib/sallam-api'
 import { useChatStore } from '@/store/chatStore'
 import { mapSallamMessageToMessage } from '@/lib/sallam-chat-adapter'
+import { applyPollRealtimeUpdate } from '@/lib/poll-message'
 import { getSallamE2EEClient } from '@/lib/e2ee'
 
 type ReceiptUpdate = {
@@ -350,18 +351,11 @@ async function connect(currentGeneration: number): Promise<void> {
         useChatStore.setState((current) => ({
           messages: {
             ...current.messages,
-            [frame.conversationId]: (current.messages[frame.conversationId] || []).map((message) =>
-              message.poll?.id === frame.pollId
-                ? { ...message, poll: {
-                    ...message.poll,
-                    question: frame.poll.question,
-                    options: frame.poll.options,
-                    isClosed: frame.poll.is_closed,
-                    isAnonymous: frame.poll.is_anonymous,
-                    allowsMultipleAnswers: frame.poll.allows_multiple_answers,
-                    totalVoterCount: frame.poll.total_voter_count,
-                  } }
-                : message),
+            [frame.conversationId]: applyPollRealtimeUpdate(
+              current.messages[frame.conversationId] || [],
+              frame.pollId,
+              frame.poll,
+            ),
           },
         }))
         return
