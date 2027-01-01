@@ -527,3 +527,16 @@ Begin a source-level audit of Bot API polling behavior and client usage:
 - PR #303 remains Draft. Do not merge without explicit user approval. No production deploy/migration should be run manually.
 - Added `sallam/src/lib/poll-message.ts` pure mapping/realtime helpers and `sallam/src/lib/sallam-chat-adapter.test.ts` coverage for vote counts, fallback counts, multi-answer mode, closed state, realtime updates and unrelated-message preservation.
 - Next: review the full PR #303 diff; exercise poll display/vote/revote/close and realtime propagation against an integrated test environment; add/adjust tests if required. Ensure poll message rendering is restricted to plaintext and does not affect E2EE, ordinary message delivery, Local-First sync or unrelated chat flows.
+
+### Poll UI merged + ballot privacy hardening — 2027-01-01
+
+- PR #303 was merged after its exact head 7428bbd9099d27f152d246b8a5c0942f3d1df288 passed Frontend CI #726 and Styles CI #935. Merge commit: d197723228f4b53e12e39387795fd0d66457e75b.
+- Post-merge Prisma Deploy #16 and Styles CI #936 both completed successfully on the merge commit. No manual deployment was performed.
+- Main was then advanced by the generated styles commit to 1ae67f44b8b5ae716dbb16a4b9a0aaf4b12a9ffc.
+- Follow-up privacy review found that chat history, incremental sync and full-message reload included individual ballot optionIds in poll metadata. The UI needs only aggregate counts; individual ballot selections should not be exposed to chat participants.
+- Draft PR #304: https://github.com/masterklick1/sallam-welcome-hub/pull/304
+- Branch fix/poll-history-aggregate-votes, current verified head: 4f6afbf285f1bb3a3560da3430a64b614cb34dbc.
+- PR #304 sanitizes poll metadata in all three message read paths, returning only option voter counts and total_voter_count, with no votes array. Frontend mapper now reads aggregate voter totals when ballots are absent.
+- CI on exact PR #304 head is green: Backend checks #853 (Worker + Control Center), Frontend CI #728, Styles CI #939. Worker typecheck, bundle validation, full tests, Prisma validation and migration SQL generation passed; frontend TypeScript, tests and production build passed.
+- PR #304 remains Draft and unmerged. Do not merge without explicit user approval. No schema change, production deploy or migration.
+- Remaining: inspect final PR #304 diff; consider a focused authenticated multi-user smoke test in a non-production test environment to verify poll vote/revote/realtime and closed-state propagation without exposing ballots. PR #301 roadmap remains Draft.
