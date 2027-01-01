@@ -914,3 +914,71 @@ describe("BotService public commands", () => {
       .rejects.toMatchObject({ status: 404 });
   });
 });
+
+
+describe("BotService.getAnalytics", () => {
+  const botId = "8e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f4";
+  const ownerId = "human-owner-id";
+  const runtimeUserId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f5";
+
+  it("returns 404 for a bot not owned by the caller", async () => {
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue(null) },
+    } as never;
+    await expect(new BotService(db, ownerId).getAnalytics(botId, 7))
+      .rejects.toMatchObject({ status: 404 });
+  });
+
+  it("aggregates message and webhook counters without exposing message or user data", async () => {
+    const botDailyStat = {
+      findMany: vi.fn().mockResolvedValue([{
+        day: new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate())),
+        webhookDelivered: 3,
+        webhookFailed: 1,
+        webhookLatencyMsSum: 600n,
+        webhookLatencyCount: 3,
+      }]),
+    };
+    const messages = [
+      { conversationId: "chat-a", senderId: runtimeUserId, clientMessageId: "bot-reply:one" },
+      { conversationId: "chat-a", senderId: runtimeUserId, clientMessageId: "outgoing-two" },
+      { conversationId: "chat-b", senderId: runtimeUserId, clientMessageId: "bot-reply:three" },
+    ];
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({
+        id: botId, ownerUserId: ownerId, runtimeUserId,
+        webhookLastStatus: 204, webhookLastError: null,
+        webhookLastDeliveryAt: new Date("2027-01-01T07:50:00.000Z"),
+      }) },
+      botDailyStat,
+      botUpdate: { count: vi.fn().mockResolvedValue(2) },
+      message: { findMany: vi.fn().mockResolvedValue(messages) },
+      conversationMember: { findMany: vi.fn().mockResolvedValue([{ userId: "human-a" }, { userId: "human-b" }]) },
+    } as never;
+
+    const result = await new BotService(db, ownerId).getAnalytics(botId, 7);
+    expect(result.days).toBe(7);
+    expect(result.messages).toEqual({ outgoing: 3, ai_replies: 2, active_chats: 2, active_users: 2 });
+    expect(result.webhook).toMatchObject({
+      delivered: 3, failed: 1, avg_latency_ms: 200, pending_updates: 2, last_status: 204,
+    });
+    expect(result.series).toHaveLength(7);
+    expect(JSON.stringify(result)).not.toContain("human-a");
+    expect(JSON.stringify(result)).not.toContain("bot-reply:one");
+  });
+
+  it("returns zero message metrics when the bot has no runtime identity", async () => {
+    const db = {
+      bot: { findFirst: vi.fn().mockResolvedValue({
+        id: botId, ownerUserId: ownerId, runtimeUserId: null,
+        webhookLastStatus: null, webhookLastError: null, webhookLastDeliveryAt: null,
+      }) },
+      botDailyStat: { findMany: vi.fn().mockResolvedValue([]) },
+      botUpdate: { count: vi.fn().mockResolvedValue(0) },
+    } as never;
+    const result = await new BotService(db, ownerId).getAnalytics(botId, 30);
+    expect(result.days).toBe(30);
+    expect(result.messages).toEqual({ outgoing: 0, ai_replies: 0, active_chats: 0, active_users: 0 });
+    expect(result.series).toHaveLength(30);
+  });
+});
