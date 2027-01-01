@@ -700,10 +700,11 @@ export class BotService {
           webhookLatencyCount: latencyMs >= 0 ? 1 : 0,
         },
         update: {
-          webhookDelivered: ok ? { increment: 1 } : undefined,
-          webhookFailed: ok ? undefined : { increment: 1 },
-          webhookLatencyMsSum: latencyMs >= 0 ? { increment: BigInt(latencyMs) } : undefined,
-          webhookLatencyCount: latencyMs >= 0 ? { increment: 1 } : undefined,
+          ...(ok ? { webhookDelivered: { increment: 1 } } : { webhookFailed: { increment: 1 } }),
+          ...(latencyMs >= 0 ? {
+            webhookLatencyMsSum: { increment: BigInt(latencyMs) },
+            webhookLatencyCount: { increment: 1 },
+          } : {}),
         },
       });
     } catch (error) {
