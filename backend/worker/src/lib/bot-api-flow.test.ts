@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   createDatabase: vi.fn(),
+  createReusableDatabase: vi.fn(),
   sendMessage: vi.fn(),
   authenticate: vi.fn(),
   editMessage: vi.fn(),
@@ -13,7 +14,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("./database", () => ({
   classifyDatabaseEndpoint: vi.fn(),
   createDatabase: mocks.createDatabase,
-  createReusableDatabase: mocks.createDatabase,
+  createReusableDatabase: mocks.createReusableDatabase,
 }));
 
 vi.mock("./chat-service", () => ({
@@ -197,6 +198,7 @@ async function makeState(webhookUrl: string | null = null) {
 function makeEnv(db: unknown): Env {
   const limiter = { limit: vi.fn().mockResolvedValue({ success: true }) };
   mocks.createDatabase.mockReturnValue(db);
+  mocks.createReusableDatabase.mockReturnValue(db);
   return {
     APP_ENV: "test",
     ALLOWED_ORIGINS: "http://localhost:5173",
@@ -213,6 +215,33 @@ function makeEnv(db: unknown): Env {
 describe("Bot API end-to-end flow", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("reuses the isolate Prisma client for getMe, getWebhookInfo and getUpdates without disconnecting", async () => {
+    const state = await makeState();
+    const env = makeEnv(state.db);
+
+    const getMe = await worker.fetch(new Request(
+      "https://api.example.test/api/v1/bot-api/getMe",
+      { headers: { authorization: `Bearer ${token}` } },
+    ), env);
+    const getWebhookInfo = await worker.fetch(new Request(
+      "https://api.example.test/api/v1/bot-api/getWebhookInfo",
+      { headers: { authorization: `Bearer ${token}` } },
+    ), env);
+    const getUpdates = await worker.fetch(new Request(
+      "https://api.example.test/api/v1/bot-api/getUpdates?limit=1&timeout=0",
+      { headers: { authorization: `Bearer ${token}` } },
+    ), env);
+
+    expect(getMe.status).toBe(200);
+    expect(getWebhookInfo.status).toBe(200);
+    expect(getUpdates.status).toBe(200);
+    expect(mocks.createReusableDatabase).toHaveBeenCalledTimes(3);
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+    expect(state.db.$disconnect).not.toHaveBeenCalled();
+    expect(env.BOT_API_RATE_LIMITER!.limit).toHaveBeenCalledTimes(3);
+    expect(env.BOT_API_POLL_RATE_LIMITER!.limit).toHaveBeenCalledOnce();
   });
 
   it("sends a bot message over HTTP, creates incoming updates, polls them, and acknowledges only older offsets", async () => {
