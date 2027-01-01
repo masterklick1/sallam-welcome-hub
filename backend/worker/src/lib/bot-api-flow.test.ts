@@ -182,6 +182,7 @@ async function makeState(webhookUrl: string | null = null) {
       }),
     },
     botPollVote: {
+      findUnique: vi.fn(async () => null),
       upsert: vi.fn(async ({ create }: { create: { optionIds: number[] } }) => {
         pollRecord.votes = [{ optionIds: create.optionIds }];
         return {};
