@@ -330,7 +330,6 @@ async function handleChat(request: Request, env: Env, ctx?: ExecutionContext): P
       const pollId = pollVoteMatch[1]!;
       const result = await voteBotPoll(prisma, pollId, session.userId, (input as Record<string, unknown>).option_ids);
       data = result;
-      realtimePayload = { event: "poll_updated", conversationId: "", pollId, poll: result };
       const pollConversation = await prisma.botPoll.findUnique({ where: { id: pollId }, select: { conversationId: true, botId: true } });
       realtimeRecipients = pollConversation
         ? (await prisma.conversationMember.findMany({ where: { conversationId: pollConversation.conversationId, leftAt: null }, select: { userId: true } })).map((member) => member.userId)
