@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { Prisma } from "../generated/prisma/client";
 import { hashOpaqueToken } from "./auth-crypto";
 import { BotRuntimeService, enqueueBotChatMemberUpdate, isolateBotUpdateFailure, normalizeBotAllowedUpdates, requireBotClientMessageId } from "./bot-runtime-service";
 
@@ -687,7 +688,7 @@ describe("SALLAM bot webhook configuration", () => {
       where: { id: bot.id },
       data: expect.objectContaining({
         webhookUrl: "https://hooks.example.test/sallam",
-        webhookAllowedUpdates: null,
+        webhookAllowedUpdates: Prisma.DbNull,
         webhookSecretHash: expectedHash,
         webhookLastError: null,
         webhookLastStatus: null,
