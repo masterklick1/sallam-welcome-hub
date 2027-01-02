@@ -17,6 +17,7 @@ import {
   deleteBotWebhook,
   listBots,
   listBotKnowledge,
+  backfillBotKnowledge,
   uploadBotKnowledge,
   deleteBotKnowledge,
   type BotKnowledgeDocument,
@@ -57,6 +58,8 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
   const [knowledgeDocuments, setKnowledgeDocuments] = useState<BotKnowledgeDocument[]>([])
   const [knowledgeLoading, setKnowledgeLoading] = useState(false)
   const [knowledgeUploading, setKnowledgeUploading] = useState(false)
+  const [knowledgeBackfilling, setKnowledgeBackfilling] = useState(false)
+  const [knowledgeBackfillResult, setKnowledgeBackfillResult] = useState<{ indexed: number; scanned: number; remainingUnknown: boolean } | null>(null)
   const [knowledgeError, setKnowledgeError] = useState<string | null>(null)
   const [botCommands, setBotCommands] = useState<BotCommand[]>([])
   const [commandName, setCommandName] = useState('')
@@ -145,6 +148,21 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
       setKnowledgeError(err instanceof Error ? err.message : 'Не удалось загрузить документ.')
     } finally {
       setKnowledgeUploading(false)
+    }
+  }
+
+  async function handleKnowledgeBackfill() {
+    if (!selectedBot || knowledgeBackfilling) return
+    setKnowledgeError(null)
+    setKnowledgeBackfillResult(null)
+    setKnowledgeBackfilling(true)
+    try {
+      const result = await backfillBotKnowledge(selectedBot.id)
+      setKnowledgeBackfillResult({ indexed: result.indexed, scanned: result.scanned, remainingUnknown: result.remainingUnknown })
+    } catch (err) {
+      setKnowledgeError(err instanceof Error ? err.message : t("bots.err.knowledge"))
+    } finally {
+      setKnowledgeBackfilling(false)
     }
   }
 
@@ -581,6 +599,8 @@ export default function BotsScreen({ embedded = false }: BotsScreenProps) {
                 <Plus size={16} />{knowledgeUploading ? 'Загрузка…' : 'Добавить TXT, DOCX или PDF'}
                 <input type="file" accept=".txt,.docx,.pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf" className="sr-only" disabled={knowledgeUploading || !selectedBotReady} onChange={(event) => { const file = event.target.files?.[0]; void handleKnowledgeUpload(file); event.currentTarget.value = '' }} />
               </label>
+              <button type="button" onClick={() => void handleKnowledgeBackfill()} disabled={!selectedBotReady || knowledgeBackfilling || knowledgeLoading || knowledgeDocuments.length === 0} className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-brand/40 px-3 py-2.5 text-sm font-medium text-brand disabled:opacity-50"><RefreshCw size={15} className={knowledgeBackfilling ? "animate-spin" : ""} />{knowledgeBackfilling ? t("bots.knowledgeBackfillBusy") : t("bots.knowledgeBackfill")}</button>
+              {knowledgeBackfillResult ? <p className="text-xs text-gray-600 dark:text-gray-300">{t("bots.knowledgeBackfillResult", { indexed: knowledgeBackfillResult.indexed, scanned: knowledgeBackfillResult.scanned })}{knowledgeBackfillResult.remainingUnknown ? ` · ${t("bots.knowledgeBackfillMore")}` : ""}</p> : null}
               <p className="text-[11px] text-gray-500">UTF-8 TXT, DOCX и PDF (включая сканы через Workers AI OCR), до 1 МБ и 100 страниц для PDF, максимум 50 документов.</p>
               {knowledgeLoading ? <p className="text-xs text-gray-500">Загрузка списка документов…</p> : knowledgeDocuments.length === 0 ? <p className="text-xs text-gray-500">Документов пока нет.</p> : (
                 <ul className="space-y-2">

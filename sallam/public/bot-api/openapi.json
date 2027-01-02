@@ -1454,6 +1454,158 @@
           }
         }
       }
+    },
+    "/forwardMessage": {
+      "post": {
+        "summary": "Forward a message from one chat to another",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "chat_id",
+                  "from_chat_id",
+                  "message_id"
+                ],
+                "properties": {
+                  "chat_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "from_chat_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "message_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Forwarded message"
+          },
+          "4XX": {
+            "description": "Validation or access error"
+          }
+        }
+      }
+    },
+    "/copyMessage": {
+      "post": {
+        "summary": "Copy a message from one chat to another without forwarding attribution",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "chat_id",
+                  "from_chat_id",
+                  "message_id"
+                ],
+                "properties": {
+                  "chat_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "from_chat_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "message_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "caption": {
+                    "type": "string",
+                    "maxLength": 4000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Copied message"
+          },
+          "4XX": {
+            "description": "Validation or access error"
+          }
+        }
+      }
+    },
+    "/leaveChat": {
+      "post": {
+        "summary": "Remove this bot from a chat",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "chat_id"
+                ],
+                "properties": {
+                  "chat_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Bot left the chat"
+          },
+          "4XX": {
+            "description": "Validation or access error"
+          }
+        }
+      }
+    },
+    "/exportChatInviteLink": {
+      "post": {
+        "summary": "Create or return a chat invite link",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "chat_id"
+                ],
+                "properties": {
+                  "chat_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Invite link"
+          },
+          "4XX": {
+            "description": "Validation or access error"
+          }
+        }
+      }
     }
   }
 }
