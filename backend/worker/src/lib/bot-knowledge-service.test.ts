@@ -32,6 +32,33 @@ describe("rankBotKnowledgeChunks", () => {
   });
 });
 
+describe("BotKnowledgeService.backfill", () => {
+  it("uses the default limit and indexes only the owned bot's READY missing chunks", async () => {
+    const chunk = { id: "chunk-1", content: "Backfill content" };
+    const db = {
+      bot: { findFirst: vi.fn(async () => ({ id: "bot-1" })) },
+      botKnowledgeChunk: { findMany: vi.fn(async () => [chunk]) },
+      botKnowledgeEmbedding: { createMany: vi.fn(async () => ({ count: 1 })) },
+    };
+    const ai = { run: vi.fn(async () => ({ data: [Array.from({ length: BOT_KNOWLEDGE_EMBEDDING_DIMENSIONS }, (_, i) => i === 0 ? 1 : 0)] })) };
+    const service = new BotKnowledgeService(db as never, {} as R2Bucket, "owner-1", ai);
+    const result = await service.backfill("bot-1");
+    expect(db.botKnowledgeChunk.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 50, where: { botId: "bot-1", document: { status: "READY" }, embedding: { is: null } } }));
+    expect(result).toEqual({ bot_id: "bot-1", scanned: 1, indexed: 1, remainingUnknown: false });
+  });
+
+  it("rejects limits outside 1..200 and does not access another owner's bot", async () => {
+    const db = { bot: { findFirst: vi.fn(async () => null) }, botKnowledgeChunk: { findMany: vi.fn() }, botKnowledgeEmbedding: { createMany: vi.fn() } };
+    const service = new BotKnowledgeService(db as never, {} as R2Bucket, "owner-1", { run: vi.fn() });
+    await expect(service.backfill("foreign-bot", 1)).rejects.toMatchObject({ status: 404, code: "NOT_FOUND" });
+    expect(db.botKnowledgeChunk.findMany).not.toHaveBeenCalled();
+    db.bot.findFirst.mockResolvedValue({ id: "bot-1" } as never);
+    await expect(service.backfill("bot-1", 201)).rejects.toMatchObject({ status: 422, code: "VALIDATION_FAILED" });
+    await expect(service.backfill("bot-1", 0)).rejects.toMatchObject({ status: 422, code: "VALIDATION_FAILED" });
+    expect(db.botKnowledgeChunk.findMany).not.toHaveBeenCalled();
+  });
+});
+
 describe("searchBotKnowledge", () => {
 
   it("falls back to lexical results when query embeddings fail", async () => {
