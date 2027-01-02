@@ -285,6 +285,7 @@ const rows = {
   'bots.err.deleteWebhook': ['Не удалось удалить webhook', "Couldn't delete the webhook", 'Webhookni oʻchirib boʻlmadi', 'Webhook жою мүмкін болмады', 'Webhook нест нашуд'],
   'bots.err.delete': ['Не удалось удалить бота', "Couldn't delete the bot", 'Botni oʻchirib boʻlmadi', 'Ботты жою мүмкін болмады', 'Бот нест нашуд'],
   'bots.err.test': ['Не удалось создать тестовый апдейт', "Couldn't create a test update", 'Sinov yangilanishini yaratib boʻlmadi', 'Сынақ жаңартуын жасау мүмкін болмады', 'Навсозии санҷишӣ сохта нашуд'],
+  'bots.err.knowledge': ['Не удалось переиндексировать базу знаний', 'Could not re-index the knowledge base', 'Bilimlar bazasini qayta indekslab boʻlmadi', 'Білім базасын қайта индекстеу мүмкін болмады', 'Пойгоҳи донишро аз нав индекс кардан нашуд'],
   'bots.knowledgeBackfill': ['Доиндексировать для поиска', 'Re-index for search', 'Qidiruv uchun qayta indekslash', 'Іздеу үшін қайта индекстеу', 'Барои ҷустуҷӯ аз нав индекс кардан'],
   'bots.knowledgeBackfillBusy': ['Индексируем…', 'Indexing…', 'Indekslanmoqda…', 'Индекстелуде…', 'Индексатсия…'],
   'bots.knowledgeBackfillResult': ['Проиндексировано: {indexed} из {scanned}', 'Indexed: {indexed} of {scanned}', 'Indekslangan: {indexed} / {scanned}', 'Индекстелді: {indexed} / {scanned}', 'Индекс шуд: {indexed} аз {scanned}'],
