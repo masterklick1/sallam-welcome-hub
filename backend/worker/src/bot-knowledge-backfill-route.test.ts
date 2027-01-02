@@ -79,7 +79,7 @@ describe("Bot knowledge backfill HTTP route", () => {
 
   it("returns 503 when the AI binding is missing", async () => {
     const env = makeEnv();
-    env.AI = undefined;
+    Reflect.deleteProperty(env, "AI");
     const response = await worker.fetch(request(10), env);
     const body = await response.json() as { success: boolean; error: { code: string } };
 
