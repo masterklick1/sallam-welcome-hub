@@ -173,6 +173,10 @@ export function listBotKnowledge(botId: string): Promise<BotKnowledgeDocument[]>
 export function uploadBotKnowledge(botId: string, file: File): Promise<BotKnowledgeDocument> {
   return uploadKnowledgeFile(botId, file)
 }
+export interface BotKnowledgeBackfillResult { bot_id: string; scanned: number; indexed: number; remainingUnknown: boolean }
+export function backfillBotKnowledge(botId: string, limit = 50): Promise<BotKnowledgeBackfillResult> {
+  return call(`/api/v1/bots/${encodeURIComponent(botId)}/knowledge/backfill`, "POST", { limit })
+}
 export function deleteBotKnowledge(botId: string, documentId: string): Promise<{ deleted: boolean; id: string }> {
   return call(`/api/v1/bots/${encodeURIComponent(botId)}/knowledge/${encodeURIComponent(documentId)}`, 'DELETE')
 }
