@@ -951,7 +951,6 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
   const isRead = request.method === "GET" && path === "/api/v1/bots";
   const isDiscover = request.method === "GET" && path === "/api/v1/bots/discover";
   const isKnowledgeUpload = /^\/api\/v1\/bots\/[0-9a-f-]{36}\/knowledge$/i.test(path) && request.method === "POST";
-  const isKnowledgeBackfill = /^\/api\/v1\/bots\/[0-9a-f-]{36}\/knowledge\/backfill$/i.test(path) && request.method === "POST";
   const body = (request.method === "POST" || request.method === "PATCH" || request.method === "PUT") && !isKnowledgeUpload ? await readJsonBody(request) : null;
   const prisma = createDatabase(env);
   let deferred = false;
