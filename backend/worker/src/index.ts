@@ -964,7 +964,7 @@ async function handleBots(request: Request, env: Env, ctx?: ExecutionContext): P
     else if (isRead) data = await service.list();
     else if (path === "/api/v1/bots" && request.method === "POST") { data = await service.create(body); status = 201; }
     else {
-      const match = path.match(/^\/api\/v1\/bots\/([0-9a-f-]{36})(?:\/(tokens\/(?:regenerate|revoke)|webhook|chat|inline-query|commands|public-commands|updates\/(?:test|incoming|status)|analytics|knowledge(?:\\/(?:backfill|[0-9a-f-]{36}))?))?$/i);
+      const match = path.match(/^\/api\/v1\/bots\/([0-9a-f-]{36})(?:\/(tokens\/(?:regenerate|revoke)|webhook|chat|inline-query|commands|public-commands|updates\/(?:test|incoming|status)|analytics|knowledge(?:\/(?:backfill|[0-9a-f-]{36}))?))?$/i);
       if (!match) throw new ApiError(404, "NOT_FOUND", "Route not found.");
       const botId = match[1]!;
       const action = match[2] || "";
@@ -2027,7 +2027,7 @@ export default {
         return new Response(response.body, { status: response.status, headers: responseHeaders });
       }
 
-      if (url.pathname === "/api/v1/bots" || url.pathname === "/api/v1/bots/discover" || /^\/api\/v1\/bots\/[0-9a-f-]{36}(?:\/(?:tokens\/(?:regenerate|revoke)|webhook|chat|inline-query|commands|public-commands|updates\/(?:test|incoming|status)|analytics|knowledge(?:\\/(?:backfill|[0-9a-f-]{36}))?))?$/i.test(url.pathname)) {
+      if (url.pathname === "/api/v1/bots" || url.pathname === "/api/v1/bots/discover" || /^\/api\/v1\/bots\/[0-9a-f-]{36}(?:\/(?:tokens\/(?:regenerate|revoke)|webhook|chat|inline-query|commands|public-commands|updates\/(?:test|incoming|status)|analytics|knowledge(?:\/(?:backfill|[0-9a-f-]{36}))?))?$/i.test(url.pathname)) {
         const response = await handleBots(request, env, ctx);
         const responseHeaders = new Headers(response.headers);
         cors.forEach((value, key) => responseHeaders.set(key, value));
