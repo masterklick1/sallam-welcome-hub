@@ -36,6 +36,7 @@ vi.mock("./lib/bot-knowledge-service", () => ({
 }));
 
 import worker, { type Env } from "./index";
+import { ApiError } from "./lib/api-error";
 
 const botId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f4";
 const ownerId = "7e9b2df7-81d1-4c36-9e8f-a6a1c0d3e2f6";
@@ -126,10 +127,7 @@ describe("Bot knowledge backfill HTTP route", () => {
   });
 
   it("does not leak another owner's bot when the service rejects ownership", async () => {
-    mocks.backfill.mockRejectedValueOnce(Object.assign(new Error("Bot not found."), {
-      status: 404,
-      code: "NOT_FOUND",
-    }));
+    mocks.backfill.mockRejectedValueOnce(new ApiError(404, "NOT_FOUND", "Bot not found."));
     const response = await worker.fetch(request(10), makeEnv());
     expect(response.status).toBe(404);
     expect(mocks.backfill).toHaveBeenCalledWith(ownerId, botId, 10);
