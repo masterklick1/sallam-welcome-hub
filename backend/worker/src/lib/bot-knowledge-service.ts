@@ -171,7 +171,9 @@ export class BotKnowledgeService {
   /** Owner-scoped, bounded backfill. Each call processes at most 200 missing chunks for one bot. */
   async backfill(botId: string, limit = 50) {
     const bot = await this.ownedBot(botId);
-    if (!Number.isInteger(limit) || limit < 1) throw new ApiError(422, "VALIDATION_FAILED", "Backfill limit must be a positive integer.");
+    if (!Number.isInteger(limit) || limit < 1 || limit > BOT_KNOWLEDGE_MAX_EMBEDDING_CHUNKS) {
+      throw new ApiError(422, "VALIDATION_FAILED", "Backfill limit must be an integer between 1 and 200.");
+    }
     const take = Math.min(limit, BOT_KNOWLEDGE_MAX_EMBEDDING_CHUNKS);
     const chunks = await this.db.botKnowledgeChunk.findMany({
       where: { botId: bot.id, document: { status: "READY" }, embedding: { is: null } },
